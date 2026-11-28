@@ -555,7 +555,7 @@ Each phase ends in an artifact and a gate. The durations are calendar weeks at 3
 | [4](#phase-4-reference-implementation-format-spec-fuzzing-20-weeks) | spec, reference decoders, fuzzing | done on 9th October 2026 |
 | [5](#phase-5-kernel-port-and-validation-in-a-vm-16-weeks) | kernel port, validation in a VM | done, the gate passed on 8th October 2026 |
 | [6](#phase-6-arm64-validation-a-hard-gate-before-phase-7) | arm64 | half: one phone, 4 KiB pages |
-| [7](#phase-7-upstreaming-6-months-or-more-expect-v5) | upstreaming | the question to the maintainers is [sent](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/), 9th October 2026 |
+| [7](#phase-7-upstreaming-6-months-or-more-expect-v5) | upstreaming | the question to the maintainers is [sent](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/), 9th October 2026, and [answered](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/) on 22nd October; the x86 prefetch patch is [sent](https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/), 3rd November, acked by Nick Desaulniers, no answer from the x86 maintainers by 28th November |
 
 ### Phase 0: repository foundation (2 weeks)
 
@@ -782,11 +782,12 @@ phase does not start from zero.
   and the workspace against the other codecs.
 - The series, as `tools/kernel-port/series.sh` writes it: (1) `x86-prefetcht0.patch`, so that clang
   builds keep `prefetch()` on x86-64, sent to tip on its own on 3 Nov 2026
-  (<https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/>), the cover letter
-  links it; (2) `lib/seqlz/` on blocks of 4 KiB (§3.5), the spec as
-  `Documentation/staging/seqlz.rst` next to `lzo.rst` and `xz.rst`, and `MAINTAINERS`; (3) its KUnit
-  tests; (4) the zram backend with Kconfig, Makefile and `zram.rst`, for 4 KiB pages. Each patch builds
-  and passes checkpatch by itself. 16 KiB pages come in a second series, in one of the two ways of §3.5.
+  (<https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/>), Acked-by Nick
+  Desaulniers the same day, the cover letter links it; (2) `lib/seqlz/` on blocks of 4 KiB (§3.5),
+  the spec as `Documentation/staging/seqlz.rst` next to `lzo.rst` and `xz.rst`, and `MAINTAINERS`;
+  (3) its KUnit tests; (4) the zram backend with Kconfig, Makefile and `zram.rst`, for 4 KiB pages.
+  Each patch builds and passes checkpatch by itself. 16 KiB pages come in a second series, in one of
+  the two ways of §3.5.
 - Who decides: Andrew Morton, who takes `lib/` and zram through the mm tree, and the reviewers of a new
   library. Sergey Senozhatsky takes the backend once the library is in `lib/` (§3.4). The series goes
   to Andrew Morton, Cc Sergey Senozhatsky and Minchan Kim (zram and zsmalloc, per `MAINTAINERS`), Eric
@@ -875,7 +876,9 @@ Next, in this order:
 4. The checklist of `.claude/skills/kernel-patches/SKILL.md`: a cleanup pass over the kernel files
    (one done on 1st November), KUnit on the exact base, the newest gcc and clang,
    `git format-patch --base`. The x86 prefetch patch went to tip on its own on 3rd November 2026
-   (Phase 7).
+   (Phase 7). Nick Desaulniers acked it, and Andi Kleen asked whether the inline assembly makes gcc's
+   code worse: no, the same `.text` and the same 62 `prefetcht0`. No answer from the x86 maintainers
+   by 28th November, so the next step is a ping (Martin).
 5. The series, to Andrew Morton with the Cc list of Phase 7: (1) the library with KUnit, the spec and
    `MAINTAINERS`, (2) the zram backend.
 6. Later, each a series of its own: 16 KiB pages, in one of the two forms of §3.5, with the work

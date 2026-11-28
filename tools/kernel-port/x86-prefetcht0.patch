@@ -43,6 +43,7 @@ Link: https://lore.kernel.org/20240529032059.899347-2-youling.tang@linux.dev/ # 
 Cc: Youling Tang <tangyouling@kylinos.cn>
 Cc: Nikolay Borisov <nik.borisov@suse.com>
 Signed-off-by: Martin Leitner-Ankerl <martin.ankerl@gmail.com>
+Acked-by: Nick Desaulniers <ndesaulniers@google.com>
 ---
 
 Notes:
