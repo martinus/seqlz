@@ -69,7 +69,7 @@ cmake/          kernel_codecs.cmake (kernel flags), check_prefetch.cmake (ctest)
 
 ## Build, test, format
 
-- Kernel tree: `/home/martinus/gra/linux/finehill`.
+- Kernel tree: `/home/martinus/gra/linux/moonnova`.
 - Build in a fresh dir (scratchpad); worktree `build*/` dirs may point at other paths/`_deps`.
 - `/tmp` has a per-user quota (24 GB of all sessions' scratchpads hit it on 24 Oct): tools that unpack a
   kernel tree into `mktemp -d` (`check.sh`, `kunit.sh`, `series.sh`, `samecode.sh`) get `TMPDIR=~/.cache/seqlz-tmp`.
@@ -79,7 +79,7 @@ cmake/          kernel_codecs.cmake (kernel flags), check_prefetch.cmake (ctest)
   `SEQLZ_KERNEL_TREE`.
 
 ```sh
-cmake -S . -B $B -G Ninja -DSEQLZ_WERROR=ON -DSEQLZ_KERNEL_TREE=/home/martinus/gra/linux/finehill
+cmake -S . -B $B -G Ninja -DSEQLZ_WERROR=ON -DSEQLZ_KERNEL_TREE=/home/martinus/gra/linux/moonnova
 cmake --build $B && $B/seqlz_test && ctest --test-dir $B      # ctest 2/2 with kernel tree
 clang-format --dry-run --Werror $(git ls-files '*.cpp' '*.h' '*.c')   # must be 21.1.8 (~/.local/bin)
 fuzz/smoke.sh 10 $S/build-fuzz -DFETCHCONTENT_SOURCE_DIR_DOCTEST=...  # clang, ASan+UBSan
@@ -89,7 +89,7 @@ gcc -O2 -Isrc -o le test/seqlz_endian.c $S/t.c src/seqlz_*.c
 test/levels.sh $S/levels      # builds with SEQLZ_LEVELS=1, 2, 3: same blocks per level; CC=clang too
 python3 tools/seqlz-ref/seqlz_ref.py <compressed page>...           # spec decoder, checks table hashes
 tools/seqlz-ref/check.sh && tools/check-links.py                    # before pushing docs or tables
-K=/home/martinus/gra/linux/finehill   # src/ or tools/kernel-port/ changed:
+K=/home/martinus/gra/linux/moonnova   # src/ or tools/kernel-port/ changed:
 tools/kernel-port/check.sh $K && tools/kernel-port/check.sh $K ARCH=arm64 LLVM=1 && tools/kernel-port/kunit.sh $K
 ```
 
@@ -132,7 +132,7 @@ Commands: `docs/measuring.md`.
   ALGOS=lz4,seqlz-1,seqlz-2,main-1,main-2,same-1,same-2 BOOTS=3 MODE=swap tools/zram-vm/run.sh`, then
   `tools/zram-vm/variants.py <log>`; `same` = control copy, a difference inside its spread is noise.
 - Levels against other codecs in the VM: `ALGOS=lz4,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap
-  tools/zram-vm/run.sh /home/martinus/gra/linux/finehill <base>`, then `seqlz-score <log>` (hull,
+  tools/zram-vm/run.sh /home/martinus/gra/linux/moonnova <base>`, then `seqlz-score <log>` (hull,
   bytes per µs). About 4 min per dump. At most 8 codecs per boot.
 - Samples, 20 000 pages each, `~/seqlz-corpus/<name>-sample20000.pages`: `phone-dump/p1` to `p5`
   (p1, p2, p4 are in `train-mix`), `zram0` (desktop, "23rd September"), `zram0-2026-09-24`,
