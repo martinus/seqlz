@@ -498,6 +498,15 @@ only with 32 CPUs and 64 MiB in zram
 ([explored-designs.md](explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
 No phone with 16 KiB pages was measured yet. Since 1st November 2026 `src/` has blocks of 4 KiB
 only; the 16 KiB tables of the first way are in git history, last in `9ce7148`.
+The first way needs no tables of its own. The 4 KiB tables with their ll and ml tables widened to 26
+symbols, for lengths up to 16 KiB, cost 0.03 bytes per 4 KiB page; on 16 KiB blocks they take 0.5%
+to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks.
+So one table set serves every block size, and the block size only sets class 3's raw bits and the
+decoder's bounds
+([explored-designs.md](explored-designs.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+The 8 fixed literal tables stay at 16 KiB too: level 3 with only tables of the block's own stores
+0.9% more
+([explored-designs.md](explored-designs.md#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built)).
 
 The same argument holds for multi-page compression in zram, e.g. whole large folios (mTHP) compressed
 as one unit. Tangquan Zheng (OPPO) proposed it in March 2024, "mTHP-friendly compression in zsmalloc
