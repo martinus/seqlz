@@ -564,7 +564,7 @@ Each phase ends in an artifact and a gate. The durations are calendar weeks at 3
 | [4](#phase-4-reference-implementation-format-spec-fuzzing-20-weeks) | spec, reference decoders, fuzzing | done on 9th October 2026 |
 | [5](#phase-5-kernel-port-and-validation-in-a-vm-16-weeks) | kernel port, validation in a VM | done, the gate passed on 8th October 2026 |
 | [6](#phase-6-arm64-validation-a-hard-gate-before-phase-7) | arm64 | half: one phone, 4 KiB pages |
-| [7](#phase-7-upstreaming-6-months-or-more-expect-v5) | upstreaming | the question to the maintainers is [sent](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/), 9th October 2026, and [answered](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/) on 22nd October; the x86 prefetch patch is [sent](https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/), 3rd November, acked by Nick Desaulniers, no answer from the x86 maintainers by 28th November |
+| [7](#phase-7-upstreaming-6-months-or-more-expect-v5) | upstreaming | the question to the maintainers is [sent](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/), 9th October 2026, and [answered](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/) on 22nd October; the x86 prefetch patch is [sent](https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/), 3rd November, acked by Nick Desaulniers; on 9th December Joe Damato [measured](https://lore.kernel.org/axnRUyNyQNMUXgh2@devvm20253.cco0.facebook.com/) 16% fewer cycles per packet on an mlx5 receive path with it, and on 11th December Nathan Chancellor [suggested](https://lore.kernel.org/20261211225639.GA2970893@ax162/) the inline assembly only for clang before 24, which has the fix; [v2](https://lore.kernel.org/20261213065042.1586041-1-martin.ankerl@gmail.com/) does that, sent 13th December |
 
 ### Phase 0: repository foundation (2 weeks)
 
@@ -792,7 +792,9 @@ phase does not start from zero.
 - The series, as `tools/kernel-port/series.sh` writes it: (1) `x86-prefetcht0.patch`, so that clang
   builds keep `prefetch()` on x86-64, sent to tip on its own on 3 Nov 2026
   (<https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/>), Acked-by Nick
-  Desaulniers the same day, the cover letter links it; (2) `lib/seqlz/` on blocks of 4 KiB (§3.5),
+  Desaulniers the same day, Tested-by Joe Damato on 9 Dec; v2 uses the inline assembly only for clang
+  before 24, which emits `prefetcht0` for `__builtin_prefetch()` (LLVM commit `9682f1ea33e3`), sent
+  13 Dec 2026 (<https://lore.kernel.org/20261213065042.1586041-1-martin.ankerl@gmail.com/>); the cover letter links it; (2) `lib/seqlz/` on blocks of 4 KiB (§3.5),
   the spec as `Documentation/staging/seqlz.rst` next to `lzo.rst` and `xz.rst`, and `MAINTAINERS`;
   (3) its KUnit tests; (4) the zram backend with Kconfig, Makefile and `zram.rst`, for 4 KiB pages.
   Each patch builds and passes checkpatch by itself. 16 KiB pages come in a second series, in one of
@@ -886,8 +888,11 @@ Next, in this order:
    (one done on 1st November), KUnit on the exact base, the newest gcc and clang,
    `git format-patch --base`. The x86 prefetch patch went to tip on its own on 3rd November 2026
    (Phase 7). Nick Desaulniers acked it, and Andi Kleen asked whether the inline assembly makes gcc's
-   code worse: no, the same `.text` and the same 62 `prefetcht0`. No answer from the x86 maintainers
-   by 28th November, so the next step is a ping (Martin).
+   code worse: no, the same `.text` and the same 62 `prefetcht0`. On 9th December Joe Damato measured
+   it on an mlx5 receive path, 2423 to 2046 cycles per packet, and on 11th December Nathan Chancellor
+   suggested the inline assembly only for clang before 24, since LLVM 24 has the fix. v2 does that, so
+   gcc's code stays as it is, sent on 13th December (<https://lore.kernel.org/20261213065042.1586041-1-martin.ankerl@gmail.com/>). Next: wait for the x86
+   maintainers; Joe Damato collects production numbers, which can go in a reply to v2.
 5. The series, to Andrew Morton with the Cc list of Phase 7: (1) the library with KUnit, the spec and
    `MAINTAINERS`, (2) the zram backend.
 6. Later, each a series of its own: 16 KiB pages, in one of the two forms of §3.5, with the work
