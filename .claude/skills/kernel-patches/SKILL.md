@@ -40,6 +40,11 @@ Copy and check off:
 - Test send to self: a separate `git format-patch` without `--to`/`--cc`. `git send-email --to=me`
   adds to the file's own To: header and `--suppress-cc=all` leaves To: alone (3 Nov 2026: a "test"
   of the x86 patch went to the x86 maintainers).
+- Reply on a list: reply-all, plain text. A `.eml` with `To:`, `Cc:`, `In-Reply-To:` and `References:`
+  (Message-IDs from lore's `t.mbox.gz`), sent with `git send-email --suppress-cc=self`: `=all` also
+  drops the file's `Cc:` (13 Dec 2026, caught by a dry run). Not a Gmail draft through the connector:
+  it is HTML only and quotes the whole mail below.
+- Before every send: `git send-email --dry-run --confirm=never ...` and read its `RCPT TO` lines.
 
 ## After sending
 
