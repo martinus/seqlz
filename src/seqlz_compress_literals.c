@@ -558,9 +558,11 @@ static __always_inline void lit_sums(const u8 *literals,
 				if (hist)
 					hist[j & 1U][literals[k + j]]++;
 			}
+		/* the last few go to even and odd: x has constant indices */
 		for (; k < end; k++) {
-			x[k % SEQLZ_LIT_STREAMS] +=
-				seqlz_tables.lit_cost[literals[k]];
+			lanes_spill(seqlz_tables.lit_cost[literals[k]],
+				    &even[k % SEQLZ_LIT_STREAMS],
+				    &odd[k % SEQLZ_LIT_STREAMS]);
 			if (hist)
 				hist[k & 1U][literals[k]]++;
 		}
