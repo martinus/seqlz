@@ -483,12 +483,13 @@ with lz4 or zstd. For reference, `seqlz_compress()` writes:
   counted on every 7th literal, which also says early where they clearly stay raw, and the smallest
   `w` that holds every `s[j]`, at least 5. `m` is not the size of the header; with it, a block has to
   save enough to be worth decoding its literals;
-- at level 3, for blocks with 512 literals or more, a table of the block's own where that and its
-  description take at least 32 bytes less than the best fixed table. Its code lengths are close to a
-  Huffman code's, at most 10 bits;
+- at level 3, for blocks with 1280 literals or more, a table of the block's own where that and its
+  description take at least 32 bytes less than the best fixed table, tried only where an estimate from
+  the literals' entropy says it saves 80 bytes. Its code lengths are close to a Huffman code's, at
+  most 10 bits;
 - at level 3, the literals as deltas or as they are, whichever takes fewer bits: it sums the code
-  lengths of every 11th literal of the block in each fixed literal table, once as it is and once as
-  the delta of each `dt`, adds 1 bit for the byte `dt` (its 8 bits scaled by 1/11 as the sums are, at
+  lengths of every 29th literal of the block in each fixed literal table, once as it is and once as
+  the delta of each `dt`, adds 1 bit for the byte `dt` (its 8 bits scaled by 1/29 as the sums are, at
   least 1), and takes the choice and table with the fewest bits. When that is a delta, but the
   literals are then stored raw, they are stored as they are.
 

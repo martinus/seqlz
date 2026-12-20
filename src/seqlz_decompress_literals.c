@@ -376,18 +376,55 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 		return NULL;
 	/*
 	 * Full rounds of SEQLZ_LIT_ROUNDS literals per stream, all 8 streams
-	 * side by side. The rest below.
+	 * side by side, each stream's ip and bits in a variable of its own: in
+	 * an array they stayed in memory, a store and a load per refill. The
+	 * rest below.
 	 */
-	for (k = 0; k + SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS <= n_lit;
-	     k += SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS) {
-		for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
-			b[i] = lit_refill(&ip[i], b[i], end);
-		for (j = 0; j < SEQLZ_LIT_ROUNDS; j++)
-			for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
-				unsigned int at = k + SEQLZ_LIT_STREAMS * j + i;
+	{
+		const u8 *p0 = ip[0], *p1 = ip[1], *p2 = ip[2], *p3 = ip[3];
+		const u8 *p4 = ip[4], *p5 = ip[5], *p6 = ip[6], *p7 = ip[7];
+		u64 b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+		u64 b4 = b[4], b5 = b[5], b6 = b[6], b7 = b[7];
 
-				b[i] = lit_decode(&out[at], b[i], lt, 63U);
+		for (k = 0; k + SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS <= n_lit;
+		     k += SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS) {
+			b0 = lit_refill(&p0, b0, end);
+			b1 = lit_refill(&p1, b1, end);
+			b2 = lit_refill(&p2, b2, end);
+			b3 = lit_refill(&p3, b3, end);
+			b4 = lit_refill(&p4, b4, end);
+			b5 = lit_refill(&p5, b5, end);
+			b6 = lit_refill(&p6, b6, end);
+			b7 = lit_refill(&p7, b7, end);
+			for (j = 0; j < SEQLZ_LIT_ROUNDS; j++) {
+				unsigned int at = k + SEQLZ_LIT_STREAMS * j;
+
+				b0 = lit_decode(&out[at + 0], b0, lt, 63U);
+				b1 = lit_decode(&out[at + 1], b1, lt, 63U);
+				b2 = lit_decode(&out[at + 2], b2, lt, 63U);
+				b3 = lit_decode(&out[at + 3], b3, lt, 63U);
+				b4 = lit_decode(&out[at + 4], b4, lt, 63U);
+				b5 = lit_decode(&out[at + 5], b5, lt, 63U);
+				b6 = lit_decode(&out[at + 6], b6, lt, 63U);
+				b7 = lit_decode(&out[at + 7], b7, lt, 63U);
 			}
+		}
+		ip[0] = p0;
+		ip[1] = p1;
+		ip[2] = p2;
+		ip[3] = p3;
+		ip[4] = p4;
+		ip[5] = p5;
+		ip[6] = p6;
+		ip[7] = p7;
+		b[0] = b0;
+		b[1] = b1;
+		b[2] = b2;
+		b[3] = b3;
+		b[4] = b4;
+		b[5] = b5;
+		b[6] = b6;
+		b[7] = b7;
 	}
 	/*
 	 * The rest, fewer than 40 literals: rest / 8 steps of all 8

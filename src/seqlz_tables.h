@@ -44,19 +44,19 @@ struct value_table {
 struct token_table {
 	u32 decode[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
 	/*
-	 * The encoder's code | length << TOK_ENC_LEN_AT, 2 bytes per token:
-	 * 6 KiB, which stay in the L1 cache next to the matcher's hash table.
+	 * The encoder's code | length << TOK_ENC_LEN_AT, 4 bytes per token,
+	 * 12 KiB. A token without a code has the escape's code followed by the
+	 * token, so that the encoder needs no branch for it.
 	 */
-	u16 enc[SEQLZ_TOKEN_SYMBOLS + 1];
+	u32 enc[SEQLZ_TOKEN_SYMBOLS + 1];
 };
 
-/* a token's code is below 1 << SEQLZ_TOKEN_BITS, its length above, 4 bits */
-#define TOK_ENC_LEN_AT 12U
+/* a token's code is below 1 << TOK_ENC_LEN_AT, its length above, 5 bits */
+#define TOK_ENC_LEN_AT 24U
 #define TOK_ENC_CODE_MASK ((1U << TOK_ENC_LEN_AT) - 1U)
-static_assert(SEQLZ_TOKEN_BITS <= TOK_ENC_LEN_AT,
-	      "a token's code fits below its length");
-static_assert(SEQLZ_TOKEN_BITS < 16U && TOK_ENC_LEN_AT + 4U <= 16U,
-	      "a token's length fits enc[]'s u16 in 4 bits");
+static_assert(SEQLZ_TOKEN_BITS + SEQLZ_ESCAPE_BITS <= TOK_ENC_LEN_AT,
+	      "an escaped token's code fits below its length");
+static_assert(TOK_ENC_LEN_AT + 5U <= 32U, "a token's length fits enc[]'s u32");
 
 #if SEQLZ_LEVELS >= 2
 static_assert(SEQLZ_LIT_BITS < CODE_LENGTHS, "a literal's code length");

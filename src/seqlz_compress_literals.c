@@ -289,24 +289,24 @@ static noinline unsigned int code_sampled(u8 *d, unsigned int len, u8 *slots,
 	const unsigned int bitstream = len - SEQLZ_HEADER - n_literals;
 	const u8 *literals = d + SEQLZ_HEADER;
 	const unsigned int slot = LIT_SLOT(n_literals);
-	unsigned int bits = ~0U, k, j, n = 0, coded, set = 0,
-		     sizes[SEQLZ_LIT_STREAMS], width, header;
+	unsigned int bits = ~0U, k, j, coded, set = 0, sizes[SEQLZ_LIT_STREAMS],
+		     width, header;
 	/* the sampled bits in all tables, in the lanes of lanes_spill() */
-	u64 x = 0, s_even = 0, s_odd = 0;
+	u64 s_even = 0, s_odd = 0;
 	/* where each stream starts, and the end of the last; where each ends */
 	u8 *q[SEQLZ_LIT_STREAMS + 1], *ends[SEQLZ_LIT_STREAMS];
 	u8 *out;
 
-	for (k = 0; k < n_literals; k += LIT_SAMPLE_STEP) {
-		if (n == LIT_COST_RUN) {
-			lanes_spill(x, &s_even, &s_odd);
-			x = 0;
-			n = 0;
-		}
-		x += seqlz_tables.lit_cost[literals[k]];
-		n++;
+	/* LIT_COST_RUN samples at a time, as lanes_spill() needs them */
+	for (k = 0; k < n_literals; k += LIT_COST_RUN * LIT_SAMPLE_STEP) {
+		unsigned int end =
+			min(n_literals, k + LIT_COST_RUN * LIT_SAMPLE_STEP);
+		u64 x = 0;
+
+		for (j = k; j < end; j += LIT_SAMPLE_STEP)
+			x += seqlz_tables.lit_cost[literals[j]];
+		lanes_spill(x, &s_even, &s_odd);
 	}
-	lanes_spill(x, &s_even, &s_odd);
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		unsigned int b = lit_bits(&s_even, &s_odd, 0, k);
 
@@ -376,7 +376,7 @@ unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots)
  * A prime, so that it is not the same byte of each field of 2, 3, 4 or 8
  * bytes: every 4th made blocks larger.
  */
-#define DELTA_STEP 11U
+#define DELTA_STEP 29U
 /* a delta's byte in the header, 8 bits scaled as the sums are, at least 1 */
 #define DELTA_HDR_BITS (8U / DELTA_STEP ? 8U / DELTA_STEP : 1U)
 /* the choices pick_delta() prices: no delta, and SEQLZ_DELTA_4 to _LAST */
@@ -558,9 +558,11 @@ static __always_inline void lit_sums(const u8 *literals,
 				if (hist)
 					hist[j & 1U][literals[k + j]]++;
 			}
+		/* the last few go to even and odd: x has constant indices */
 		for (; k < end; k++) {
-			x[k % SEQLZ_LIT_STREAMS] +=
-				seqlz_tables.lit_cost[literals[k]];
+			lanes_spill(seqlz_tables.lit_cost[literals[k]],
+				    &even[k % SEQLZ_LIT_STREAMS],
+				    &odd[k % SEQLZ_LIT_STREAMS]);
 			if (hist)
 				hist[k & 1U][literals[k]]++;
 		}
@@ -585,11 +587,19 @@ static __always_inline void lit_sums(const u8 *literals,
  * masks its index with it, so that the compiler sees the bound.
  */
 #define OWN_DESC_ROOM 512U
-/* a block's own table only for blocks with this many literals or more */
-#define OWN_LITERALS_MIN 512U
+/*
+ * a block's own table only for blocks with this many literals or more: below
+ * that the table saved too few bytes for the time it took to build
+ */
+#define OWN_LITERALS_MIN 1280U
 
 /* and only where it saves this many bytes against the best fixed table */
 #define OWN_SAVES_MIN 32U
+/*
+ * what own_code()'s estimate has to save before the code is built, more than
+ * OWN_SAVES_MIN: on a smaller margin many tables were built and then not kept
+ */
+#define OWN_EST_SAVES_MIN (OWN_SAVES_MIN + 48U)
 
 struct own_work {
 	/* how often each byte is a literal, see lit_sums(); then the sum */
@@ -818,14 +828,14 @@ static unsigned int own_code(struct own_work *w, unsigned int n_literals,
 	/*
 	 * The code is built only where an estimate says it can pay: the
 	 * entropy, plus about 0.45 bytes, 115 / 256, of description per byte
-	 * with a code, has to be OWN_SAVES_MIN bytes below limit, and small
-	 * enough that the literals do not stay raw, see seqlz_code_own(). On
-	 * many blocks it is not built.
+	 * with a code, has to be OWN_EST_SAVES_MIN bytes below limit, and
+	 * small enough that the literals do not stay raw, see seqlz_code_own().
+	 * On many blocks it is not built.
 	 */
 	h = n_literals * log2_256(n_literals) - h;
 	/* h is in 1/256 bits: 256 * 8 per byte */
 	est = h / 2048U + n * 115U / 256U;
-	if (est + SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + OWN_SAVES_MIN >
+	if (est + SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + OWN_EST_SAVES_MIN >
 		    limit ||
 	    est + SEQLZ_LIT_CODED_MIN_OWN >= n_literals - n_literals / 16U)
 		return 0;

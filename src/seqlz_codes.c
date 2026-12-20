@@ -62,7 +62,7 @@ static int first_codes(const u8 *len, unsigned int n, unsigned int bits,
  */
 static int build_token(const u8 *len, struct token_table *t)
 {
-	unsigned int next[CODE_LENGTHS], s, k;
+	unsigned int next[CODE_LENGTHS], s, k, esc, esc_len;
 
 	if (first_codes(len, SEQLZ_TOKEN_SYMBOLS + 1, SEQLZ_TOKEN_BITS, next))
 		return -EINVAL;
@@ -72,11 +72,18 @@ static int build_token(const u8 *len, struct token_table *t)
 		if (l == 0)
 			continue;
 		c = next[l]++;
-		t->enc[s] = (u16)(c | l << TOK_ENC_LEN_AT);
+		t->enc[s] = c | l << TOK_ENC_LEN_AT;
 		for (k = c << (SEQLZ_TOKEN_BITS - l);
 		     k < (c + 1U) << (SEQLZ_TOKEN_BITS - l); k++)
 			t->decode[k] = token_entry(s, l);
 	}
+	/* a token without a code: the escape's code, then the token */
+	esc_len = len[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS;
+	esc = t->enc[SEQLZ_ESCAPE] & TOK_ENC_CODE_MASK;
+	for (s = 0; s < SEQLZ_TOKEN_SYMBOLS; s++)
+		if (len[s] == 0)
+			t->enc[s] = (esc << SEQLZ_ESCAPE_BITS | s) |
+				    esc_len << TOK_ENC_LEN_AT;
 	return 0;
 }
 

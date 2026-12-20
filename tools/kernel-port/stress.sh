@@ -74,7 +74,7 @@ seqlz.selftests=1" \
     first=0
     grep -a '^RESULT\|# seqlz: \|selftest: .*\(PASS\|FAIL\)' "$log" || true
     bad=$(grep -a -c -E 'BUG:|WARNING:|UBSAN:|Oops|general protection|possible (circular|recursive) locking|inconsistent lock state|sleeping function called from invalid context|Kernel panic|RESULT FAIL' "$log" || true)
-    for need in 'RESULT done' '# seqlz: pass:7 fail:0' 'zram01 : \[PASS\]' 'zram02 : \[PASS\]' \
+    for need in 'RESULT done' '# seqlz: pass:[1-9][0-9]* fail:0 skip:0' 'zram01 : \[PASS\]' 'zram02 : \[PASS\]' \
         'RESULT ok disksize after "algo=seqlz level=0"' 'RESULT ok disksize after "algo=seqlz level=4"' \
         'RESULT ok disksize after "algo=seqlz dict=/init"'; do
         grep -a -q "$need" "$log" || { echo "missing: $need" >&2; bad=$((bad + 1)); }

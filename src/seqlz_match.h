@@ -96,14 +96,22 @@ seqlz_lazy(u16 *table, const u8 *src, unsigned int *pos, unsigned int *m,
 	const unsigned int cand = table[h];
 	unsigned int best = len, l;
 
-	if (*pos - *m != last && get_unaligned_le32(next - last) == (u32)v) {
+	/*
+	 * A candidate is longer than best only if it also matches the byte at
+	 * best, so one byte test rejects most of them before the 4 bytes and
+	 * the length. Past the block end it cannot be longer.
+	 */
+	if (*pos - *m != last && next + best < end &&
+	    next[best] == (next - last)[best] &&
+	    get_unaligned_le32(next - last) == (u32)v) {
 		l = 4U + seqlz_match_len(next + 4, next - last + 4, end);
 		if (l > best) {
 			best = l;
 			*m = *pos + 1 - last;
 		}
 	}
-	if (get_unaligned_le32(src + cand) == (u32)v) {
+	if (next + best < end && next[best] == src[cand + best] &&
+	    get_unaligned_le32(src + cand) == (u32)v) {
 		l = 4U + seqlz_match_len(next + 4, src + cand + 4, end);
 		if (l > best) {
 			best = l;
@@ -219,11 +227,14 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 			if (len < SEQLZ_LAZY_LEN)
 				len = seqlz_lazy(table, src, &pos, &m, len,
 						 last, v_next, h_next);
-			while (pos > anchor && m > 0 &&
-			       src[pos - 1] == src[m - 1]) {
-				pos--;
-				m--;
-				len++;
+			if (pos > anchor && m > 0 &&
+			    src[pos - 1] == src[m - 1]) {
+				do {
+					pos--;
+					m--;
+					len++;
+				} while (pos > anchor && m > 0 &&
+					 src[pos - 1] == src[m - 1]);
 			}
 		}
 #endif

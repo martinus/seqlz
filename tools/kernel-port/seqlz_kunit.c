@@ -684,7 +684,8 @@ static struct maker *get_maker(struct kunit *test)
  * The encoder's codes in seqlz_tables, which a program for the build host
  * writes, against the canonical codes made here from the code lengths: of the
  * tokens, the length values, all literal tables and the code of a block's own
- * table. A symbol without a code has the entry 0.
+ * table. A symbol without a code has the entry 0, a token without one the
+ * escape's code followed by the token.
  */
 static void seqlz_test_codes(struct kunit *test)
 {
@@ -699,10 +700,17 @@ static void seqlz_test_codes(struct kunit *test)
 	KUNIT_ASSERT_NOT_NULL(test, lit);
 	KUNIT_ASSERT_NOT_NULL(test, want);
 	KUNIT_ASSERT_NOT_NULL(test, want16);
-	/* code | length << TOK_ENC_LEN_AT */
-	for (s = 0; s <= SEQLZ_TOKEN_SYMBOLS; s++)
-		want16[s] = m->tok.code[s] | m->tok.len[s] << TOK_ENC_LEN_AT;
-	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.token.enc, want16,
+	/* code | length << TOK_ENC_LEN_AT, the escape's for one without */
+	for (s = 0; s <= SEQLZ_TOKEN_SYMBOLS; s++) {
+		unsigned int code = m->tok.code[s], len = m->tok.len[s];
+
+		if (len == 0 && s != SEQLZ_ESCAPE) {
+			code = m->tok.code[SEQLZ_ESCAPE] << SEQLZ_ESCAPE_BITS | s;
+			len = m->tok.len[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS;
+		}
+		want[s] = code | len << TOK_ENC_LEN_AT;
+	}
+	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.token.enc, want,
 			   sizeof(seqlz_tables.token.enc));
 	/* code | length << 16, 0 behind the last symbol */
 	memset(want, 0, sizeof(seqlz_tables.ll.enc));
