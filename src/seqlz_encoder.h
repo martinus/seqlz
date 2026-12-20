@@ -148,20 +148,15 @@ static __always_inline void put_len_value(struct seqlz_encoder *e,
 }
 
 /*
- * The code of a token and its length. A token without a code, whose enc[] entry
- * is 0, is the escape's code followed by the token in SEQLZ_ESCAPE_BITS bits.
+ * The code of a token and its length. For a token without a code, enc[] holds
+ * the escape's code followed by the token in SEQLZ_ESCAPE_BITS bits.
  */
 static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
 {
-	u32 te = seqlz_tables.token.enc[tok], ee;
+	u32 te = seqlz_tables.token.enc[tok];
 
-	if (te != 0) {
-		*len = te >> TOK_ENC_LEN_AT;
-		return te & TOK_ENC_CODE_MASK;
-	}
-	ee = seqlz_tables.token.enc[SEQLZ_ESCAPE];
-	*len = (ee >> TOK_ENC_LEN_AT) + SEQLZ_ESCAPE_BITS;
-	return (ee & TOK_ENC_CODE_MASK) << SEQLZ_ESCAPE_BITS | tok;
+	*len = te >> TOK_ENC_LEN_AT;
+	return te & TOK_ENC_CODE_MASK;
 }
 
 /*
