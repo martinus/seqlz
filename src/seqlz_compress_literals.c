@@ -289,24 +289,24 @@ static noinline unsigned int code_sampled(u8 *d, unsigned int len, u8 *slots,
 	const unsigned int bitstream = len - SEQLZ_HEADER - n_literals;
 	const u8 *literals = d + SEQLZ_HEADER;
 	const unsigned int slot = LIT_SLOT(n_literals);
-	unsigned int bits = ~0U, k, j, n = 0, coded, set = 0,
-		     sizes[SEQLZ_LIT_STREAMS], width, header;
+	unsigned int bits = ~0U, k, j, coded, set = 0, sizes[SEQLZ_LIT_STREAMS],
+		     width, header;
 	/* the sampled bits in all tables, in the lanes of lanes_spill() */
-	u64 x = 0, s_even = 0, s_odd = 0;
+	u64 s_even = 0, s_odd = 0;
 	/* where each stream starts, and the end of the last; where each ends */
 	u8 *q[SEQLZ_LIT_STREAMS + 1], *ends[SEQLZ_LIT_STREAMS];
 	u8 *out;
 
-	for (k = 0; k < n_literals; k += LIT_SAMPLE_STEP) {
-		if (n == LIT_COST_RUN) {
-			lanes_spill(x, &s_even, &s_odd);
-			x = 0;
-			n = 0;
-		}
-		x += seqlz_tables.lit_cost[literals[k]];
-		n++;
+	/* LIT_COST_RUN samples at a time, as lanes_spill() needs them */
+	for (k = 0; k < n_literals; k += LIT_COST_RUN * LIT_SAMPLE_STEP) {
+		unsigned int end =
+			min(n_literals, k + LIT_COST_RUN * LIT_SAMPLE_STEP);
+		u64 x = 0;
+
+		for (j = k; j < end; j += LIT_SAMPLE_STEP)
+			x += seqlz_tables.lit_cost[literals[j]];
+		lanes_spill(x, &s_even, &s_odd);
 	}
-	lanes_spill(x, &s_even, &s_odd);
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		unsigned int b = lit_bits(&s_even, &s_odd, 0, k);
 
