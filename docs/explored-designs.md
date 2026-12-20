@@ -50,7 +50,7 @@ As of 1 Nov 2026, `main` at `c8f8c3f`.
 
 - Levels, one format: `seqlz-1` raw literals; `seqlz-2` one of 8 fixed literal tables per page, picked
   from every 7th literal, zram's default; `seqlz-3` the matcher of levels 1 and 2 with one lazy step and
-  the step back, a literal table of the page's own where it saves 32 bytes, from 512 literals, and its
+  the step back, a literal table of the page's own where it saves 32 bytes, from 1280 literals since 20 Dec, and its
   literals stored as deltas to an earlier byte of the page where that pays. Literals coded where that
   saves 1/16 of them and 35 bytes more, 19 at level 3. Format: `docs/format.md` of 21 Oct 2026, blocks of
   4 KiB only since 1 Nov; tables trained on `train-mix-1012` (13 Oct), token tables again for the
@@ -167,6 +167,9 @@ table in 10 bits again" are 24 and 28 Sep. "desktop 2" in "Levels 3 and 4" is 28
   (#313).
 - 1 Nov: blocks of 4 KiB only, the 16 KiB tables removed (#318); level 2's coder without the pricing
   branch, the stream sizes without `memcpy()` (#319). Same bytes as 31 Oct.
+- 20 Dec: level 3's own table from 1280 literals, its deltas priced on every 29th literal, level 3
+  1.1% bigger ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)); token encode table of 4-byte
+  entries (encoder only). Levels 1 and 2: same bytes.
 
 ## Machines and terms
 
@@ -219,10 +222,11 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Level 3 and a literal table of the page's own**
 
+- 2026-12-20 **kept** [Level 3's own table from 1280 literals, its deltas on every 29th](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept): `OWN_LITERALS_MIN` 512 to 1280, the entropy estimate before the own code asks for 80 bytes (`OWN_EST_SAVES_MIN`), `DELTA_STEP` 11 to 29. Ten samples: level 3 865.5 instead of 856.3 bytes per page (+1.1%), arm64 compress -9.0%. Kernel VM, four samples: -0.78 µs per page written (-5.9%) for +1.08% zsmalloc, 10.9 bytes per page below the line from level 2 to 3. Mi 9T kernel, `BUS=1`, 3 rounds: -6.9% A76, -7.0% A55. Code: `OWN_LITERALS_MIN`, `OWN_EST_SAVES_MIN`, `own_code()`, `DELTA_STEP`; branch `swarm-combined`. Now: current. Untried: the three constants apart; an estimate that needs no margin.
 - 2026-11-10 **kept** [Level 3's records behind the literals, not between them](#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept): the 6-byte records of the deltas from `ENC_REC_AT` up toward the bitstream, not before each sequence's literals, so `seqlz_delta_literals()` no longer moves the literals down over them. Mi 9T p3, two copies each: level 3 writes -0.77 µs A76 (4.2%), -0.98 µs A55 (2.0%), 9900 kernel instructions per page fewer; reads and level 2 within the copies. x86-64 level 3 compress instructions -5.6% gcc, -5.5% clang. Ten samples: +0.00 to +0.13 compressed bytes per page (mean 0.02), 0 to 9 of 20 000 pages without their deltas, where records and bitstream do not fit behind `ENC_REC_AT`. Level 3's compression by part: scan 30%, `encode_seq()` 20%, delta pass 13%, `lit_streams()` 8%, `seqlz_lazy()` 7%, own table 6%. Code: `ENC_REC_AT`, `encode_seq()`, `seqlz_delta_literals()`; branch level3-records. Now: current. Untried: the kernel VM; a start of the records that follows the literals.
 - 2026-10-31 **not built** [Levels between 2 and 3 with the deltas](#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built): level 3's parts taken apart, all with the deltas, `SEQLZ_X` bits: greedy + fixed tables 933.1 bytes per page (ten samples, -4.9% against `seqlz-2`, +27% compress instructions), lazy + fixed 917.3, greedy + own table 905.5, `seqlz-3` 889.9; level 2 from 19 -2.93. Kernel VM, clang, four samples: greedy + own on the hull from `seqlz-2` at 26 bytes per µs, then 21 to `seqlz-3`; greedy + fixed 6 bytes above it. Mi 9T p3, two copies each: greedy + own on the hull on both cores (A76 17.9 then 7.4 bytes per µs, A55 6.1 then 4.9), greedy + fixed 8 and 2 bytes above; level 2 from 19 +0.19 / +0.72 µs for 3 bytes. No level added: `SEQLZ_LEVEL_MAX` is interface, waits for a decision. Code: `SEQLZ_X`, commit `542cda2`, branch `level-ladder-x`; #300. Now: current. Untried: phone pages other than p3; gcc in the VM.
 - 2026-10-31 **not kept** [Six more encoder changes for level 3](#six-more-encoder-changes-for-level-3-a-gate-before-the-pricing-more-inserts-a-second-lazy-step-seqlz_lazy_len-the-own-tables-estimate-8192-hash-slots-none-kept): ten samples against `7cf4faa`: an exact gate before the pricing 0 bytes, level 3 +0.32% instructions; more inserts after a match +0.25 to +4.89 bytes per page; a second lazy step -0.40 bytes, -0.25% instructions, but Mi 9T writes +0.15 µs A76, +0.36 A55; `SEQLZ_LAZY_LEN` 12 / 16 / 28 and the own table's estimate 0.8 to 1.7 bytes per 1% of instructions; 8192 hash slots -1.22 bytes at level 2 for 8 KiB per CPU. Code: patches of `seqlz_match.h`, `seqlz_compress_literals.c`, `SEQLZ_HASH_BITS`, not committed. Now: current.
-- 2026-10-31 **kept** [The deltas priced on every 11th literal](#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept): `DELTA_STEP` 5 to 11, the header byte at least 1 bit. Ten samples, level 3: +0.69 bytes per page (+0.08%), -3.5% instructions per write (step 7 +0.19 / -1.9%, 9 +0.58 / -2.8%, 13 +0.92 / -4.0%; every literal -0.48 / +21.5%). Mi 9T p2, 4 rounds: level 3 writes -1.26 µs A55 (-2.5%), -0.59 µs A76 (-3.1%), `main` twice within 0.14; step 13 -1.56 / -0.63. A sequence with a multiple of 11 literals gets its delta priced on one literal; a test page with 11 did, now 12. Code: `DELTA_STEP`, `DELTA_HDR_BITS`, `pick_delta()`; branch delta-step. Now: current. Untried: the kernel VM; a step that changes per sequence.
+- 2026-10-31 **kept** [The deltas priced on every 11th literal](#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept): `DELTA_STEP` 5 to 11, the header byte at least 1 bit. Ten samples, level 3: +0.69 bytes per page (+0.08%), -3.5% instructions per write (step 7 +0.19 / -1.9%, 9 +0.58 / -2.8%, 13 +0.92 / -4.0%; every literal -0.48 / +21.5%). Mi 9T p2, 4 rounds: level 3 writes -1.26 µs A55 (-2.5%), -0.59 µs A76 (-3.1%), `main` twice within 0.14; step 13 -1.56 / -0.63. A sequence with a multiple of 11 literals gets its delta priced on one literal; a test page with 11 did, now 12. Code: `DELTA_STEP`, `DELTA_HDR_BITS`, `pick_delta()`; branch delta-step. Now: every 29th since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)). Untried: the kernel VM; a step that changes per sequence.
 - 2026-10-24 **kept** [Level 3 without its second try of the plain literals](#level-3-without-its-second-try-of-the-plain-literals-071-bytes-per-page-more-writes-18-and-20-faster-on-the-mi-9t-kept): where the deltas stayed raw, the plain literals were priced again; that ran on 13% to 34% of the pages and coded 0.8% to 3.4% of them. Without it: zsmalloc +0.71 bytes per page (+0.079%, ten samples), level 3 compress -1.6% instructions; Mi 9T p3 writes -0.93 µs A55, -0.39 µs A76, about 2 bytes per µs on the A76. Code: `seqlz_code_own()`; branch kernel-cleanup-2. Now: current. Untried: the kernel VM.
 - 2026-10-21 **not kept** [More transforms, a parse that knows them, Huffman's floor, near matches](#more-transforms-for-level-3s-literals-a-parse-that-knows-them-huffmans-floor-near-matches-at-most-06-on-phone-pages-not-kept): ten samples, level 3 with the XOR 881.05 bytes per page; the same three bytes subtracted 873.62 (kept as deltas); other distances, XOR or subtraction at 1 to 64: at most 1.6 more; words with carries worse than bytes; Paeth or the gradient as a fourth choice -3.5 (phone -4.9, 0.6%); XOR or subtraction per page 0.7 even with the best known; a parse that knows the XOR -2.1 on phone samples; Huffman's floor 0.5 to 1.2; near matches at most 3.2 to 7.4. Code: not committed, `r15/` in the research tools. Now: current. Untried: timing Paeth or the gradient.
 - 2026-10-21 **kept** [Level 3 stores its literals as deltas](#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept): the XOR's three choices as subtractions, modulo 256. Ten samples: level 3 873.6 bytes per page instead of 881.0 (-0.84%; phone -1.15%, desktop -0.30%). Mi 9T: reads +0.13 to +0.24 µs A76, +0.34 to +0.46 A55, writes +0.12 to +0.27 A76; about 22 bytes per µs with the phone's mix. Fast path in registers: inside the noise, not kept. Code: `sub_bytes()`, `delta_literals()`, `add4()`, `add8()`, `undelta_literals()`, `undelta_fast()`, PR #229. Now: current; [tables trained for deltas](#literal-tables-trained-for-deltas-at-most-30-bytes-per-page-at-level-3-with-12-tables-not-kept) 22 Oct, at most 0.35%. Untried: zram in the phone's kernel.
@@ -234,7 +238,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 - 2026-10-16 **not kept** [Level 3 matcher, three small changes](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept): x86-64 userspace, level 3 26 459 against level 2 18 498 cycles per page on p3, about 3700 more in the matcher, 3200 in the own table, 700 in code_literals(); step back 8 bytes at a time +0.4% to +0.8% cycles, one branch for both lazy candidates +0.1% to +0.5%, SEQLZ_LAZY_LEN 12 -1.3% to -1.4% for 1.5 to 1.8 bytes per page more (20 bytes per µs, the rate of level 2 to level 3 itself). Code: not committed. Now: current. Untried: the phone.
 - 2026-10-16 **not built** [OWN chosen by the symbol before](#own-chosen-by-the-symbol-before-54-bytes-per-description-11-bytes-per-page-counted-offline-not-built): offline, level 3's descriptions on ten 20 000-page samples, codes trained on train-mix: 12 codes by the symbol before take 58.67 instead of 64.08 bytes per description (-9.1%), 6 codes by the length before 59.46; 1.11 and 0.94 bytes per page, 0.12% and 0.10% of the compressed bytes. Not worth 12 code tables in the format and a context in own_table(). Code: tools/seqlz-bound/owndump.c, own_context.py. Now: current. Untried: any time; more pages with a table of their own from a cheaper description.
 - 2026-10-15 **kept** [Own literal table described in byte order](#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept): Byte order saves 4.9, 2.6, 2.7 bytes per page vs Exp-Golomb order 1 (p3, 23rd, 24th September). Table build V9 1689 to 1740 ns on A76 vs V1 2543 to 2677. Level 3 reads 2.9% slower on A76: 34 bytes per µs. Code: own_code() (src/seqlz_compress.c), own_table() (src/seqlz_decompress.c), build_own(), struct own_table; `own` line of bench/seqlz_counts_4k.txt. Now: current; a code by the symbol before counted 16 Oct, not built ([OWN chosen by the symbol before](#own-chosen-by-the-symbol-before-54-bytes-per-description-11-bytes-per-page-counted-offline-not-built)). Untried: V11 (10-bit lookup, 4 KiB table) 5% to 6% faster warm; its cold-read cost (64 more cache lines) not measured.
-- 2026-10-15 **kept** [Level 3: lazy matcher plus page's own literal table](#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept): Ten 20 000-page samples: 0.30% more than zstd 3 on average, 4.5% less than level 2. Mi 9T zram, p3, write + 0.34 × cold read: A76 19.00 µs vs zstd 3 43.68, level 2 14.58; A55 54.14 vs 137.70. Kept on Martin's request. Code: seqlz_lazy(), lazy branch of seqlz_match_page() (src/page_lz.h); own_code(), own_lengths(), code_literals() (src/seqlz_compress.c); own_table() (src/seqlz_decompress.c); build_own() (src/seqlz_codes.c); PR #214. Now: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); own table from 32 bytes since 31 Oct ([thresholds per level](#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)). Untried: Own table in level 2 from 2048 literals not built.
+- 2026-10-15 **kept** [Level 3: lazy matcher plus page's own literal table](#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept): Ten 20 000-page samples: 0.30% more than zstd 3 on average, 4.5% less than level 2. Mi 9T zram, p3, write + 0.34 × cold read: A76 19.00 µs vs zstd 3 43.68, level 2 14.58; A55 54.14 vs 137.70. Kept on Martin's request. Code: seqlz_lazy(), lazy branch of seqlz_match_page() (src/page_lz.h); own_code(), own_lengths(), code_literals() (src/seqlz_compress.c); own_table() (src/seqlz_decompress.c); build_own() (src/seqlz_codes.c); PR #214. Now: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); own table from 32 bytes since 31 Oct ([thresholds per level](#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)); from 1280 literals since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)). Untried: Own table in level 2 from 2048 literals not built.
 - 2026-10-09 **not kept** [Own literal table per page at hash-chain levels](#a-literal-table-of-the-pages-own-at-levels-3-and-4-25-to-34-less-a-second-literal-path-in-the-format-not-kept): Kernel VM: hash-chain level 3 with a Huffman table of the page's own stores 2.5% to 3.4% less, below zstd 3 on two dumps, equal on one; 2.4 to 2.6 µs more per swap-out. Not kept: second literal path, untrusted-input parser, about 900 lines. Code: branch seqlz-own-lit: own_code(), own_lengths(), code_literals(), own_table() in its src/seqlz.c; issue #139. Now: Taken on 15 Oct for seqlz-3 in 'Level 3, a lazy matcher and a literal table'; description now in byte order ('A page's own literal table in the order of the bytes'). Untried: The encoder with the entropy check measured on the PC only; level 2 with own tables not run in the VM or on the phone.
 - 2026-10-09 **not kept** [Levels 3 and 4: hash chain priced by tables](#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept): Level 3 2.7% to 4.3% below level 2, writes 1.8 to 1.9 times its time, 23% to 31% under zstd 3. Kernel VM: on the hull at 4.2 and 8.3 bytes per µs on two of four dumps. Pays below 4 to 8; 850 lines. Code: branch seqlz-hc, #143 closed unmerged: seqlz_compress_hc(), hc_match_page(); issue #139. Now: Today's seqlz-3 (kept 15 Oct) is another design: lazy step on the level 1-2 matcher plus own literal table, no hash chain; see 'Level 3, a lazy matcher'. Tables changed since. Untried: Level 3 with 16 KiB pages (chain needs 48 KiB per CPU); three repeated offsets as in zstd, estimated only.
 
@@ -298,6 +302,8 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Literals**
 
+- 2026-12-20 **kept** [Six encoder and decoder changes with the same bytes, from arm64 instruction counts](#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept): the literal decoder's streams in variables, `code_sampled()` in runs, level 3's lazy step and step back testing one byte first, `lit_sums()`' tail, the token's encode table with the escape in the entry (+6 KiB rodata). arm64 instructions: level 1 compress -3.5%, level 2 -5.8% compress and -1.3% decode, level 3 -5.1% and -1.3%. Kernel VM, four samples: level 1 -0.07 µs (-0.8%), level 2 -0.16 µs (-1.5%), control within 0.02. Mi 9T kernel: A76 levels 1 and 2 -0.7% and -0.9%, its warm reads 0.09 and 0.11 µs slower; A55 within the control. Not kept, ten: `encode_seq()`'s flush, the decoder's unchecked full rounds, an offset class table, `size_t` pos, the matcher's do/while, a 32-byte match copy, two ways per bucket, `SEQLZ_LAZY_LEN` 12, 4-byte offset rules, split guards. Code: `seqlz_decode_literals()`, `code_sampled()`, `lit_sums()`, `seqlz_lazy()`, `seqlz_match_block()`, `build_token()`, `token_code()`; branch `swarm-combined`. Now: current. Untried: the six apart in a kernel; why the A76 reads slower in its kernel.
+- 2026-12-20 **not kept** [Level 2's literals coded where they save 1/6, sampled on every 13th](#level-2s-literals-coded-where-they-save-16-sampled-on-every-13th-27-less-time-per-page-in-the-vm-for-29-more-memory-not-kept): ten samples level 2 +3.3% bytes, x86-64 compress -5.3%, decode -8.2%. Kernel VM: -0.27 µs per page written (-2.7%) for +2.9% zsmalloc, 20.6 bytes per page below the line from level 1 to 2; Mi 9T kernel -4.2% A76, -4.1% A55. Not kept: zram's default level would move away from `zstd` 3's ratio. Code: `LIT2_GATE_DIV`, `LIT2_SAMPLE_STEP`, `code_sampled_l2()`, not committed. Now: current. Untried: as a level between 1 and 2; the divisor and the step apart.
 - 2026-11-10 **kept in part** [Level 2's streams without the test for room, one bit count, 5 literals per flush](#level-2s-streams-without-the-test-for-room-one-bit-count-per-stream-5-literals-per-flush-level-2-writes-07-and-11-faster-on-the-mi-9t-level-3-06-and-10-kept-the-bit-readers-refill-inlined-and-a-matcher-on-a-pointer-not-kept): `lit_flush()` without its test for 8 bytes of room where the streams are in slots (constant `slots`), `cnt` and `sum` one count, a flush after 5 literals; the same bytes. Mi 9T p3, two copies each: level 2 writes -0.08 µs A76 (0.7%), -0.33 µs A55 (1.1%), level 3 -0.11 and -0.47 µs, 3400 and 2600 kernel instructions per page fewer, reads within the copies. User space on the Mi 9T, clang 21, before #340: level 2 compress -1.8% A76, -3.0% A55. x86-64 compress instructions: gcc -1.4% level 2, -0.3% level 3, clang -0.9% both. Not kept: `seqlz_br_refill()` in line, which clang 21 and 22 leave out of line: -3.6% to -4.5% decode instructions with clang 22 on x86-64, decodes 1.4% (A76) and 2.8% (A55) slower on the phone, its byte loop by value slower too, also with clang 9; a matcher loop on a pointer, worse code with clang 22, not timed. Code: `lit_streams()`, `lit_flush()`, `LIT_FLUSH_RUN`; branch lit-streams-slots. Now: current. Untried: the kernel VM; the matcher's 3 register moves per position.
 - 2026-10-31 **kept** [The literal table from a sample, the streams into slots](#the-literal-table-from-a-sample-the-streams-into-slots-level-2-writes-14-to-18-faster-on-the-mi-9t-for-05-bytes-per-page-kept-the-sample-before-the-pass-level-3-from-the-counts-and-four-counts-not-kept): below level 3, 4 KiB blocks: the fixed table from every 7th literal, the 8 streams written into slots in the matcher's state and moved into place once their sizes are known, raw without writing where the sample says so by 8 bytes; no pass over every literal. Ten samples: level 2 +0.67 bytes per page, -2.0% compress instructions with every 7th literal (every 5th +0.51, -1.6%; 11 and 13 cost more bytes per instruction). Mi 9T p3, two copies each, with every 5th: level 2 writes -0.46 µs A55 (1.4%), -0.21 µs A76 (1.8%), `main`'s copies within 0.08. Kernel VM, clang, four samples: -0.07 to -0.12 µs per page written for +2.0 bytes of `mem_used`, swap-ins the same. Not kept: a sample before the exact pass (+1.7% to +3.4%, every 4th +5.3 bytes), level 3's table bits from the counts (+3.3%), four counts (+0.75%, Mi 9T +0.15 / +0.17 µs). The pricing pass was 5% of level 2's compress instructions. Code: `LIT_SLOTS`, `code_literals()`, `lit_streams()`; branch `lit-slots`; experiments `47b0a78`, `110fa61` on `lit-pricing`; #301. Now: level 2's copy without the pricing branch since 1 Nov ("Level 2's coder without the pricing of every literal"); 16 KiB blocks gone from `src/` (#318). Untried: gcc in the VM.
 - 2026-10-31 **not kept** [A page's most frequent literals moved to a fixed table's shortest codes](#a-pages-most-frequent-literals-moved-to-a-fixed-tables-shortest-codes-115-fewer-bytes-at-level-2-writes-19-µs-slower-on-the-a76-not-kept): literal code 9, a fixed table with up to 3 of the page's most frequent bytes moved to its shortest codes, 2 to 4 header bytes. Ten samples: level 2 -11.28 bytes per page (-1.15%), level 3 -2.78; level 2 compress +11.5% instructions. Kernel VM, clang, four samples: level 2 -9.7 bytes for +0.69 µs per page written, 14 bytes per µs against the hull's 26. Mi 9T p3, two copies each: level 2 writes +1.92 µs A76, +6.40 µs A55, 6.9 and 2.0 bytes per µs against 17.9 and 6.1. The encoder would have to cost a third. Counting every 8th literal loses a third of the gain. Code: `swap_try()`, `read_swaps()`, `SEQLZ_LIT_SWAP`, commit `12b40bb`, branch `hot-swap`; #299. Now: current. Untried: tables trained with the moves; an encoder at a third of the cost.
@@ -2108,7 +2114,7 @@ bit multiply, 2.3% fewer cycles for 1.9% more memory.
 
 ## Level 3, a lazy matcher and a literal table of the page's own: zstd 3's memory in less than half its time on the phone, kept
 
-Status: kept, 2026-10-15. Now: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); its chart levels-phone.svg is drawn with r = 0.73 since 16 Oct, the table below has the times for either; its own table has to save 32 bytes, not 16, and its literals are coded from 19 bytes since 31 Oct ([thresholds per level](#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
+Status: kept, 2026-10-15. Now: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); its chart levels-phone.svg is drawn with r = 0.73 since 16 Oct, the table below has the times for either; its own table has to save 32 bytes, not 16, and its literals are coded from 19 bytes since 31 Oct ([thresholds per level](#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)); its own table from 1280 literals, not 512, and an estimate of 80 bytes saved since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
 
 *`seqlz_compress()` at level 3, `seqlz-3` in the harness: the matcher of levels 1 and 2 with one lazy
 step and the step back, and the literals coded with a table of the page's own where that saves 16 bytes
@@ -7893,7 +7899,7 @@ Not measured: the kernel VM.
 
 ## The deltas priced on every 11th literal instead of every 5th: 0.08% more bytes, level 3 writes 2.5% and 3.1% faster on the Mi 9T, kept
 
-Status: kept, 2026-10-31. Now: current.
+Status: kept, 2026-10-31. Now: every 29th since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
 
 *`seqlz_delta_literals()` picks the delta of level 3's literals from the sums of every `DELTA_STEP`-th
 literal, 5 since the XOR of 21 October, where only steps 1, 3, 4 and 5 were compared. Larger steps were
@@ -7967,7 +7973,7 @@ BUS=1 COOL=45 ROUNDS=4 CODECS="seqlz-a-3 seqlz-a2-3 seqlz-s11-3 seqlz-s13-3" too
 
 ## The literal coding thresholds per level, 35 bytes at level 2, 19 at level 3, own tables from 32: 3.3 and 4.9 bytes per page less, kept
 
-Status: kept, 2026-10-31. Now: current; level 2 from 19 measured in the VM and on the Mi 9T on 31 October, [levels between 2 and 3](#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built): 2.93 bytes per page against 35, for 0.04 to 0.72 µs, not taken.
+Status: kept, 2026-10-31. Now: current; level 3's estimate before the own table asks for 80 bytes since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)); level 2 from 19 measured in the VM and on the Mi 9T on 31 October, [levels between 2 and 3](#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built): 2.93 bytes per page against 35, for 0.04 to 0.72 µs, not taken.
 
 *The encoder codes a block's literals only where that saves 1/16 of them plus `SEQLZ_LIT_CODED_MIN`
 bytes, 51 since 5 October, chosen for level 2's reads on the A55 from 19, 51 and 115, and level 3 took it
@@ -8503,6 +8509,189 @@ matter of that compiler only.
 
 Not measured: the kernel VM; the kept change in user space on the base of today; the parts apart with
 clang 21; the pointer `l` in `lit_streams()` apart from `slots` and `bits`.
+
+## Six encoder and decoder changes with the same bytes, found by arm64 instruction counts: 1.5% less time per page at level 2 in the VM, 0.8% at level 1, kept; ten more not kept
+
+Status: kept, 2026-12-20. Now: current.
+
+*Where do the levels still run instructions that the source can drop, on arm64 with clang, the
+phones' compiler? Counted per page under `qemu-aarch64`, six changes keep the bytes of every level
+and drop instructions: the literal decoder's 8 streams in variables instead of arrays (decode -1.3% at
+level 2), `code_sampled()` over whole runs of `LIT_COST_RUN` (compress -2.7% at level 2), level 3's
+lazy step testing the byte at `best` first, its step back testing the first byte before the loop,
+`lit_sums()` adding the last literals to their lanes directly (together -3.3% at level 3), and the
+token's encode table with the escape's code in the entry of a token without a code, so that
+`token_code()` is one load (-3.5% at level 1, -3.1% at level 2, +6 KiB of rodata). Kernel VM, four
+samples: level 1 0.07 µs less per page written (-0.8%), level 2 0.16 µs (-1.5%), every sample faster,
+a control copy of `main` within 0.02. In the Mi 9T's kernel, NDK r21e's clang 9, the A76 writes 0.17
+and 0.21 µs faster at levels 1 and 2 but reads 0.09 and 0.11 µs slower warm, beyond its control copy,
+so 0.7% and 0.9% less in all; on the A55 both levels stay within the control copy. Kept: the VM's gain
+at the same bytes, with an open question on the A76's reads. Ten more candidates were not, among them two that
+were in the first measurements: `encode_seq()` flushing only between two length values (no fewer
+instructions on arm64 at levels 1 and 2, 1.0% at level 3, for an invariant on the accumulator's bits
+that only a comment keeps), and the literal decoder's full rounds without the end check where none can
+fail (decode -0.9% at level 2 for a second, unchecked path in the decoder).* Code: `p0` to `p7` in
+`seqlz_decode_literals()` (`src/seqlz_decompress_literals.c`); `code_sampled()`, `lit_sums()`
+(`src/seqlz_compress_literals.c`); `seqlz_lazy()`, the step back in `seqlz_match_block()`
+(`src/seqlz_match.h`); `build_token()` (`src/seqlz_codes.c`), `token_code()` (`src/seqlz_encoder.h`),
+`TOK_ENC_LEN_AT` (`src/seqlz_tables.h`); branch `swarm-combined`. Not kept, not committed: patches in
+the research tools of 20 Dec.
+
+**Setup.** Base: `main` at `6f8855c`. Instructions on arm64: clang, the codec freestanding with the
+kernel's flags, `qemu-aarch64 -one-insn-per-tb -d exec,nochain`, 500 pages, 50 of each of the ten
+samples. x86-64: `seqlz-worst count`, gcc 16.2.1, the ten samples. Kernel VM and Mi 9T as in [level
+3's own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept),
+the branch with all seven commits against `main` and a control copy of `main`, in the same boots.
+User space on the Mi 9T: a freestanding harness, the counter `cntvct_el0`, the compressed page
+prefetched before each decode, 20 000 pages, cpu7 at 2208 MHz and cpu2 at 1805 MHz, 5 rounds, the
+order of the builds turned per round.
+
+Instructions per page, compress / decode, the commits in order:
+
+| | arm64 level 1 | arm64 level 2 | arm64 level 3 | x86-64 level 1 | x86-64 level 2 | x86-64 level 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `main` | 39 624 / 16 036 | 45 691 / 20 254 | 79 317 / 24 532 | 53 061 / 17 612 | 59 874 / 22 247 | 90 393 / 27 571 |
+| decoder's streams in variables | | 45 691 / 19 999 | 79 317 / 24 204 | | 59 874 / 21 222 | 90 393 / 26 188 |
+| `code_sampled()` in runs | | 44 443 | 79 243 | | 59 329 | 90 354 |
+| lazy step, byte at `best` | | | 78 366 | | | 89 613 |
+| step back, first byte | | | 77 855 | | | 88 943 |
+| `lit_sums()` tail | | | 76 604 | | | 88 474 |
+| token table, escape in the entry | 38 242 | 43 061 | 75 302 | 51 659 | 57 928 | 87 146 |
+
+Kernel VM, mean of the four samples, µs per page:
+
+| | level 1 | level 2 | level 3 |
+| --- | ---: | ---: | ---: |
+| `main`, `write + 0.73 * flushed read` | 9.50 | 10.14 | 13.51 |
+| kept, the same | 9.43 | 9.98 | 12.49 |
+| swap-out | -0.10 | -0.14 | -0.94 |
+| flushed swap-in | +0.03 | -0.03 | -0.12 |
+| the four samples | -0.04, -0.04, -0.12, -0.09 | -0.13, -0.11, -0.18, -0.20 | -0.89, -0.93, -1.03, -1.24 |
+| control copy of `main` | -0.02 to +0.02 | -0.01 to +0.03 | -0.02 to +0.01 |
+
+Level 3's column has the own-table change too, 1.08% more zsmalloc memory; levels 1 and 2 the same
+bytes. Level 1's flushed swap-in +0.03 µs is inside the control's +0.02.
+
+Mi 9T, zram in its kernel, µs per page, the branch with all seven commits against `main`:
+
+| | A76 write | A76 warm read | A55 write | A55 warm read |
+| --- | ---: | ---: | ---: | ---: |
+| level 1, `main` / kept | 10.88 / 10.71 | 4.07 / 4.16 | 28.40 / 28.64 | 11.91 / 12.00 |
+| level 2, `main` / kept | 11.71 / 11.50 | 4.75 / 4.86 | 31.13 / 31.18 | 13.44 / 13.49 |
+| level 3, `main` / kept | 17.70 / 16.05 | 5.55 / 5.54 | 47.03 / 41.99 | 15.27 / 15.10 |
+| control copy of `main`, levels 1 to 3 | +0.04 / +0.05 / +0.06 | +0.04 / -0.01 / +0.09 | +0.23 / +0.12 / -0.08 | -0.03 / -0.01 / -0.02 |
+
+The A76's warm reads at level 1 were 0.09 µs slower in a run before too, where the branch had two more
+commits; level 1's decoder is the same code in both. Cold reads spread by up to 0.6 µs between `main`
+and its copy and are not used.
+
+Not kept, with what they did:
+
+- `encode_seq()`: one 16-byte literal copy where `ll` fits, a flush only between two length values,
+  `encoder_finish()` in line. x86-64 level 1 -2.6%; arm64 level 1 and 2 the same, level 3 -1.0%.
+  In the kernel VM with it and the next one: level 1 -0.02, level 2 -0.08 µs, less than without both.
+- The literal decoder's full rounds without the end check where the input has room for all of them:
+  decode -0.9% at level 2, -0.9% at level 3 on arm64. A second path in the decoder without the check.
+- The offset class from a table: +4 KiB of rodata, on the Mi 9T in user space 0.15 to 0.18 µs per
+  page less on the A76; not measured in a kernel.
+- `pos` as `size_t` in the matcher: on the Mi 9T 0.09 to 0.19 µs less on the A76, x86-64 level 1 +1600
+  instructions.
+- The matcher's loop without a match as a do/while: x86-64 -6600, arm64 +2200 instructions per page.
+- An unconditional 32-byte match copy in the decoder: 16 fewer branch misses per page on x86-64,
+  A55 reads 0.4 µs slower, the A76 the same.
+- Two ways per hash bucket at level 3: -1.5 bytes per page for +23 000 compress instructions.
+- `SEQLZ_LAZY_LEN` 12 with the byte test: fewer instructions on x86-64, more on arm64.
+- Offset-class rules for 4-byte matches at levels 1 and 2: +3300 compress instructions for a branch
+  that rarely fires.
+- `pick_delta()` with its guards split: +700 to +1170 arm64 instructions; a sample before the own
+  table: +1900, no block skipped.
+
+x86-64 counts were a poor guide for arm64 here: the matcher's do/while and `SEQLZ_LAZY_LEN` 12 were
+faster on one and slower on the other.
+
+Not measured: the six apart in the VM or in the phone's kernel; why the A76 reads slower at levels 1
+and 2 in its kernel; the offset class table in a kernel.
+
+## Level 3's own table from 1280 literals, its deltas priced on every 29th: 5.9% less time per page in the VM for 1.1% more memory, kept
+
+Status: kept, 2026-12-20. Now: current.
+
+*A block's own literal table and the pricing of its deltas take about a fifth of level 3's compress
+instructions, and on blocks with few literals they save few bytes: of the blocks with 512 to 1535
+literals, 41% built a table of their own and then did not keep it. Three constants of
+`seqlz_compress_literals.c` change: a block needs 1280 literals for a table of its own, not 512
+(`OWN_LITERALS_MIN`); the entropy estimate has to say 80 bytes saved before the code is built, not 32
+(`OWN_EST_SAVES_MIN`, the exact gates after it stay at `OWN_SAVES_MIN` 32); the deltas are priced on
+every 29th literal, not every 11th (`DELTA_STEP`). Ten samples: level 3 865.5 instead of 856.3 bytes
+per page (+1.1%), 9.0% fewer compress instructions on arm64. Kernel VM, four samples: 0.78 µs less per
+page written (-5.9%) for 1.08% more zsmalloc memory, 10.9 bytes per page below the line between levels
+2 and 3. In the Mi 9T's kernel 6.9% less on the A76 and 7.0% on the A55. Kept: level 3 stays the
+level with `zstd` 3's memory, 1.1% bigger, in less time.* Code: `OWN_LITERALS_MIN`,
+`OWN_EST_SAVES_MIN`, `own_code()`, `DELTA_STEP` in `src/seqlz_compress_literals.c`; branch
+`swarm-combined`.
+
+**Setup.** Base: `main` at `6f8855c`. Kernel VM: `tools/zram-vm/run.sh`, `MODE=swap BOOTS=3`, kernel
+tree moonnova, gcc, cpu2 locked at 4501 MHz with boost off (`cputune lock -c 2`), the VM set (p3, p5,
+`zram0`, `zram0-2026-09-24`), mean of the four. Mi 9T: `tools/zram-phone/run.sh` with `BUS=1
+ROUNDS=3`, NDK r21e's clang 9 at -O3, 20 000 pages, 2000 of each of the ten samples; no `lz4`, the
+phone's kernel has no `CRYPTO_LZ4`. Both compare the branch with and without this change, with the
+encoder and decoder changes of the [same-bytes entry](#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept) below it, and two more that were
+dropped later (`encode_seq()`'s flush and the literal decoder's unchecked rounds). Instructions:
+`seqlz-worst count`, gcc 16.2.1 on x86-64, the ten samples; arm64 with clang, freestanding, counted by
+`qemu-aarch64 -one-insn-per-tb`, 500 pages, 50 of each sample.
+
+| | ten samples, bytes per page | x86-64 compress / decode | arm64 compress / decode |
+| --- | ---: | ---: | ---: |
+| before | 856.32 | 87 146 / 26 188 | 75 302 / 24 204 |
+| kept | 865.46 | 80 500 / 25 432 | 68 491 / 23 756 |
+
+Kernel VM, level 3, mean of the four samples: `write + 0.73 * flushed read` 13.34 to 12.56 µs, swap-out
+-0.72 µs, flushed swap-in -0.08 µs, zsmalloc memory 992.8 to 1003.5 bytes per page (`mem_used` / 20 000).
+The four samples: -0.70, -0.69, -0.79, -0.94 µs; a control copy of `main` in the same boots moved by
+-0.05 to +0.05.
+
+Mi 9T, zram in its kernel, level 3, µs per page:
+
+| | A76 write | A76 warm read | A55 write | A55 warm read |
+| --- | ---: | ---: | ---: | ---: |
+| before | 17.34 | 5.49 | 45.28 | 14.96 |
+| kept | 15.99 | 5.32 | 41.56 | 14.68 |
+
+A smaller margin than 48 bytes built tables that were then not kept; the delta's byte in the header
+is still priced at 1 bit of the sample, 29 real bits: priced at 0, level 3 is 0.15 bytes per page
+bigger.
+
+Not measured: the three constants apart in the VM or on the phone; another own-table estimate that
+needs no margin.
+
+## Level 2's literals coded where they save 1/6, sampled on every 13th: 2.7% less time per page in the VM for 2.9% more memory, not kept
+
+Status: not kept, 2026-12-20. Now: current.
+
+*Level 2 codes a block's literals with a fixed table where the sample of every 7th literal says that
+saves 1/16 of them and `SEQLZ_LIT_CODED_MIN` more. With 1/6 instead, a sample of every 13th and no
+margin, fewer blocks get coded literals and fewer pay for the pricing. Ten samples: level 2 976.6
+instead of 945.8 bytes per page (+3.3%), 5.3% fewer compress and 8.2% fewer decode instructions on
+x86-64. Kernel VM, four samples: 0.27 µs less per page written (-2.7%) for 2.9% more zsmalloc memory,
+20.6 bytes per page below the line between levels 1 and 2. In the Mi 9T's kernel 4.2% less on the A76
+and 4.1% on the A55. Not kept: level 2 is zram's default, and 2.9% more memory there moves it away
+from `zstd` 3's ratio, the other half of the goal. On the hull it is a point of its own, a decision
+for a level between 1 and 2, not for level 2.* Code: `LIT2_GATE_DIV`, `LIT2_SAMPLE_STEP`,
+`LIT2_SAMPLE_MARGIN`, `code_sampled_l2()` in a copy of `src/seqlz_compress_literals.c`, not committed.
+
+**Setup.** As in [level 3's own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept), the
+same boots and phone runs; the base had the encoder changes of the branch below it.
+
+| level 2 | ten samples, bytes per page | x86-64 compress / decode | VM `write + 0.73 * flushed read` | VM zsmalloc |
+| --- | ---: | ---: | ---: | ---: |
+| before | 945.80 | 56 521 / 20 994 | 10.07 µs | 1082.9 |
+| 1/6, every 13th | 976.58 | 53 497 / 19 270 | 9.80 µs | 1114.5 |
+
+The VM's four samples: -0.38, -0.28, -0.18, -0.26 µs; a control copy of `main` in the same boots moved
+by 0.00 to +0.06. Mi 9T, zram in its kernel, level 2: A76 write -0.37 µs, warm read -0.35; A55 write
+-1.15, warm read -0.68.
+
+Not measured: 1/6 alone and the step alone; other divisors with the step of 13.
 
 ## The levels in one block per file, level 2's coder apart from level 3's: 68 guards to 43, the same speed in the VM, the A55's cold reads 1.4 µs slower from where the code lies, kept
 
