@@ -376,7 +376,7 @@ unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots)
  * A prime, so that it is not the same byte of each field of 2, 3, 4 or 8
  * bytes: every 4th made blocks larger.
  */
-#define DELTA_STEP 11U
+#define DELTA_STEP 29U
 /* a delta's byte in the header, 8 bits scaled as the sums are, at least 1 */
 #define DELTA_HDR_BITS (8U / DELTA_STEP ? 8U / DELTA_STEP : 1U)
 /* the choices pick_delta() prices: no delta, and SEQLZ_DELTA_4 to _LAST */
@@ -587,11 +587,19 @@ static __always_inline void lit_sums(const u8 *literals,
  * masks its index with it, so that the compiler sees the bound.
  */
 #define OWN_DESC_ROOM 512U
-/* a block's own table only for blocks with this many literals or more */
-#define OWN_LITERALS_MIN 512U
+/*
+ * a block's own table only for blocks with this many literals or more: below
+ * that the table saved too few bytes for the time it took to build
+ */
+#define OWN_LITERALS_MIN 1280U
 
 /* and only where it saves this many bytes against the best fixed table */
 #define OWN_SAVES_MIN 32U
+/*
+ * what own_code()'s estimate has to save before the code is built, more than
+ * OWN_SAVES_MIN: on a smaller margin many tables were built and then not kept
+ */
+#define OWN_EST_SAVES_MIN (OWN_SAVES_MIN + 48U)
 
 struct own_work {
 	/* how often each byte is a literal, see lit_sums(); then the sum */
@@ -820,14 +828,14 @@ static unsigned int own_code(struct own_work *w, unsigned int n_literals,
 	/*
 	 * The code is built only where an estimate says it can pay: the
 	 * entropy, plus about 0.45 bytes, 115 / 256, of description per byte
-	 * with a code, has to be OWN_SAVES_MIN bytes below limit, and small
-	 * enough that the literals do not stay raw, see seqlz_code_own(). On
-	 * many blocks it is not built.
+	 * with a code, has to be OWN_EST_SAVES_MIN bytes below limit, and
+	 * small enough that the literals do not stay raw, see seqlz_code_own().
+	 * On many blocks it is not built.
 	 */
 	h = n_literals * log2_256(n_literals) - h;
 	/* h is in 1/256 bits: 256 * 8 per byte */
 	est = h / 2048U + n * 115U / 256U;
-	if (est + SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + OWN_SAVES_MIN >
+	if (est + SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + OWN_EST_SAVES_MIN >
 		    limit ||
 	    est + SEQLZ_LIT_CODED_MIN_OWN >= n_literals - n_literals / 16U)
 		return 0;

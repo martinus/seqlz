@@ -179,7 +179,7 @@ std::vector<unsigned char> with_bit_flipped(std::vector<unsigned char> c, std::s
 // pattern, matches of offset 3, each followed by 9 bytes a little above the byte 6 before them (SEQLZ_DELTA_LAST
 // with the last offset 3, which counts as 6). That makes 12 literals per sequence, the 9 and the next pattern's 3:
 // a count that is a multiple of DELTA_STEP prices the delta on the same literal of every sequence (with 8 bytes,
-// 11 literals, every 11th literal was a random one).
+// 11 literals and a DELTA_STEP of 11, every 11th literal was a random one).
 std::vector<unsigned char> delta_page(std::mt19937_64& rng, int kind) {
     auto p = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
     if (kind % 3 == 2) {
