@@ -227,11 +227,14 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 			if (len < SEQLZ_LAZY_LEN)
 				len = seqlz_lazy(table, src, &pos, &m, len,
 						 last, v_next, h_next);
-			while (pos > anchor && m > 0 &&
-			       src[pos - 1] == src[m - 1]) {
-				pos--;
-				m--;
-				len++;
+			if (pos > anchor && m > 0 &&
+			    src[pos - 1] == src[m - 1]) {
+				do {
+					pos--;
+					m--;
+					len++;
+				} while (pos > anchor && m > 0 &&
+					 src[pos - 1] == src[m - 1]);
 			}
 		}
 #endif
