@@ -25,7 +25,6 @@ copy" have text only for that copy.
 <!-- in the kernel's copy:
 seqlz compresses one block, for zram a memory page, into one compressed block. This document describes the
 bytes, so that a decoder can be written from it alone, and it says which compressed blocks are valid.
-Sentences marked *Why:* explain a choice and are not part of the format.
 
 At level 1 the compressor stores the literals as they are, at level 2 it codes them with one of 8 fixed
 tables where that pays, at level 3 also with a table of the block's own, and stores them as deltas to
@@ -70,7 +69,9 @@ the block's own, see [A block's own literal table](#a-blocks-own-literal-table).
 - A **bit string** like `110` is written in the order its bits are read, the first one leftmost. A
   number like 6 is a number. `read(3)` of the bits 1, 1, 0 is the number 6; the same bits as a code are
   the bit string `110`.
+<!-- not in the kernel's copy -->
 - A *Why:* runs to the end of its paragraph: what follows it there is not part of the format either.
+<!-- end -->
 
 ## Block size
 
@@ -246,10 +247,7 @@ The KUnit tests of seqlz check them.
 
 `B` is all bytes from its start up to `len`, and `|B|` is their number. It is read one bit at a time,
 starting with bit 7, the most significant bit, of its first byte: bit `i` of `B` is bit `7 - (i mod 8)`
-of byte `i div 8`, as in the literal streams. *Why:* a decoder looks up the next code by the top bits
-of its register, and in a table indexed by them each code's entries are one range, so a block needs
-fewer of the table's cache lines; read the other way round, the entries of a code are spread over the
-whole table. A decoder reads three kinds of things from it:
+of byte `i div 8`, as in the literal streams. A decoder reads three kinds of things from it:
 
 - `read(n)`: the next `n` bits as a number, the first bit read is the most significant one. `read(0)`
   is 0.
@@ -258,7 +256,10 @@ whole table. A decoder reads three kinds of things from it:
 - `value(table)`: a length value, see below.
 
 The literal streams and a block's own literal table are read the same way, each from its own bits:
-`read()` and `symbol()` there take the next bits of that stream or table, not of `B`.
+`read()` and `symbol()` there take the next bits of that stream or table, not of `B`. *Why:* the most
+significant bit first: a decoder looks up the next code by the top bits of its register, and in a
+table indexed by them each code's entries are one range, so a block needs fewer of the table's cache
+lines; read the other way round, the entries of a code are spread over the whole table.
 
 A valid block ends where its bits end: after the last bit it needs, fewer than 8 bits of `B` are left,
 all in its last byte, and they are 0. A block that needs a bit past the end of `B` is invalid. A decoder

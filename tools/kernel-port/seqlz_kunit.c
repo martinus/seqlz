@@ -67,12 +67,14 @@ static void seqlz_test_tables(struct kunit *test)
 
 /* buffers for one test, freed by KUnit; want: the block out should hold */
 struct bufs {
+	struct kunit *test;
 	u8 *block, *c, *out, *want;
 	void *cmem, *dmem;
 };
 
 static void get_bufs(struct kunit *test, struct bufs *b)
 {
+	b->test = test;
 	b->block = kunit_kmalloc(test, SEQLZ_BLOCK_SIZE, GFP_KERNEL);
 	b->c = kunit_kmalloc(test, SEQLZ_COMPRESS_BOUND, GFP_KERNEL);
 	b->out = kunit_kmalloc(test, SEQLZ_BLOCK_SIZE, GFP_KERNEL);
@@ -91,18 +93,31 @@ static void get_bufs(struct kunit *test, struct bufs *b)
  * Decompress len bytes from a buffer of exactly that size, so that KASAN sees
  * a read behind them
  */
-static int decompress(struct kunit *test, struct bufs *b, const u8 *src,
-		      unsigned int len)
+static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 {
-	u8 *in = kunit_kmalloc(test, max(len, 1U), GFP_KERNEL);
+	u8 *in = kunit_kmalloc(b->test, max(len, 1U), GFP_KERNEL);
 	int ret;
 
-	KUNIT_ASSERT_NOT_NULL(test, in);
+	KUNIT_ASSERT_NOT_NULL(b->test, in);
 	memcpy(in, src, len);
 	memset(b->out, 0xa5, SEQLZ_BLOCK_SIZE);
 	ret = seqlz_decompress(in, len, b->out, b->dmem);
-	kunit_kfree(test, in);
+	kunit_kfree(b->test, in);
 	return ret;
+}
+
+/* src, of len bytes, is a block that must not decode */
+static void expect_invalid(struct bufs *b, const u8 *src, unsigned int len)
+{
+	KUNIT_EXPECT_EQ(b->test, decompress(b, src, len), -EINVAL);
+}
+
+/* c, of len bytes, is a valid block that decodes to want */
+static void expect_block(struct bufs *b, const u8 *c, unsigned int len,
+			 const u8 *want)
+{
+	KUNIT_ASSERT_EQ(b->test, decompress(b, c, len), 0);
+	KUNIT_ASSERT_MEMEQ(b->test, b->out, want, SEQLZ_BLOCK_SIZE);
 }
 
 static void seqlz_test_example(struct kunit *test)
@@ -112,20 +127,15 @@ static void seqlz_test_example(struct kunit *test)
 	unsigned int k;
 
 	get_bufs(test, &b);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, example, sizeof(example)),
-			0);
 	for (k = 0; k < SEQLZ_BLOCK_SIZE; k++)
 		b.want[k] = k % 2 ? 'b' : 'a';
-	KUNIT_ASSERT_MEMEQ(test, b.out, b.want, SEQLZ_BLOCK_SIZE);
+	expect_block(&b, example, sizeof(example), b.want);
 	/* without its last byte the match is cut */
-	KUNIT_EXPECT_EQ(test,
-			decompress(test, &b, example, sizeof(example) - 1),
-			-EINVAL);
+	expect_invalid(&b, example, sizeof(example) - 1);
 	/* a block ends where its bits end */
 	memcpy(longer, example, sizeof(example));
 	longer[sizeof(example)] = 0;
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, longer, sizeof(longer)),
-			-EINVAL);
+	expect_invalid(&b, longer, sizeof(longer));
 }
 
 /*
@@ -229,6 +239,34 @@ static unsigned int lits_delta(const u8 *c)
 	return lits_coded(c) && c[2] >> SEQLZ_LIT_DELTA_AT ? c[3] : 0;
 }
 
+/*
+ * The room seqlz_compress() needs past a compressed block while it writes it,
+ * as its kernel-doc gives it
+ */
+#define COMPRESS_ROOM 32U
+
+/*
+ * Compresses b->block into the first dst_len bytes of b->c and returns what
+ * seqlz_compress() does. Nothing may be written at or behind dst_len, and a
+ * block that fits must decompress to b->block.
+ */
+static int compress_into(struct bufs *b, unsigned int dst_len, int level)
+{
+	struct kunit *test = b->test;
+	int len;
+
+	memset(b->c, 0x5a, SEQLZ_COMPRESS_BOUND);
+	len = seqlz_compress(b->block, b->c, dst_len, b->cmem, level);
+	KUNIT_ASSERT_NULL(test, memchr_inv(b->c + dst_len, 0x5a,
+					   SEQLZ_COMPRESS_BOUND - dst_len));
+	if (len == -E2BIG)
+		return len;
+	KUNIT_ASSERT_GT(test, len, 0);
+	KUNIT_ASSERT_LE(test, len, dst_len);
+	expect_block(b, b->c, len, b->block);
+	return len;
+}
+
 static void seqlz_test_round_trip(struct kunit *test)
 {
 	struct rnd_state rng;
@@ -254,10 +292,7 @@ static void seqlz_test_round_trip(struct kunit *test)
 			KUNIT_ASSERT_LE(test, lits_delta(b.c),
 					SEQLZ_DELTA_LAST);
 			delta[lits_delta(b.c)]++;
-			KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len),
-					0);
-			KUNIT_ASSERT_MEMEQ(test, b.out, b.block,
-					   SEQLZ_BLOCK_SIZE);
+			expect_block(&b, b.c, len, b.block);
 			/*
 			 * without work memory, only blocks without coded
 			 * literals: callers that only ever see level 1 blocks
@@ -277,19 +312,10 @@ static void seqlz_test_round_trip(struct kunit *test)
 				KUNIT_ASSERT_MEMEQ(test, b.out, b.block,
 						   SEQLZ_BLOCK_SIZE);
 			}
-			/*
-			 * one byte less does not fit, and nothing is written
-			 * behind it
-			 */
-			memset(b.c, 0x5a, SEQLZ_COMPRESS_BOUND);
+			/* one byte less: no fit, nothing is written behind it */
 			KUNIT_ASSERT_EQ(test,
-					seqlz_compress(b.block, b.c, len - 1,
-						       b.cmem, level),
+					compress_into(&b, len - 1, level),
 					-E2BIG);
-			KUNIT_ASSERT_NULL(test,
-					  memchr_inv(b.c + len - 1, 0x5a,
-						     SEQLZ_COMPRESS_BOUND -
-							     len + 1));
 		}
 	}
 	/* the blocks have to give both layouts, own tables and each delta */
@@ -370,8 +396,7 @@ static void seqlz_test_delta_distances(struct kunit *test)
 			len = seqlz_compress(b.block, b.c, SEQLZ_COMPRESS_BOUND,
 					     b.cmem, SEQLZ_LEVEL_MAX);
 			KUNIT_ASSERT_GT(test, len, 0);
-			KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len),
-					0);
+			KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 			KUNIT_ASSERT_MEMEQ_MSG(test, b.out, b.block,
 					       SEQLZ_BLOCK_SIZE, "p %u gap %u",
 					       p, runs[r][0]);
@@ -382,32 +407,21 @@ static void seqlz_test_delta_distances(struct kunit *test)
 }
 
 /*
- * The room seqlz_compress() needs past a compressed block while it writes it,
- * as its kernel-doc gives it
+ * The least room in which b->block compresses at level, by bisection between
+ * lo, which does not fit, and SEQLZ_COMPRESS_BOUND, which does
  */
-#define COMPRESS_ROOM 32U
-
-/*
- * Compresses b->block into the first dst_len bytes of b->c and returns what
- * seqlz_compress() does. Nothing may be written at or behind dst_len, and a
- * block that fits must decompress to b->block.
- */
-static int compress_into(struct kunit *test, struct bufs *b,
-			 unsigned int dst_len, int level)
+static unsigned int least_room(struct bufs *b, int level, unsigned int lo)
 {
-	int len;
+	unsigned int hi = SEQLZ_COMPRESS_BOUND, mid;
 
-	memset(b->c, 0x5a, SEQLZ_COMPRESS_BOUND);
-	len = seqlz_compress(b->block, b->c, dst_len, b->cmem, level);
-	KUNIT_ASSERT_NULL(test, memchr_inv(b->c + dst_len, 0x5a,
-					   SEQLZ_COMPRESS_BOUND - dst_len));
-	if (len == -E2BIG)
-		return len;
-	KUNIT_ASSERT_GT(test, len, 0);
-	KUNIT_ASSERT_LE(test, len, dst_len);
-	KUNIT_ASSERT_EQ(test, decompress(test, b, b->c, len), 0);
-	KUNIT_ASSERT_MEMEQ(test, b->out, b->block, SEQLZ_BLOCK_SIZE);
-	return len;
+	while (hi - lo > 1) {
+		mid = (lo + hi) / 2;
+		if (compress_into(b, mid, level) > 0)
+			hi = mid;
+		else
+			lo = mid;
+	}
+	return hi;
 }
 
 /*
@@ -424,7 +438,7 @@ static void seqlz_test_small_dst(struct kunit *test)
 	static const unsigned int too_small[] = {
 		0, 1, 2, SEQLZ_HEADER + COMPRESS_ROOM - 1
 	};
-	unsigned int kind, k, lo, hi, least, least1 = 0, dst_len, full_len;
+	unsigned int kind, k, least, least1 = 0, dst_len, full_len;
 	unsigned int stream;
 	int level, len, in_place = 0, retried = 0;
 	struct rnd_state rng;
@@ -443,12 +457,11 @@ static void seqlz_test_small_dst(struct kunit *test)
 		     level++) {
 			for (k = 0; k < ARRAY_SIZE(too_small); k++)
 				KUNIT_ASSERT_EQ(test,
-						compress_into(test, &b,
+						compress_into(&b,
 							      too_small[k],
 							      level),
 						-E2BIG);
-			len = compress_into(test, &b, SEQLZ_COMPRESS_BOUND,
-					    level);
+			len = compress_into(&b, SEQLZ_COMPRESS_BOUND, level);
 			full_len = len;
 			memcpy(full, b.c, full_len);
 			/*
@@ -465,17 +478,8 @@ static void seqlz_test_small_dst(struct kunit *test)
 			KUNIT_ASSERT_NULL(test,
 					  memchr_inv(big + SEQLZ_COMPRESS_BOUND,
 						     0x5a, SEQLZ_COMPRESS_BOUND));
-			/* lo does not fit, hi does */
-			lo = too_small[ARRAY_SIZE(too_small) - 1];
-			hi = SEQLZ_COMPRESS_BOUND;
-			while (hi - lo > 1) {
-				dst_len = (lo + hi) / 2;
-				if (compress_into(test, &b, dst_len, level) > 0)
-					hi = dst_len;
-				else
-					lo = dst_len;
-			}
-			least = hi;
+			least = least_room(&b, level,
+					   too_small[ARRAY_SIZE(too_small) - 1]);
 			/*
 			 * Level 1: raw literals, then the bitstream of stream
 			 * bytes. In the least room the bitstream, written at
@@ -502,13 +506,13 @@ static void seqlz_test_small_dst(struct kunit *test)
 			 * room no block has deltas, also one that has them in
 			 * all the room
 			 */
-			len = compress_into(test, &b, least, level);
+			compress_into(&b, least, level);
 			if (level == SEQLZ_LEVEL_MAX && lits_delta(full)) {
 				KUNIT_EXPECT_EQ(test, lits_delta(b.c), 0);
 				retried++;
 			}
 			for (dst_len = least; dst_len < least + 8; dst_len++) {
-				len = compress_into(test, &b, dst_len, level);
+				len = compress_into(&b, dst_len, level);
 				KUNIT_ASSERT_GT(test, len, 0);
 				/* below level 3 the same block in any room */
 				if (level < SEQLZ_LEVEL_MAX) {
@@ -520,7 +524,7 @@ static void seqlz_test_small_dst(struct kunit *test)
 			for (dst_len = full_len;
 			     dst_len <= full_len + COMPRESS_ROOM; dst_len++)
 				KUNIT_EXPECT_EQ(test,
-						compress_into(test, &b, dst_len,
+						compress_into(&b, dst_len,
 							      level) > 0,
 						dst_len >= least);
 		}
@@ -555,25 +559,21 @@ static void seqlz_test_damaged(struct kunit *test)
 		for (f = 0; f < 1 + round % 3; f++)
 			d[prandom_u32_state(&rng) % len] ^=
 				1U << (prandom_u32_state(&rng) % 8);
-		ret = decompress(test, &b, d, len);
+		ret = decompress(&b, d, len);
 		KUNIT_EXPECT_TRUE(test, ret == 0 || ret == -EINVAL);
 
 		memcpy(d, b.c, len);
 		d[prandom_u32_state(&rng) % min(len, 1 + round % 24)] =
 			prandom_u32_state(&rng);
-		ret = decompress(test, &b, d, len);
+		ret = decompress(&b, d, len);
 		KUNIT_EXPECT_TRUE(test, ret == 0 || ret == -EINVAL);
 
-		KUNIT_EXPECT_EQ(test,
-				decompress(test, &b, b.c,
-					   prandom_u32_state(&rng) % len),
-				-EINVAL);
+		expect_invalid(&b, b.c, prandom_u32_state(&rng) % len);
 
 		memcpy(d, b.c, len);
 		f = 1 + round % 9;
 		prandom_bytes_state(&rng, d + len, f);
-		KUNIT_EXPECT_EQ(test, decompress(test, &b, d, len + f),
-				-EINVAL);
+		expect_invalid(&b, d, len + f);
 	}
 }
 
@@ -812,32 +812,30 @@ static void seqlz_test_one_sequence(struct kunit *test)
 
 	get_bufs(test, &b);
 	len = one_match(m, b.c, &padding);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
 	memset(b.want, 7, SEQLZ_BLOCK_SIZE);
-	KUNIT_ASSERT_MEMEQ(test, b.out, b.want, SEQLZ_BLOCK_SIZE);
+	expect_block(&b, b.c, len, b.want);
 	/* a byte more, and if there is room, a bit after the last code */
 	b.c[len] = 0;
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len + 1), -EINVAL);
+	expect_invalid(&b, b.c, len + 1);
 	if (padding) {
 		b.c[len - 1] |= 1;
-		KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+		expect_invalid(&b, b.c, len);
 	}
 
 	/* a block of literals only has no bits */
 	len = literals_only(b.c, SEQLZ_BLOCK_SIZE);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
 	for (k = 0; k < SEQLZ_BLOCK_SIZE; k++)
 		b.want[k] = k * 7;
-	KUNIT_ASSERT_MEMEQ(test, b.out, b.want, SEQLZ_BLOCK_SIZE);
+	expect_block(&b, b.c, len, b.want);
 	/*
 	 * so anything after its literals, even a 0 byte, is invalid: the
 	 * decoder reads no token there, the end check finds the byte unread
 	 */
 	b.c[len] = 0;
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len + 1), -EINVAL);
+	expect_invalid(&b, b.c, len + 1);
 	/* and as many literals as the block has bytes */
 	len = literals_only(b.c, SEQLZ_BLOCK_SIZE - 1);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 
 	/*
 	 * A match that ends where the literals left fill the block, then a
@@ -845,13 +843,11 @@ static void seqlz_test_one_sequence(struct kunit *test)
 	 * gets at least a byte longer: the last sequence has no token.
 	 */
 	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE - 2, 1, &w);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	before = bytes(&w);
 	put_seq(m, &w, 1, SEQLZ_MIN_MATCH, 3, 1);
 	KUNIT_ASSERT_GT(test, bytes(&w), before);
-	KUNIT_EXPECT_EQ(test,
-			decompress(test, &b, b.c, len - before + bytes(&w)),
-			-EINVAL);
+	expect_invalid(&b, b.c, len - before + bytes(&w));
 }
 
 /*
@@ -1058,7 +1054,7 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 	enum damage d;
 
 	len = coded_literals(m, b->c, n, lit, arg, own, GOOD, &padding);
-	KUNIT_ASSERT_EQ_MSG(test, decompress(test, b, b->c, len), 0,
+	KUNIT_ASSERT_EQ_MSG(test, decompress(b, b->c, len), 0,
 			    "n %u arg %u", n, arg);
 	for (k = 0; k < SEQLZ_BLOCK_SIZE; k++)
 		b->want[k] = lit(min(k, n - 1), arg);
@@ -1069,7 +1065,7 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 		    (d == OWN_PADDING_BIT && !m->own_padding))
 			continue;
 		len = coded_literals(m, b->c, n, lit, arg, own, d, &padding);
-		KUNIT_EXPECT_EQ_MSG(test, decompress(test, b, b->c, len),
+		KUNIT_EXPECT_EQ_MSG(test, decompress(b, b->c, len),
 				    -EINVAL, "n %u arg %u damage %d", n, arg,
 				    d);
 	}
@@ -1136,9 +1132,9 @@ static void seqlz_test_invalid(struct kunit *test)
 
 	get_bufs(test, &b);
 	/* shorter than the u16 every block starts with */
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, 0), -EINVAL);
+	expect_invalid(&b, b.c, 0);
 	b.c[0] = 0;
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, 1), -EINVAL);
+	expect_invalid(&b, b.c, 1);
 
 	/*
 	 * An escaped token the escape has no room for: SEQLZ_TOKEN_SYMBOLS and
@@ -1146,11 +1142,11 @@ static void seqlz_test_invalid(struct kunit *test)
 	 * match, so only its check of the number rejects the block.
 	 */
 	len = escaped(m, b.c, 0, SEQLZ_MIN_MATCH);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	len = escaped(m, b.c, SEQLZ_TOKEN_SYMBOLS, 0);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 	len = escaped(m, b.c, BIT(SEQLZ_ESCAPE_BITS) - 1, 0);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 
 	/*
 	 * Offset 0, class 1 with its bit 0, and an offset past the bytes
@@ -1161,22 +1157,22 @@ static void seqlz_test_invalid(struct kunit *test)
 	for (k = 0; k < ARRAY_SIZE(lls); k++) {
 		ll = lls[k];
 		len = first_offset(m, b.c, ll, 1, 1);
-		KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+		KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 		len = first_offset(m, b.c, ll, 1, 0);
-		KUNIT_EXPECT_EQ_MSG(test, decompress(test, &b, b.c, len),
+		KUNIT_EXPECT_EQ_MSG(test, decompress(&b, b.c, len),
 				    -EINVAL, "ll %u", ll);
 		len = first_offset(m, b.c, ll, 2, ll);
-		KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+		KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 		len = first_offset(m, b.c, ll, 2, ll + 1);
-		KUNIT_EXPECT_EQ_MSG(test, decompress(test, &b, b.c, len),
+		KUNIT_EXPECT_EQ_MSG(test, decompress(&b, b.c, len),
 				    -EINVAL, "ll %u", ll);
 	}
 
 	/* a match one byte past the block's end */
 	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE - 1, 0, &w);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE, 0, &w);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 
 	/*
 	 * A block that wants more bits than it has: its match length value
@@ -1189,20 +1185,20 @@ static void seqlz_test_invalid(struct kunit *test)
 					  SEQLZ_ML_CAP - 2048,
 				  &w);
 	KUNIT_ASSERT_EQ(test, b.c[len - 1], 0);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len - 1), -EINVAL);
+	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
+	expect_invalid(&b, b.c, len - 1);
 
 	/* raw literals: more than the block has bytes, or than it holds */
 	len = literals_only(b.c, SEQLZ_BLOCK_SIZE);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len - 1), -EINVAL);
+	expect_invalid(&b, b.c, len - 1);
 	len = literals_only(b.c, SEQLZ_BLOCK_SIZE + 1);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 
 	/* coded literals, more than the block holds */
 	len = coded_literals(m, b.c, 100, same, 0x65, false, GOOD, &padding);
-	KUNIT_ASSERT_EQ(test, decompress(test, &b, b.c, len), 0);
+	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	put_unaligned_le16(SEQLZ_LIT_CODED | (SEQLZ_BLOCK_SIZE + 1), b.c);
-	KUNIT_EXPECT_EQ(test, decompress(test, &b, b.c, len), -EINVAL);
+	expect_invalid(&b, b.c, len);
 }
 
 static struct kunit_case seqlz_test_cases[] = {

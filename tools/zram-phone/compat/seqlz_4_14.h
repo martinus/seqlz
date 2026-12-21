@@ -9,6 +9,7 @@
 
 #include <linux/build_bug.h>
 #include <linux/export.h>
+#include <linux/kernel.h>
 #include <linux/stddef.h>
 
 /* static_assert() came with 5.1 */
@@ -16,6 +17,8 @@
 #define static_assert(expr, ...) __static_assert(expr, ##__VA_ARGS__, #expr)
 #define __static_assert(expr, msg, ...) _Static_assert(expr, msg)
 #endif
+
+/* U16_MAX is in linux/kernel.h, not linux/limits.h, in 4.14 */
 
 /* sizeof_field() came with 5.5 */
 #ifndef sizeof_field

@@ -6,6 +6,7 @@
 #include <linux/build_bug.h>
 #include <linux/errno.h>
 #include <linux/export.h>
+#include <linux/minmax.h>
 #include <linux/string.h>
 #include <linux/unaligned.h>
 
@@ -19,10 +20,9 @@ static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
 	struct seqlz_encoder e;
 
 	/*
-	 * No block fits into less, and below SEQLZ_HEADER bytes p - lit in
-	 * encode_seq() would start below 0. Checked here and in compress_own(),
-	 * not once in seqlz_compress_block(): there it made the matcher's code
-	 * slower.
+	 * Less room is no room for a block: p - lit in encode_seq() would
+	 * start below 0. Checked in each caller, not once in
+	 * seqlz_compress_block(): there it made the matcher's code slower.
 	 */
 	if (dst_cap < SEQLZ_HEADER + ENC_ROOM)
 		return 0;
@@ -33,10 +33,9 @@ static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
 
 #if SEQLZ_LEVELS >= 3
 /*
- * compress_block() for SEQLZ_LEVEL_OWN: the lazy matcher, with the records for
- * the deltas, and without them if the block does not fit with them; *delta
- * gets the delta. A function of its own, so that the other levels' code stays
- * as it is without it: inlined next to it, their blocks were slower to write.
+ * The block compressor of SEQLZ_LEVEL_OWN: the lazy matcher, with the records
+ * for the deltas, and without them if the block does not fit with them. *delta
+ * gets the delta. Not inlined: the code of the other levels stays as it is.
  */
 static noinline unsigned int compress_own(struct seqlz_state *st, const u8 *src,
 					  void *dst, unsigned int dst_cap,
@@ -51,10 +50,9 @@ static noinline unsigned int compress_own(struct seqlz_state *st, const u8 *src,
 	e.rec = dst_cap >= ENC_REC_AT + ENC_ROOM;
 	e.recs = (u8 *)dst + ENC_REC_AT;
 	/*
-	 * Once with the records, if dst reaches behind where they start; a
-	 * block that does not fit with them once more without, as
-	 * encoder_init() clears e.rec. A loop and not two calls, so that the
-	 * inlined matcher is there once.
+	 * A block that does not fit with records is written again without:
+	 * encoder_init() clears e.rec. A loop, so the inlined matcher is there
+	 * once.
 	 */
 	for (;;) {
 		seqlz_match_block(st->table, src, true, &e);
@@ -80,11 +78,7 @@ unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
 
 	if (level < 1 || level > SEQLZ_LEVEL_MAX)
 		return 0;
-	/*
-	 * Not more room than every block fits into: the bitstream is written
-	 * from the end of dst down, and with a larger dst it would land far
-	 * from the block, in memory nothing else of it touches
-	 */
+	/* the bitstream is written down from the end of dst: more is no use */
 	dst_cap = min(dst_cap, SEQLZ_COMPRESS_BOUND);
 #if SEQLZ_LEVELS >= 3
 	if (level >= SEQLZ_LEVEL_OWN) {
@@ -102,12 +96,12 @@ unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
 #endif
 }
 
-/* the interface's work memory is the matcher's state */
-static_assert(sizeof(struct seqlz_state) == SEQLZ_MEM_COMPRESS);
-/* its levels are those of seqlz_compress_block() */
-static_assert(SEQLZ_LEVEL_MIN == 1);
-/* the room the interface's kernel-doc names, see ENC_ROOM */
-static_assert(ENC_ROOM == 32);
+static_assert(sizeof(struct seqlz_state) == SEQLZ_MEM_COMPRESS,
+	      "the work memory of the interface is the matcher's state");
+static_assert(SEQLZ_LEVEL_MIN == 1,
+	      "seqlz_compress_block() checks for level 1 as the lowest level");
+static_assert(ENC_ROOM == 32,
+	      "the room that the kernel-doc of seqlz_compress() names");
 
 int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
 		   void *wrkmem, int level)

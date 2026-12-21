@@ -3,12 +3,10 @@
 #define SEQLZ_MATCH_H
 
 /*
- * The part of seqlz that is plain LZ: the matcher, which finds the sequences of
- * a block. All of it is static inline, so that it ends up inside the loops of
- * seqlz_compress.c; the kernel's seqlz_compress.c has it in place. It hands
- * each sequence to encode_seq() and its struct seqlz_encoder, which the file
- * that includes it has: the encoder of seqlz_encoder.h in seqlz_compress.c, a
- * recorder of the sequences for seqlz_find() in seqlz_harness.c.
+ * The matcher, which finds the sequences of a block. All of it is static
+ * inline, so it ends up in the loops of the file that includes it. Each
+ * sequence goes to encode_seq() of that file: the encoder in seqlz_compress.c,
+ * or a recorder in seqlz_harness.c, which the kernel does not have.
  */
 
 #include <linux/string.h>
@@ -17,19 +15,25 @@
 #include "seqlz_internal.h"
 
 /*
+ * zstd's prime for hashing 5 bytes. hash_64() uses another constant, and
+ * with it the table slots, and so the output bytes, would change.
+ */
+#define SEQLZ_HASH5_PRIME 889523592379ULL
+
+/*
  * A hash of the low 5 bytes of v, as zstd computes it: the shift by 24 drops
  * the other 3, the multiply mixes them, and the top bits are the hash.
- * 889523592379 is zstd's prime5bytes.
  */
 static inline unsigned int seqlz_hash5(u64 v)
 {
-	return (unsigned int)(((v << 24) * 889523592379ULL) >>
+	return (unsigned int)(((v << 24) * SEQLZ_HASH5_PRIME) >>
 			      (64U - SEQLZ_HASH_BITS));
 }
 
 /*
  * How many bytes at p are the same as at q, at most up to end: the length of a
- * match, q is where it copies from.
+ * match, q is where it copies from. The bit scan is __builtin_ctzll() as in
+ * lib/zstd, not __ffs(), which the compiler cannot look into on x86-64.
  */
 static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
 					   const u8 *end)
@@ -38,11 +42,9 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
 
 	/*
 	 * The first 16 bytes are compared without a branch between the two
-	 * halves of 8: whether a match ends in the first 8 bytes is hard to
-	 * predict, most do and many are longer. x is the first half that
-	 * differs, and its lowest set bit is in the first byte that differs,
-	 * the bytes are little endian. x is never 0 here, the top bit set
-	 * tells the compiler so: __builtin_ctzll() of 0 is undefined.
+	 * halves of 8. x is the first half that differs, and its lowest set bit
+	 * is in the first byte that differs (little endian). The top bit set
+	 * keeps x from being 0, for which __builtin_ctzll() is undefined.
 	 */
 	if (end - p >= 16) {
 		u64 x1 = get_unaligned_le64(p) ^ get_unaligned_le64(q);
@@ -73,19 +75,16 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
 }
 
 #if SEQLZ_LEVELS >= 3
-/*
- * Level 3 takes a match of this many bytes or more as it is, without looking at
- * the next position: a longer one there is rare, and looking takes time.
- */
+/* A match this long is taken as it is: a longer one at pos + 1 is rare. */
 #define SEQLZ_LAZY_LEN 20U
 
 /*
- * Level 3's look at the next position, for a match of len bytes at *pos from
- * *m: a longer match at *pos + 1, at the repeated offset last or at the hash
- * table's entry for the 8 bytes v there, whose hash is h, replaces it, and
- * *pos + 1 goes into the table. Returns the length of the match taken. Where
- * the match is at the repeated offset already, the one at *pos + 1 is the same
- * match one byte shorter, and is not counted.
+ * The lazy step for a match of len bytes at *pos from *m: a longer match at
+ * *pos + 1, at the repeated offset last or at the hash table's entry for the 8
+ * bytes v there, whose hash is h, replaces it, and *pos + 1 goes into the
+ * table. Returns the length of the match taken. Where the match is at the
+ * repeated offset already, the one at *pos + 1 is the same match one byte
+ * shorter, and is not counted.
  */
 static __always_inline unsigned int
 seqlz_lazy(u16 *table, const u8 *src, unsigned int *pos, unsigned int *m,
@@ -98,8 +97,8 @@ seqlz_lazy(u16 *table, const u8 *src, unsigned int *pos, unsigned int *m,
 
 	/*
 	 * A candidate is longer than best only if it also matches the byte at
-	 * best, so one byte test rejects most of them before the 4 bytes and
-	 * the length. Past the block end it cannot be longer.
+	 * best: one byte test rejects most before the 4 bytes and the length.
+	 * Past the block end it cannot be longer.
 	 */
 	if (*pos - *m != last && next + best < end &&
 	    next[best] == (next - last)[best] &&
@@ -128,51 +127,32 @@ seqlz_lazy(u16 *table, const u8 *src, unsigned int *pos, unsigned int *m,
 
 /*
  * Finds the sequences of a block, greedy like lz4's fast mode: at each position
- * it tries two places where the next 4 bytes might have been before, and takes
- * the first match it finds. One is the offset of the match before, which
- * repeats often. The other is the last position whose 5 bytes had the same
- * hash, from the hash table. Hashing 5 bytes instead of 4 finds fewer and
- * longer matches: less time to compress, and with the trained tables smaller
- * blocks too. A match of 4 bytes at a new offset takes about as many bits as
- * its 4 coded literals, and the greedy matcher then misses a longer match
- * behind it. Matches of 4 bytes still come from the repeated offset, and from
- * the table where two different 5 bytes had the same hash.
+ * it tries the repeated offset and the last position whose 5 bytes had the same
+ * hash, and takes the first match of 4 bytes or more. Hashing 5 bytes finds
+ * fewer, longer matches: a 4-byte match at a new offset costs about as many
+ * bits as its 4 literals. Unlike lz4, every position is tried: skipping
+ * would need more state in the loop.
  *
- * Unlike lz4 it tries every position, also after a long stretch without a
- * match, where lz4 starts to skip. Skipping needed more state in the loop:
- * without it, blocks that compress are written faster and blocks that do not
- * slower.
- *
- * With lazy, for level 3, a match shorter than SEQLZ_LAZY_LEN is taken only
- * if pos + 1 has none that is longer, at the repeated offset or at the table's
- * entry; else the byte at pos becomes a literal and the longer match is taken.
- * Then the match is extended backwards into the literals as far as the bytes
- * before it are the same. Both make blocks smaller and writes slower.
- *
- * Each sequence goes to the encoder as soon as it is found. With the encoder
- * inlined, finding and writing the sequences is one pass over the block.
+ * With lazy, a match shorter than SEQLZ_LAZY_LEN gives way to a longer one at
+ * pos + 1 if there is one, and the match is then extended backwards into the
+ * literals. Each sequence goes to the encoder as soon as it is found.
  */
 static __always_inline void
 seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 {
 	/*
-	 * Positions in the block, not pointers: the limit is a constant, and
-	 * the table stores positions. The last 8 bytes are not tried, every try
-	 * reads 8 bytes.
+	 * Positions in the block, not pointers, as the table stores positions.
+	 * The last 8 bytes are not tried: every try reads 8 bytes.
 	 */
 	const unsigned int limit = SEQLZ_BLOCK_SIZE - 8U;
 	const u8 *const end = src + SEQLZ_BLOCK_SIZE;
 	unsigned int pos = 1, anchor = 0, last = 1, h, cand;
-	/*
-	 * The repeated offset as a negative index, src + pos + back, so the
-	 * load needs no subtraction of its own.
-	 */
+	/* The repeated offset as a negative index: src + pos + back. */
 	long back = -1;
 	/*
 	 * The 8 bytes at pos (6 after a match), their hash, the table's entry
-	 * and the 4 bytes at that entry, each loaded one position ahead. Each
-	 * of them needs the one before, and an in-order core waited for every
-	 * load. The entry is still read after the position before it was
+	 * and the 4 bytes at that entry, loaded one position ahead for in-order
+	 * cores. The entry is still read after the position before it was
 	 * stored, so the matches are the same.
 	 */
 	u64 v;
@@ -182,9 +162,8 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 	v = get_unaligned_le64(src + pos);
 	h = seqlz_hash5(v);
 	/*
-	 * The table was just cleared, so cand is 0. A load all the same: with
-	 * cand = 0, clang gave the matcher other registers, and blocks were
-	 * written slower.
+	 * The table is clear, so cand is 0. The load stays: without it, the
+	 * compiler gave the matcher other registers, and writes were slower.
 	 */
 	cand = table[h];
 	cand_bytes = get_unaligned_le32(src + cand);
@@ -196,11 +175,11 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 		u32 cur = (u32)v;
 		/*
 		 * Both candidates are read before either is tested, and one
-		 * branch tests both: with a branch for each, the matcher
-		 * mispredicted almost twice as often as lz4. Reading both is
-		 * always safe. The repeated offset starts at 1 and the search
-		 * at position 1, and the table is cleared for each block, so
-		 * both point into the block, before pos.
+		 * branch tests both. Reading both is always safe: the repeated
+		 * offset starts at 1 and the search at position 1, an offset is
+		 * never larger than the position it was found at, and the table
+		 * is cleared for each block, so both point into the block,
+		 * before pos.
 		 */
 		unsigned int rep_hit = get_unaligned_le32(src + pos + back) ==
 				       cur;
@@ -217,21 +196,21 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 		}
 		m = rep_hit ? pos - last : cand;
 		/*
-		 * The match is counted from pos. Levels 1 and 2 do not extend
-		 * it backwards into the literals: that would delay counting
-		 * every match for the few it makes longer.
+		 * Without lazy, the match is not extended backwards: that would
+		 * delay counting every match, for the few it makes longer.
 		 */
 		len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, end);
 #if SEQLZ_LEVELS >= 3
 		if (lazy) {
-			/*
-			 * No lazy step for a match at the repeated offset: it
-			 * costs few bits, and the lazy step rarely finds one
-			 * that saves more.
-			 */
+			/* none at the repeated offset: it costs few bits */
 			if (len < SEQLZ_LAZY_LEN && !rep_hit)
 				len = seqlz_lazy(table, src, &pos, &m, len,
 						 last, v_next, h_next);
+			/*
+			 * Extends backwards while the bytes before pos and m
+			 * are the same. m > 0 keeps m - 1 in the block, and pos
+			 * > anchor keeps the step among the literals.
+			 */
 			if (pos > anchor && m > 0 &&
 			    src[pos - 1] == src[m - 1]) {
 				do {
@@ -249,11 +228,10 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 		pos += len;
 		anchor = pos;
 		/*
-		 * The positions inside the match were skipped. One of them, 2
-		 * bytes before its end as lz4's fast mode does, goes into the
-		 * table, so later matches can find it. Its load has the bytes
-		 * at pos too: v gets 6 of them, the hash takes 5 and the
-		 * compares 4, one load less where an in-order core waits.
+		 * The positions inside the match are skipped, but the one 2
+		 * bytes before its end goes into the table, as in lz4's fast
+		 * mode. Its load also gives the bytes at pos: v takes 6 of
+		 * them, the hash 5 and the compares 4.
 		 */
 		if (pos < limit) {
 			u64 w = get_unaligned_le64(src + pos - 2);

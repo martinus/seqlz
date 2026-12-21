@@ -9,8 +9,9 @@
 #include "seqlz_internal.h"
 
 /*
- * Copies of 8 and 16 bytes with __builtin_memcpy(), as lib/lz4's LZ4_memcpy(),
- * see seqlz_internal.h. copy8() loads before it stores, so its source may be
+ * Copies of 8 and 16 bytes with __builtin_memcpy(), as lib/lz4's LZ4_memcpy():
+ * it is always inlined, memcpy() is not with every CONFIG_FORTIFY_SOURCE, which
+ * makes each copy a call. copy8() loads before it stores, so its source may be
  * what an earlier copy8() just wrote, 8 or more bytes before d. copy16() loads
  * both halves first: its source and destination must not overlap.
  */
@@ -94,15 +95,13 @@ static __always_inline u64 repeat_pattern(const u8 *d, unsigned int off)
  * Copies a match of len bytes that starts off bytes before d; the caller has
  * checked that it fits and that off points into the block. Like the literals, 8
  * bytes at a time as long as 8 bytes fit in the block, also past len; only the
- * last 7 bytes of a block are copied one by one. Copying byte by byte up to the
- * end of the block made the slowest blocks many times slower than lz4.
+ * last 7 bytes of a block are copied one by one.
  *
  * An offset below 8 overlaps the bytes it writes: off = 1 repeats one byte,
  * off = 2 two bytes, and so on. Then the off bytes before d are repeated to 8
  * bytes in a register, see repeat_pattern(), and stored. The same 8 bytes fit
  * again every step bytes, a multiple of off, so the rest are stores of that
- * register only. Writing the first bytes one by one made each load wait for
- * the stores before it, and the loop over them mispredicted its end.
+ * register only. Byte by byte, each load would wait for the store before it.
  */
 static __always_inline void copy_match(u8 *d, const u8 *d_end, unsigned int off,
 				       unsigned int len)
@@ -132,9 +131,7 @@ static __always_inline void copy_match(u8 *d, const u8 *d_end, unsigned int off,
 			 * Most matches are at most 16 bytes, so 16 bytes are
 			 * copied without a loop. The second copy reads bytes
 			 * the first one wrote or that were there before, so the
-			 * order is right. 32 bytes made the median block faster
-			 * and the slowest ones slower: those have many short
-			 * matches, and copied 32 bytes for each.
+			 * order is right.
 			 */
 			copy8(d, d - off);
 			copy8(d + 8, d + 8 - off);
@@ -167,8 +164,10 @@ struct seqlz_bit_reader {
 
 /*
  * The refill where 8 bytes of input are there, and count is at least 0: it
- * only goes negative at the end of the stream. p moves on by the bytes that
- * went in whole, and count is 56 to 63.
+ * only goes negative at the end of the stream. The 8 bytes are loaded to start
+ * at bit count, below the real bits; for count = 8 * k + j, with j below 8,
+ * 7 - k whole bytes fit, so p moves on by (63 - count) >> 3 = 7 - k, and count
+ * becomes count + 8 * (7 - k) = count | 56, 56 to 63, without a branch.
  */
 static __always_inline void seqlz_br_refill_8(struct seqlz_bit_reader *r)
 {
@@ -332,7 +331,7 @@ static __always_inline void copy_match_fast(u8 *d, unsigned int off,
 		/*
 		 * With 8 <= off < 16 a load reads what the store before it
 		 * wrote, as an overlapping match needs. From m, not d + 8 -
-		 * off, which the compiler computed again for every load.
+		 * off, which the compiler would compute again for every load.
 		 */
 		const u8 *m = d - off;
 
@@ -381,13 +380,21 @@ static __always_inline u32 next_token(struct seqlz_bit_reader *br)
  * takes a while to load, and on an in-order core the copies fill that time. No
  * length value follows, so the next token's code comes right after the offset.
  *
- * The refill: every second fast sequence, without checking the bits left.
- * Whether they run short depends on the codes before, which the branch
- * predictor learns only for a block it has seen, and a swap-in decodes a block
- * once. A refill leaves at least 56 bits, and two fast sequences take at most
- * 46, 11 for each token and up to 12 for each offset; after a slow one it
- * always refills, *skip is 0 then. 8 bytes of input are there, and count is at
- * least 0.
+ * The refill: every second fast sequence, without checking the bits left, as
+ * a branch on them would not be predicted for a block decoded once. After a
+ * slow sequence it always refills, *skip is 0 then. 8 bytes of input are
+ * there, in_fast.
+ *
+ * count is at least 0 at that refill, as seqlz_br_refill_8() needs, with 8
+ * bytes in. A sequence takes at most 23 bits, 11 for its token's code and 12
+ * for its offset. When *skip is 0, either the sequence before was slow or the
+ * first, and next_token() left count at 23 or more, so this sequence leaves
+ * 0 or more; or the last refill left 56 or more and two sequences took at most
+ * 46, so 10 or more are left. Any token is read with 23 or more bits left, so
+ * an escape's code of 11 bits leaves 12 or more, and the escape refills before
+ * it reads on: with 8 bytes in, that is seqlz_br_refill_8() again, which leaves
+ * 56 or more. With fewer than 8 bytes in, seqlz_br_refill() reads byte
+ * by byte, p never moves back, and in_fast fails for the rest of the block.
  */
 static __always_inline u32 next_token_fast(struct seqlz_bit_reader *br,
 					   unsigned int *skip)
@@ -408,24 +415,50 @@ static __always_inline u32 next_token_fast(struct seqlz_bit_reader *br,
 #define FAST_IN_ROOM 8U
 
 /*
+ * The match length in a token's entry, TOK_ML(), that means a length value
+ * follows: the cap of the token's ml field plus the shortest match. The value
+ * is added to it.
+ */
+#define ML_VALUE_FOLLOWS (SEQLZ_ML_CAP + SEQLZ_MIN_MATCH)
+
+/* Whether a length value follows the token's entry, see TOK_VALUE_AT. */
+static __always_inline bool tok_has_value(u32 tok)
+{
+	return tok & (1U << TOK_VALUE_AT);
+}
+
+/*
  * The fast path's longest literals and match: a token with ll or ml at its cap
  * has a length value, and takes the slow path. copy_match_fast() writes up to
  * 40 bytes, its five stores, or len + 7 for a longer match at an offset below
  * 8, and copies at most 40 bytes at an offset of 8 or more.
  */
 #define FAST_LL_MAX (SEQLZ_LL_CAP - 1U)
-#define FAST_ML_MAX (SEQLZ_ML_CAP - 1U + SEQLZ_MIN_MATCH)
+#define FAST_ML_MAX (ML_VALUE_FOLLOWS - 1U)
 static_assert((FAST_LL_MAX + 40U <= FAST_BLOCK_ROOM &&
 	       FAST_LL_MAX + FAST_ML_MAX + 7U <= FAST_BLOCK_ROOM &&
 	       FAST_ML_MAX <= 40U),
 	      "the fast path's literals and match fit FAST_BLOCK_ROOM");
 
 /*
+ * The block must end where its bits end: every byte read, fewer than 8 bits
+ * left in the last one, and those 0, as the compressor writes them. zram has
+ * no checksum, so this is what tells a damaged block. count is negative where
+ * the block wanted more bits than it has.
+ */
+static __always_inline int check_block_end(const struct seqlz_bit_reader *br)
+{
+	if ((unsigned int)br->count >= 8U || br->p != br->end ||
+	    (br->end[-1] & ((1U << br->count) - 1U)))
+		return -EINVAL;
+	return 0;
+}
+
+/*
  * seqlz_decompress() for a block whose literals are deltas, see
  * SEQLZ_LIT_DELTA_AT, or are not. deltas is a constant at both calls, so the
  * loop over the sequences is compiled twice, and a block without deltas runs
- * none of their code. A check of it for every sequence made those blocks slower
- * to read.
+ * none of their code.
  */
 static __always_inline int decode_block(const void *src, unsigned int src_len,
 					void *dst, void *scratch, bool deltas)
@@ -438,7 +471,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	u8 *d_fast;
 	unsigned long lit_fast, in_fast, end_gap;
 	struct seqlz_bit_reader br;
-	unsigned int n_lit, last = 1, tok, skip = 0;
+	unsigned int hdr, n_lit, last = 1, tok, skip = 0;
 #if SEQLZ_LEVELS >= 2
 	unsigned int delta = 0;
 #endif
@@ -458,10 +491,15 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			     sizeof(seqlz_tables.ll.decode));
 	seqlz_prefetch_lines(seqlz_tables.ml.decode,
 			     sizeof(seqlz_tables.ml.decode));
-	n_lit = get_unaligned_le16(s) & (SEQLZ_LIT_CODED - 1U);
+	hdr = get_unaligned_le16(s);
+	n_lit = hdr & (SEQLZ_LIT_CODED - 1U);
+	/*
+	 * Checked again in seqlz_decode_literals(), which trusts no caller:
+	 * there the compiler knows the bound, and its loops are shorter.
+	 */
 	if (n_lit > SEQLZ_BLOCK_SIZE)
 		return -EINVAL;
-	if (get_unaligned_le16(s) & SEQLZ_LIT_CODED) {
+	if (hdr & SEQLZ_LIT_CODED) {
 #if SEQLZ_LEVELS >= 2
 		/* decoded into the scratch first, the bitstream follows them */
 		const u8 *q;
@@ -475,8 +513,8 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 #if SEQLZ_LEVELS >= 3
 		/*
 		 * The distance of SEQLZ_DELTA_4 and SEQLZ_DELTA_8, picked once
-		 * here and not per sequence, where it took two tests instead of
-		 * one; 0 for SEQLZ_DELTA_LAST, whose distance changes
+		 * here, not per sequence; 0 for SEQLZ_DELTA_LAST, whose
+		 * distance changes
 		 */
 		delta_fixed = delta == SEQLZ_DELTA_4 ? 4U :
 			      delta == SEQLZ_DELTA_8 ? 8U :
@@ -561,18 +599,22 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		 * after it fewer than 8 bits are left, and the fast path needs
 		 * 8 bytes of input, so it never misses the end below.
 		 */
-		if (!(tok & (1U << TOK_VALUE_AT)) && d <= d_fast &&
+		if (!tok_has_value(tok) && d <= d_fast &&
 		    (unsigned long)lit <= lit_fast &&
 		    (unsigned long)br.p <= in_fast) {
 			tok = next_token_fast(&br, &skip);
 			/*
-			 * No check of nl against the literals left, a few
-			 * instructions less per sequence. The 16 bytes read are
-			 * inside lit_bound, so lit stays inside it. If nl goes
-			 * past lit_end, bytes after the literals were taken as
-			 * literals, of the bitstream or of the scratch, and the
-			 * slow path below, where every block ends, rejects the
-			 * block because lit > lit_end.
+			 * No check of nl against the literals left. The 16
+			 * bytes read are inside lit_bound, so lit stays inside
+			 * it. If nl goes past lit_end, bytes after the literals
+			 * were taken as literals, of the bitstream or of the
+			 * scratch, which is not initialised past lit_end. The
+			 * block is then rejected, for the loop ends only at the
+			 * break below, and the slow path before it fails on
+			 * lit > lit_end; the break needs
+			 * lit_end - lit == d_end - d, and d never passes d_end.
+			 * What was copied stays in dst, which the caller does
+			 * not use after an error.
 			 */
 #if SEQLZ_LEVELS >= 3
 			if (deltas)
@@ -605,7 +647,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 #endif
 		d += nl;
 		lit += nl;
-		if (len == SEQLZ_ML_CAP + SEQLZ_MIN_MATCH) {
+		if (len == ML_VALUE_FOLLOWS) {
 			seqlz_br_refill(&br);
 			len += seqlz_br_value(&br, &seqlz_tables.ml);
 		}
@@ -636,16 +678,7 @@ last_literals:
 		undelta_literals(delta_fixed, d, dst, d_end,
 				 (unsigned int)(lit_end - lit), last);
 #endif
-	/*
-	 * The block must end where its bits end: every byte read, fewer than 8
-	 * bits left in the last one, and those 0, as the compressor writes
-	 * them. zram has no checksum, so this is what tells a damaged block.
-	 * count is negative where the block wanted more bits than it has.
-	 */
-	if ((unsigned int)br.count >= 8U || br.p != br.end ||
-	    (br.end[-1] & ((1U << br.count) - 1U)))
-		return -EINVAL;
-	return 0;
+	return check_block_end(&br);
 }
 
 int seqlz_decompress(const void *src, unsigned int src_len, void *dst,
@@ -654,7 +687,10 @@ int seqlz_decompress(const void *src, unsigned int src_len, void *dst,
 #if SEQLZ_LEVELS >= 3
 	const u8 *s = src;
 
-	/* bit 7 of byte 2, with coded literals */
+	/*
+	 * deltas: coded literals, SEQLZ_LIT_CODED, whose header has
+	 * SEQLZ_LIT_DELTA_AT set in byte 2
+	 */
 	if (src_len > SEQLZ_HEADER &&
 	    (get_unaligned_le16(s) & SEQLZ_LIT_CODED) &&
 	    s[2] >> SEQLZ_LIT_DELTA_AT)
@@ -663,8 +699,6 @@ int seqlz_decompress(const void *src, unsigned int src_len, void *dst,
 	return decode_block(src, src_len, dst, wrkmem, false);
 }
 EXPORT_SYMBOL_GPL(seqlz_decompress);
-
-static_assert(SEQLZ_BLOCK_SIZE == 1U << SEQLZ_BLOCK_BITS);
 
 MODULE_LICENSE("Dual MIT/GPL");
 MODULE_DESCRIPTION("LZ compression of 4 KiB blocks with Huffman codes");

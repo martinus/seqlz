@@ -21,10 +21,10 @@ struct find_recorder {
 
 static __always_inline void find_seq(struct find_recorder *f, const u8 *in,
 				     unsigned int ll, unsigned int ml,
-				     unsigned int off, bool rec)
+				     unsigned int off, bool lazy)
 {
 	(void)in;
-	(void)rec;
+	(void)lazy;
 	f->seq[f->n].literals = (u16)ll;
 	f->seq[f->n].match = (u16)ml;
 	f->seq[f->n].offset = (u16)off;
