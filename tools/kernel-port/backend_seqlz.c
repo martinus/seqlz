@@ -19,6 +19,8 @@ static_assert(PAGE_SIZE == SEQLZ_BLOCK_SIZE);
 /* kmalloc() from its caches, larger would take pages of a higher order */
 static_assert(SEQLZ_MEM_COMPRESS <= KMALLOC_MAX_CACHE_SIZE);
 static_assert(SEQLZ_MEM_DECOMPRESS <= KMALLOC_MAX_CACHE_SIZE);
+/* zcomp_compress() gives two pages at dst, so a block never gets -E2BIG */
+static_assert(SEQLZ_COMPRESS_BOUND <= 2 * PAGE_SIZE);
 
 static void seqlz_release_params(struct zcomp_params *params)
 {
@@ -60,9 +62,9 @@ static int seqlz_create_dctx(struct zcomp_params *params,
 #else
 /*
  * The work memory of compression and of decompression, per CPU. zram holds
- * the stream's mutex for either, and neither keeps anything in it from one
- * page to the next, so they share it: kmalloc() gives 8 KiB for the larger,
- * 16 KiB for both apart.
+ * the stream's mutex for either (see zcomp_stream_get()), and neither keeps
+ * anything in it from one page to the next, so they share it: kzalloc() gives
+ * 8 KiB for the larger, 16 KiB for both apart.
  */
 static int seqlz_create(struct zcomp_params *params, struct zcomp_ctx *ctx)
 {

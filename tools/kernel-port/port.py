@@ -97,16 +97,13 @@ F:	include/linux/seqlz.h
 F:	lib/seqlz/
 F:	scripts/gen-seqlz-lengths.py
 """
-# the backend in zram's documentation, after what it says about levels; the facts are the Kconfig help's
-# and backend_seqlz.c's
+# the backend in zram's documentation, after what it says about levels; the facts are backend_seqlz.c's
 ZRAM_RST = "Documentation/admin-guide/blockdev/zram.rst"
 ZRAM_DOC = """seqlz (CONFIG_ZRAM_BACKEND_SEQLZ) is for 4 KiB pages only. It supports
-`level`, but no dictionary. Level 1 stores the literals, the bytes that are
-not copied from earlier in the page, as they are. Level 2, the default,
-Huffman codes them where that saves space, which takes more time. Level 3
-also searches longer for matches, can store the literals as their difference
-to an earlier byte and gives a page a code of its own for its literals, which
-saves more space and takes more time again::
+`level` 1 to 3, but no dictionary. Level 1 stores the literals as they are,
+level 2, the default, Huffman codes them, and level 3 also searches longer for
+matches and can code a page's literals with a table of its own. Each level
+stores pages in less memory than the one before and takes more time::
 
 	echo "algo=seqlz level=1" > /sys/block/zram0/algorithm_params
 
@@ -586,12 +583,7 @@ def main():
     (tree / "lib/seqlz/seqlz_lengths.h").write_text(out["lib/seqlz/seqlz_lengths.h"])
 
     patch(tree / "lib/Kconfig", "config LZ4_DECOMPRESS\n\ttristate\n\n",
-          "config LZ4_DECOMPRESS\n\ttristate\n\nconfig SEQLZ\n\ttristate\n\thelp\n"
-          "\t  seqlz compresses and decompresses one block of 4 KiB at a\n"
-          "\t  time, for zram, whatever the page size. It is an LZ format\n"
-          "\t  whose sequences and literals are Huffman coded with fixed\n"
-          "\t  tables, and at level 3 a block's literals with a table of\n"
-          "\t  its own, see Documentation/staging/seqlz.rst.\n\n", "config SEQLZ\n")
+          "config LZ4_DECOMPRESS\n\ttristate\n\nconfig SEQLZ\n\ttristate\n\n", "config SEQLZ\n")
     # with the other KUnit tests of lib/, in the runtime testing menu
     patch(tree / "lib/Kconfig.debug", "config PRANDOM_KUNIT_TEST\n",
           "config SEQLZ_KUNIT_TEST\n"
@@ -603,7 +595,7 @@ def main():
           "\thelp\n"
           "\t  KUnit tests for seqlz: its tables against their SHA-256,\n"
           "\t  blocks that are compressed and decompressed again, and\n"
-          "\t  blocks that are damaged or invalid by one rule of the format.\n\n"
+          "\t  damaged or invalid blocks.\n\n"
           "\t  For more information on KUnit and unit tests in general,\n"
           "\t  please refer to the KUnit documentation in\n"
           "\t  Documentation/dev-tools/kunit/.\n\n"
@@ -624,11 +616,11 @@ def main():
               "\tdepends on PAGE_SIZE_4KB\n"
               "\tselect SEQLZ\n"
               "\thelp\n"
-              "\t  seqlz is an LZ codec whose sequences and literals are\n"
-              "\t  Huffman coded with tables trained on memory pages and\n"
-              "\t  compiled in. It stores pages in less memory than lz4, and\n"
-              "\t  takes more time to compress and decompress them. Its levels\n"
-              "\t  are in Documentation/admin-guide/blockdev/zram.rst.\n\n")
+              "\t  seqlz is an LZ codec for zram whose sequences and literals\n"
+              "\t  are Huffman coded with tables compiled in. It stores pages in\n"
+              "\t  less memory than lz4 and takes more time. It supports 4 KiB\n"
+              "\t  pages only and has three levels, see\n"
+              "\t  Documentation/admin-guide/blockdev/zram.rst.\n\n")
     kc = must(kc, "\t\t!ZRAM_BACKEND_842\n", "\t\t!ZRAM_BACKEND_842 && !ZRAM_BACKEND_SEQLZ\n")
     # without help, as the other ZRAM_DEF_COMP_* entries: checkpatch's CONFIG_DESCRIPTION stays
     kc = must(kc, "config ZRAM_DEF_COMP_842\n\tbool \"842\"\n\tdepends on ZRAM_BACKEND_842\n\n",
