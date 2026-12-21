@@ -373,6 +373,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Kernel copy, zram glue, compilers**
 
+- 2026-12-21 **kept** [The kernel copy for review: helpers, named numbers, shorter comments](#the-kernel-copy-for-review-helpers-named-numbers-and-shorter-comments-58-comment-lines-fewer-for-48-code-lines-more-the-same-speed-on-the-mi-9t-kept): `seqlz_code_own()` 87 to 74 lines, numbers named, the decoder's invariants in one place, 1172 to 1114 comment lines, checkpatch 0. Same bytes, gcc and clang 9 level 3 compress -0.4% and -0.1% instructions, Mi 9T kernel inside its control. Not kept: refactors that changed the machine code on a hot path, +14 to +489 instructions per page. Code: `src/`, `tools/kernel-port/`; branch `readability`. Now: current. Untried: the kernel VM.
 - 2026-11-04 **kept** [The levels in one block per file, level 2's coder apart](#the-levels-in-one-block-per-file-level-2s-coder-apart-from-level-3s-68-guards-to-43-the-same-speed-in-the-vm-the-a55s-cold-reads-14-µs-slower-from-where-the-code-lies-kept): level 3's code in one block of `seqlz_compress_literals.c`, the headers one block per level, `code_literals()` split into `code_sampled()` (level 2) and `seqlz_code_own()` (level 3); kernel-copy guards 68 to 43. samecode: level 1 and the decoder the same, the coders not; `seqlz_code_own()`'s frame 608 bytes (696); after the review `code_sampled()` one noinline copy for levels 2 and 3, level 2 +3.8 instructions per page. Kernel VM, gcc and clang, four samples: every level within the control, level 1 moves as much. Mi 9T: writes and warm reads within 0.1 µs, A55 cold reads +1.4 µs at levels 1 and 2 with the same decoder instructions (layout). gcc userspace level 3 +0.61% instructions from SSE in `lit_sums()`, +0.04% without it. Code: `code_sampled()`, `lit_finish()`, `seqlz_code_own()`; PR #340. Now: current. Untried: the A55's cold reads with the layout held; `SEQLZ_LEVELS=1`, `2` builds timed.
 - 2026-11-01 **kept** [Level 2's coder without the pricing of every literal, the stream sizes without memcpy()](#level-2s-coder-without-the-pricing-of-every-literal-the-stream-sizes-without-memcpy-half-the-coders-text-level-2-writes-13-faster-on-the-a76-the-same-in-the-vm-kept): a constant `sampled` drops the dead pricing branch from `seqlz_code_literals()`, 14 896 to 7 350 bytes with gcc, 7 456 to 3 460 on arm64; the stream sizes with two fixed-size loads instead of a variable `__builtin_memcpy()`. Mi 9T p3, two copies each: level 2 writes 0.15 µs faster on the A76 (1.3%), copies 0.03, ~700 instructions per page fewer; A55 and reads within the copies; kernel VM gcc and clang within the control. gcc user space +155 instructions per page at level 2 (`lit_streams()` spills). Testing `raw` instead: gcc level 3 +0.58%, not kept. Code: `code_literals()`, `lit_stream_sizes()`, branch level2-coder. Now: `code_literals()` is `code_sampled()` and `seqlz_code_own()` since 4 Nov (The levels in one block per file); `lit_streams()` holds 4 values fewer since 10 Nov (Level 2's streams without the test for room).
 - 2026-10-30 **not kept** [The matcher's first candidate as a constant](#the-matchers-first-candidate-as-a-constant-instead-of-a-load-from-the-cleared-table-levels-1-and-2-write-2-slower-with-clang-not-kept): `cand = 0` instead of `table[h]` after the table's clear; userspace folds the load, the kernel copy does not, and the matcher gets other registers. Same bytes. Mi 9T p2, 4 rounds: levels 1 and 2 write 0.5 to 0.6 µs slower on the A55, 0.3 to 0.4 on the A76 (1.8% to 3.4%, `main` twice within 0.10). Kernel VM, four samples, 3 boots: clang +2.7% / +2.2% / +0.5% at levels 1 / 2 / 3, gcc -1.4% / -1.4% / -0.8%, control within 0.8%. Code: `seqlz_match_block()`, a comment why the load stays. Now: current.
@@ -9157,6 +9158,67 @@ by 0.00 to +0.06. Mi 9T, zram in its kernel, level 2: A76 write -0.37 µs, warm 
 -1.15, warm read -0.68.
 
 Not measured: 1/6 alone and the step alone; other divisors with the step of 13.
+
+## The kernel copy for review: helpers, named numbers and shorter comments, 58 comment lines fewer for 48 code lines more, the same speed on the Mi 9T, kept
+
+Status: kept, 2026-12-21. Now: current.
+
+*Four reviews of the kernel copy, one per part (compressor, decoder, literal coder, interface), as an
+upstream reviewer would read it, named what makes it hard to review: `seqlz_code_own()` with 87 lines
+and 4 levels of nesting, numbers without a name (`>> 36`, `16U`, `31U`, `115U`, `889523592379ULL`),
+the encoder's top comment of 44 lines on four topics, the decoder's argument that `count` stays at 0 or
+more spread over five places, a comment on `lit_refill()` that sat above another function, and
+measurement stories in the comments. All of it changed with the same bytes at every level: the kernel
+copy has 2301 code lines instead of 2253, 1114 comment lines instead of 1172, 101 functions instead of
+95, checkpatch `--strict` 0 findings instead of 1. Only `code_sampled()`, `seqlz_code_own()` and
+`seqlz_delta_literals()` get other machine code, with fewer instructions; Mi 9T kernel inside the spread
+of two copies of `main`: kept.* Code: PR `readability`, 5 commits, `src/seqlz_*.c`, `src/seqlz_*.h`,
+`tools/kernel-port/`.
+
+Changes that gave other machine code on a hot path were not kept: the matcher's backward extension as
+one `while` (gcc level 3 compress +489 instructions per page), a `lazy_longer()` helper in
+`seqlz_match_block()` (+141), `store_tail()` with `memcpy()` (+138), `read_lit_header()`'s outputs as a
+struct, `decode_block()`'s head and escape as helpers. The own table's gain clamp as `if`/`else if`
+instead of the ternary: clang 9 arm64 +14 at level 3. Also not kept: `BITS_TO_BYTES()` (other x86 code),
+`U8_MAX` as a mask (it is a bound, not a mask), the table generator without `-I tools/include` (then
+`seqlz_format.h` and `seqlz_tables.h` use `u8` and `static_assert` without their includes). The
+measurement stories that left the comments are in the entries they came from, e.g.
+[the decoder's second round](#second-round-branches-tails-and-table-sizes)
+for the 5 bits of the match length.
+
+**Instructions per page**, same bytes. gcc 16.2.1 x86-64: `seqlz-worst --level <n> count`, the mean of
+the ten samples' means. clang 9 arm64 (NDK r21e, freestanding, `-O3` and the kernel's flags):
+qemu-aarch64 `-d exec` on 500 pages, 50 of each sample. `main` (`822d538`) / branch:
+
+| what | gcc `main` | gcc branch | clang 9 `main` | clang 9 branch |
+| --- | --- | --- | --- | --- |
+| `seqlz-1` compress / decode | 51 100 / 17 612 | 51 100 / 17 612 | 39 166 / 16 733 | 39 166 / 16 732 |
+| `seqlz-2` compress / decode | 57 369 / 21 222 | 57 369 / 21 222 | 44 140 / 21 128 | 44 140 / 21 127 |
+| `seqlz-3` compress / decode | 79 426 / 25 364 | 79 122 / 25 364 | 66 075 / 24 744 | 66 001 / 24 743 |
+
+**Mi 9T kernel** (Linux 4.14, `tools/zram-phone/`, NDK r21e clang 9 `-O3`), µs per page, mean of 5
+rounds, `BUS=1`, `phone-mi9t-2026-10-04-sample20000`, branch at `aae209e`, before the comment trim and
+the review's renames, which `samecode.sh` shows give the same code:
+
+| A76, 2208 MHz | write | warm read | cold read |
+| --- | --- | --- | --- |
+| `main`-3 | 14.49 | 5.13 | 9.21 |
+| `main` copy-3 | 14.57 | 5.09 | 9.21 |
+| branch-3 | 14.47 | 5.12 | 9.10 |
+| `main`-2 | 10.52 | 4.38 | 8.15 |
+| `main` copy-2 | 10.56 | 4.34 | 8.12 |
+| branch-2 | 10.61 | 4.35 | 8.03 |
+
+| A55, 1804.8 MHz | write | warm read | cold read |
+| --- | --- | --- | --- |
+| `main`-3 | 38.05 | 14.32 | 36.70 |
+| `main` copy-3 | 37.94 | 14.38 | 36.72 |
+| branch-3 | 37.93 | 14.31 | 36.66 |
+| `main`-1 | 26.50 | 11.55 | 29.97 |
+| `main` copy-1 | 26.54 | 11.60 | 29.83 |
+| branch-1 | 26.54 | 11.63 | 30.04 |
+
+Not measured: the kernel VM.
 
 ## The levels in one block per file, level 2's coder apart from level 3's: 68 guards to 43, the same speed in the VM, the A55's cold reads 1.4 µs slower from where the code lies, kept
 
