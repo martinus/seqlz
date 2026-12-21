@@ -169,11 +169,11 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 	 */
 	long back = -1;
 	/*
-	 * The 8 bytes at pos, their hash, the table's entry and the 4 bytes
-	 * at that entry, each loaded one position ahead. Each of them needs
-	 * the one before, and an in-order core waited for every load. The
-	 * entry is still read after the position before it was stored, so the
-	 * matches are the same.
+	 * The 8 bytes at pos (6 after a match), their hash, the table's entry
+	 * and the 4 bytes at that entry, each loaded one position ahead. Each
+	 * of them needs the one before, and an in-order core waited for every
+	 * load. The entry is still read after the position before it was
+	 * stored, so the matches are the same.
 	 */
 	u64 v;
 	u32 cand_bytes;
@@ -251,12 +251,15 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 		/*
 		 * The positions inside the match were skipped. One of them, 2
 		 * bytes before its end as lz4's fast mode does, goes into the
-		 * table, so later matches can find it.
+		 * table, so later matches can find it. Its load has the bytes
+		 * at pos too: v gets 6 of them, the hash takes 5 and the
+		 * compares 4, one load less where an in-order core waits.
 		 */
 		if (pos < limit) {
-			table[seqlz_hash5(get_unaligned_le64(src + pos - 2))] =
-				(u16)(pos - 2);
-			v = get_unaligned_le64(src + pos);
+			u64 w = get_unaligned_le64(src + pos - 2);
+
+			table[seqlz_hash5(w)] = (u16)(pos - 2);
+			v = w >> 16;
 			h = seqlz_hash5(v);
 			cand = table[h];
 			cand_bytes = get_unaligned_le32(src + cand);
