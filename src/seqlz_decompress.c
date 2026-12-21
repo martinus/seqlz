@@ -223,18 +223,18 @@ static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r,
  * modulo 256: the top bit of each byte is added apart, so that no carry goes
  * from one byte into the next
  */
-static __always_inline void add4(u8 *p, unsigned int dist)
+static __always_inline void add4(u8 *p, const u8 *src, unsigned int dist)
 {
 	const u32 low = 0x7f7f7f7fU; /* bits 0 to 6 of each byte */
-	u32 a = get_unaligned_le32(p), b = get_unaligned_le32(p - dist);
+	u32 a = get_unaligned_le32(src), b = get_unaligned_le32(p - dist);
 
 	put_unaligned_le32(((a & low) + (b & low)) ^ ((a ^ b) & ~low), p);
 }
 
-static __always_inline void add8(u8 *p, unsigned int dist)
+static __always_inline void add8(u8 *p, const u8 *src, unsigned int dist)
 {
 	const u64 low = 0x7f7f7f7f7f7f7f7fULL; /* bits 0 to 6 of each byte */
-	u64 a = get_unaligned_le64(p), b = get_unaligned_le64(p - dist);
+	u64 a = get_unaligned_le64(src), b = get_unaligned_le64(p - dist);
 
 	put_unaligned_le64(((a & low) + (b & low)) ^ ((a ^ b) & ~low), p);
 }
@@ -251,20 +251,21 @@ static __always_inline unsigned int delta_dist(unsigned int delta_fixed,
 }
 
 /*
- * Undoes the deltas of the 16 bytes at p, see undelta_literals(): in words, as
- * the byte referred to is at least 4 (8) bytes before each byte of a word, so
- * all of them are done when it is read
+ * Writes the 16 bytes at p: the deltas at src, each added to the byte dist
+ * before it, see undelta_literals(). In words, as the byte referred to is at
+ * least 4 (8) bytes before each byte of a word, so all of them are done when
+ * it is read. src is p itself to undo deltas in place.
  */
-static __always_inline void undelta16(u8 *p, unsigned int dist)
+static __always_inline void undelta16(u8 *p, const u8 *src, unsigned int dist)
 {
 	if (dist >= 8U) {
-		add8(p, dist);
-		add8(p + 8, dist);
+		add8(p, src, dist);
+		add8(p + 8, src + 8, dist);
 	} else {
-		add4(p, dist);
-		add4(p + 4, dist);
-		add4(p + 8, dist);
-		add4(p + 12, dist);
+		add4(p, src, dist);
+		add4(p + 4, src + 4, dist);
+		add4(p + 8, src + 8, dist);
+		add4(p + 12, src + 12, dist);
 	}
 }
 
@@ -292,26 +293,30 @@ static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
 	unsigned int k = at >= dist ? 0 : dist - at;
 
 	for (; k + 16U <= end; k += 16)
-		undelta16(d + k, dist);
+		undelta16(d + k, d + k, dist);
 	for (; k < nl; k++)
 		d[k] = (u8)(d[k] + *(d + k - dist));
 }
 
 /*
- * undelta_literals() for the fast path, which copied 16 bytes to d, of which nl
- * are literals: all 16 bytes, without a loop. Near the block's start, the loop
- * above.
+ * The fast path's copy16(d, lit) and undelta16() in one: the 16 bytes at lit
+ * are the deltas, read from lit and written to d once, where copy16() and then
+ * undelta16() stored them and loaded them again. Of the 16 bytes, nl are
+ * literals. Near the block's start, the loop of undelta_literals().
  */
-static __always_inline void undelta_fast(unsigned int delta_fixed, u8 *d,
-					 const u8 *dst, const u8 *d_end,
-					 unsigned int nl, unsigned int last)
+static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
+					      const u8 *lit, const u8 *dst,
+					      const u8 *d_end, unsigned int nl,
+					      unsigned int last)
 {
 	const unsigned int dist = delta_dist(delta_fixed, last);
 
-	if ((unsigned long)(d - dst) < dist)
+	if ((unsigned long)(d - dst) < dist) {
+		copy16(d, lit);
 		undelta_literals(delta_fixed, d, dst, d_end, nl, last);
-	else
-		undelta16(d, dist);
+	} else {
+		undelta16(d, lit, dist);
+	}
 }
 #endif /* SEQLZ_LEVELS >= 3 */
 
@@ -569,12 +574,13 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * slow path below, where every block ends, rejects the
 			 * block because lit > lit_end.
 			 */
-			copy16(d, lit);
 #if SEQLZ_LEVELS >= 3
 			if (deltas)
-				undelta_fast(delta_fixed, d, dst, d_end, nl,
-					     last);
+				copy_undelta_fast(delta_fixed, d, lit, dst,
+						  d_end, nl, last);
+			else
 #endif
+				copy16(d, lit);
 			d += nl;
 			lit += nl;
 			last = off;
