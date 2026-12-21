@@ -224,7 +224,12 @@ seqlz_match_block(u16 *table, const u8 *src, bool lazy, struct seqlz_encoder *e)
 		len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, end);
 #if SEQLZ_LEVELS >= 3
 		if (lazy) {
-			if (len < SEQLZ_LAZY_LEN)
+			/*
+			 * No lazy step for a match at the repeated offset: it
+			 * costs few bits, and the lazy step rarely finds one
+			 * that saves more.
+			 */
+			if (len < SEQLZ_LAZY_LEN && !rep_hit)
 				len = seqlz_lazy(table, src, &pos, &m, len,
 						 last, v_next, h_next);
 			if (pos > anchor && m > 0 &&
