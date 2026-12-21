@@ -913,6 +913,8 @@ static_assert(SEQLZ_BLOCK_SIZE / SEQLZ_LIT_STREAMS * SEQLZ_LIT_BITS < 1U << 16,
 	      "the bits of one stream fit a lane");
 static_assert((SEQLZ_BLOCK_SIZE / DELTA_STEP + 1U) * SEQLZ_LIT_BITS < 1U << 16,
 	      "the bits of one delta fit a lane of seqlz_delta_literals()");
+static_assert(SEQLZ_BLOCK_SIZE * SEQLZ_LIT_BITS < 1U << 16,
+	      "the bits of all literals fit a lane of seqlz_code_own()'s sums");
 static_assert(OWN_LITERALS_MAX < 1U << 15,
 	      "own_code() takes the counts' top bit for its presence test");
 
@@ -964,16 +966,32 @@ unsigned int seqlz_code_own(u8 *d, unsigned int len, struct seqlz_state *st,
 		return code_sampled(d, len, spare, SEQLZ_LIT_CODED_MIN_OWN);
 	if (own)
 		memset(own->freq, 0, sizeof(own->freq));
-	lit_sums(literals, n_literals, even, odd, own ? own->freq : NULL);
-	/* the table with the fewest bits */
-	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-		unsigned int b = 0;
+	/* two copies of lit_sums(), so that its loop has no test of hist */
+	if (own)
+		lit_sums(literals, n_literals, even, odd, own->freq);
+	else
+		lit_sums(literals, n_literals, even, odd, NULL);
+	/*
+	 * The table with the fewest bits. The 8 streams' sums add up in the
+	 * 16-bit lanes without a carry: all the bits of a block are below 2^16,
+	 * see the static_assert above this function.
+	 */
+	{
+		u64 sum_even = 0, sum_odd = 0;
 
-		for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-			b += lit_bits(even, odd, j, k);
-		if (b < bits) {
-			bits = b;
-			set = k;
+		for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
+			sum_even += even[j];
+			sum_odd += odd[j];
+		}
+		for (k = 0; k < SEQLZ_LIT_SETS; k++) {
+			const u64 sum = k & 1U ? sum_odd : sum_even;
+			unsigned int b = (unsigned int)(sum >> 16U * (k / 2)) &
+					 0xffffU;
+
+			if (b < bits) {
+				bits = b;
+				set = k;
+			}
 		}
 	}
 	for (j = 0, coded = 0; j < SEQLZ_LIT_STREAMS; j++) {
