@@ -124,9 +124,9 @@ static __always_inline bool lit_stream_ends(const u8 *start, unsigned int sz,
  * each code length in bucket, count[l] of them for length l. Each byte's
  * entries, all the same, so the order of their bytes does not matter: 16
  * bytes at a time down to codes of 7 bits, which have 8 entries; codes of 8
- * bits have 4, codes of 9 bits 2, codes of 10 one. A loop per length without a branch per byte read
- * faster than one loop for all. The caller has checked that the codes fill
- * the table exactly.
+ * bits have 4, codes of 9 bits 2, codes of 10 one. A loop per length without
+ * a branch per byte read faster than one loop for all. The caller has checked
+ * that the codes fill the table exactly.
  */
 static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 {

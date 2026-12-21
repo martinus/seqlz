@@ -299,10 +299,10 @@ static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
 }
 
 /*
- * The fast path's copy16(d, lit) and undelta16() in one: the 16 bytes at lit
- * are the deltas, read from lit and written to d once, where copy16() and then
- * undelta16() stored them and loaded them again. Of the 16 bytes, nl are
- * literals. Near the block's start, the loop of undelta_literals().
+ * The fast path's literals with their deltas undone: the 16 bytes at lit are
+ * deltas, read from lit and written to d as literals in one step. Of the 16
+ * bytes, nl are literals. Near the block's start, copy16() and the loop of
+ * undelta_literals().
  */
 static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
 					      const u8 *lit, const u8 *dst,
