@@ -2,6 +2,7 @@
 #ifndef _LIB_SEQLZ_SEQLZ_FORMAT_H
 #define _LIB_SEQLZ_SEQLZ_FORMAT_H
 
+#include <linux/build_bug.h>
 #include <linux/seqlz.h>
 #include <linux/types.h>
 
@@ -9,20 +10,18 @@
  * seqlz compresses one block of SEQLZ_BLOCK_SIZE bytes at a time, for zram,
  * whatever the kernel's PAGE_SIZE is. Like lz4, a block is a list of sequences:
  * some literal bytes, copied as they are, then a match, a copy of bytes that
- * came earlier in the same block. lz4 writes the numbers of a sequence in whole
- * bytes. seqlz writes them with Huffman codes, and the code tables are fixed:
- * trained once on real memory pages and compiled in, so a block carries no
- * table but at level 3, which may give it a literal table of its own. That
- * makes blocks smaller than lz4's, and decoding the codes costs time.
+ * came earlier in the same block. seqlz writes the numbers of a sequence with
+ * Huffman codes whose tables are fixed: trained once on real memory pages and
+ * compiled in, so a block carries no table but at level 3, which may give it
+ * a literal table of its own.
  *
  * A sequence has three numbers:
  *   ll:     the number of literals before the match
  *   ml:     the length of the match, at least 4 bytes; 0 for the last sequence
  *   offset: how far back the match starts, 1 to the bytes before it
  *
- * Most of them are small, and many offsets are the same as the one before. So
- * ll, ml and a class of the offset share one Huffman symbol, the token, and one
- * table lookup in the decoder gives all three:
+ * ll, ml and a class of the offset share one Huffman symbol, the token, so
+ * that one table lookup in the decoder gives all three:
  *   token = min(ll, 15) + 16 * min(ml - 4, 31) + 512 * class
  * which are 3072 symbols. A rare token has no code; it is sent as the code of
  * the escape, followed by the token's number in SEQLZ_ESCAPE_BITS bits.
@@ -36,8 +35,6 @@
  *   3:    below the block size; 12 bits for blocks of 4 KiB
  *   4, 5: a multiple of 8, below 256 or below 2048; the offset divided by 8,
  *         5 and 8 bits
- * Memory pages are full of 8-byte aligned data, so many offsets are multiples
- * of 8; 16-bit values make offset 2 the most frequent single offset.
  *
  * An ll of 15 or more is followed by ll - 15 as a length value, an ml - 4 of 31
  * or more by ml - 4 - 31. A length value below 16 is its own symbol. A larger
@@ -53,45 +50,35 @@
  *
  * A block starts with a u16, little endian: the number of literals of all
  * sequences. The literals follow, all of them one after the other, then the
- * bitstream. Text and code have many literals, so a block can have its literals
- * Huffman coded too, with one of SEQLZ_LIT_SETS fixed tables or with a table of
- * its own, and as deltas to earlier bytes of the block before that. Then the
- * u16 has SEQLZ_LIT_CODED set and a header follows, see SEQLZ_LIT_HEADER.
+ * bitstream. At level 2 and up the literals can be Huffman coded too, with one
+ * of SEQLZ_LIT_SETS fixed tables or with a table of the block's own, and as
+ * deltas to earlier bytes before that. Then the u16 has SEQLZ_LIT_CODED set
+ * and a header follows, see SEQLZ_LIT_HEADER.
  *
  * docs/format.md is the specification.
  */
 
-/*
- * A block is what seqlz compresses at a time: SEQLZ_BLOCK_SIZE bytes of the
- * interface, a memory page for zram with 4 KiB pages, whatever the kernel's
- * PAGE_SIZE is. SEQLZ_BLOCK_BITS is its log2.
- */
+/* SEQLZ_BLOCK_BITS is the log2 of SEQLZ_BLOCK_SIZE, see linux/seqlz.h */
 #define SEQLZ_BLOCK_BITS 12U
 /*
  * The longest code of a length value: its decode table has 256 entries, 1 KiB.
- * A table twice as large made cold reads slower.
+ * A larger table is slower to read cold.
  */
 #define SEQLZ_MAX_BITS 8U
 /*
  * The longest code of a token: its decode table has 2048 entries, 8 KiB. With
- * 10 bits more tokens take the escape: blocks are larger and decode slower,
- * and only in-order cores read cold blocks faster, with half the table to
- * prefetch.
+ * 10 bits, more tokens would take the escape.
  */
 #define SEQLZ_TOKEN_BITS 11U
 /*
  * How many bits of ll and ml - 4 the token holds; larger ones need a length
- * value after the token, which costs a second table lookup. With 5 bits for the
- * match length half as many matches need one as with 4, at the same memory.
- * At most 4 and 5: the decoder's token entry has 4 bits for ll and 6 for ml,
- * see token_entry() in seqlz_tables.h.
+ * value after the token, which costs a second table lookup. At most 4 and 5:
+ * the decoder's token entry has 4 bits for ll and 6 for ml, see token_entry()
+ * in seqlz_tables.h.
  */
 #define SEQLZ_LL_BITS 4U
 #define SEQLZ_ML_BITS 5U
-/*
- * The offset classes at the top. Two more save little, and the ones that would
- * save most, offsets sent without bits, need a slower decoder.
- */
+/* the offset classes listed at the top */
 #define SEQLZ_OFF_CLASSES 6U
 #define SEQLZ_TOKEN_SYMBOLS \
 	(SEQLZ_OFF_CLASSES << (SEQLZ_LL_BITS + SEQLZ_ML_BITS))
@@ -99,8 +86,7 @@
  * The escape, the symbol after the last token. Codes of at most 11 bits have
  * room for 2048 symbols, and there are 3072 tokens, so the rare ones get no
  * code: they are sent as the escape's code and then the token in
- * SEQLZ_ESCAPE_BITS bits. A code for every token would take code space from
- * the frequent ones.
+ * SEQLZ_ESCAPE_BITS bits.
  */
 #define SEQLZ_ESCAPE SEQLZ_TOKEN_SYMBOLS
 /* the fewest bits that hold every token, 3072 < 4096 */
@@ -121,15 +107,11 @@
 #define SEQLZ_ML_CAP ((1U << SEQLZ_ML_BITS) - 1U)
 /* length values below 16 are their own symbol */
 #define SEQLZ_LEN_DIRECT 16U
-/*
- * A larger one is the symbol SEQLZ_LEN_LOG_BASE plus the position of its
- * highest bit, which is 4 or more, so these symbols follow the direct ones.
- */
+/* a larger one: SEQLZ_LEN_LOG_BASE + the position of its top bit */
 #define SEQLZ_LEN_LOG_BASE (SEQLZ_LEN_DIRECT - 4U)
 /*
  * The symbols of length values: 16 direct ones, then one per highest bit from 4
- * up to SEQLZ_BLOCK_BITS - 1. The largest length value a block needs is below
- * SEQLZ_BLOCK_SIZE, so no higher bit is needed.
+ * up to SEQLZ_BLOCK_BITS - 1: a length value is below SEQLZ_BLOCK_SIZE.
  */
 #define SEQLZ_LEN_SYMBOLS (SEQLZ_LEN_LOG_BASE + SEQLZ_BLOCK_BITS)
 /* the u16 at the start of every block */
@@ -153,84 +135,38 @@ struct seqlz_lengths {
 	u8 ml[SEQLZ_LEN_SYMBOLS];
 };
 
-/*
- * The symbol of a length value, and how many of its bits follow the symbol's
- * code as they are, see the top of this file.
- */
-static inline unsigned int seqlz_len_symbol(unsigned int v,
-					    unsigned int *extra_bits)
-{
-	unsigned int b;
-
-	if (v < SEQLZ_LEN_DIRECT) {
-		*extra_bits = 0;
-		return v;
-	}
-	b = 31U - (unsigned int)__builtin_clz(v);
-	*extra_bits = b;
-	return SEQLZ_LEN_LOG_BASE + b; /* v >= 16, so b >= 4 */
-}
-
 /* the bits of class 5, multiples of 8 below 8 << SEQLZ_CLASS5_BITS */
 #define SEQLZ_CLASS5_BITS 8U
 /*
  * How many bits of the offset follow the token, per class: 0, 1, 8, the block's
  * bits, 5, SEQLZ_CLASS5_BITS. One nibble per class in one constant, 0x85C810
- * for blocks of 4 KiB, so that it is a shift and a mask without a branch:
- * computed from the block's bits, class 3's made the compiler branch on the
- * class.
+ * for blocks of 4 KiB, so that it is a shift and a mask without a branch.
  */
 #define SEQLZ_RAW_NIBBLES                                             \
 	(0U | 1U << 4 | 8U << 8 | SEQLZ_BLOCK_BITS << 12 | 5U << 16 | \
 	 SEQLZ_CLASS5_BITS << 20)
 #define SEQLZ_RAW_BITS(cls) ((SEQLZ_RAW_NIBBLES >> (4U * (cls))) & 15U)
-/*
- * Class 1 sends the offset divided by 2, classes 4 and 5 divided by 8: a shift
- * by 1 and by 3, one nibble per class as above
- */
+/* the offset is sent shifted right by 1 in class 1, by 3 in classes 4, 5 */
 #define SEQLZ_SHIFT_NIBBLES (0U | 1U << 4 | 3U << 16 | 3U << 20)
 #define SEQLZ_OFF_SHIFT(cls) ((SEQLZ_SHIFT_NIBBLES >> (4U * (cls))) & 15U)
-
-/*
- * The class of an offset, and how many of its bits follow the token. last is
- * the offset of the sequence before. Without a branch, because the encoder
- * calls it for every match and the classes come in no order a branch predictor
- * could learn.
- */
-static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
-					   unsigned int *raw_bits)
-{
-	unsigned int is_new = (off == last) - 1U;
-	unsigned int aligned = ((off & 7U) == 0) &
-			       (off < 8U << SEQLZ_CLASS5_BITS);
-	/*
-	 * 2 for offsets below 256, else 3; offset 2 moves to 1, a multiple of
-	 * 8 that class 5 holds to 4 or 5; the same offset as before is class 0
-	 */
-	unsigned int cls = (3U - (off < 256U) - (off == 2U) + 2U * aligned) &
-			   is_new;
-
-	*raw_bits = SEQLZ_RAW_BITS(cls);
-	return cls;
-}
 
 #if SEQLZ_LEVELS >= 2
 /*
  * Coded literals: the longest code, and the number of fixed tables a block can
  * choose from. The encoder takes the table that codes the block's literals in
- * the fewest bits. Codes of 9 bits made blocks larger and were no faster. 16
- * tables saved a few bytes per block, and made cold reads slower, for the
- * larger tables.
+ * the fewest bits. Codes of 9 bits made blocks larger, 16 tables cold reads
+ * slower.
  */
 #define SEQLZ_LIT_BITS 10U
 #define SEQLZ_LIT_SETS 8U
 /*
  * The coded literals are 8 bitstreams, literal k in stream k % 8. A literal's
  * code length is known only after its table lookup, so one stream is one long
- * chain of lookups; the decoder runs 8 such chains side by side. 4 streams made
- * blocks a little smaller and decoding no faster.
+ * chain of lookups; the decoder runs 8 such chains side by side.
  */
 #define SEQLZ_LIT_STREAMS 8U
+static_assert(SEQLZ_LIT_STREAMS == 8U,
+	      "the literal coder is written out for 8 streams");
 /*
  * The header of a block with coded literals, 3 + w bytes, one more with deltas:
  * the u16 of every block, then byte 2, with the literals' code in bits 0 to 3,
@@ -242,9 +178,7 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
  *
  * w is the fewest bits that hold the largest size, but at least 5. A stream
  * holds every 8th literal of at most 10 bits, at most 640 bytes in a 4 KiB
- * block, so w is at most 10 here; the format allows 12. Sizes of 2 bytes each
- * made blocks larger; widths of 3 and 4 bits are left out, few blocks would use
- * them.
+ * block, so w is at most 10 here; the format allows 12.
  */
 #define SEQLZ_LIT_HEADER(w) (3U + (w))
 #define SEQLZ_SIZE_BITS_MIN 5U
@@ -253,6 +187,12 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
 #define SEQLZ_LIT_CODE_MASK 15U
 #define SEQLZ_LIT_WIDTH_AT 4
 #define SEQLZ_LIT_DELTA_AT 7
+static_assert((SEQLZ_LIT_SETS == 8U && SEQLZ_LIT_CODE_MASK == 15U &&
+	       SEQLZ_LIT_WIDTH_AT == 4),
+	      "byte 2: the fixed tables in 4 bits");
+static_assert((SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN == 7U &&
+	       SEQLZ_LIT_DELTA_AT - SEQLZ_LIT_WIDTH_AT == 3),
+	      "byte 2 has 3 bits for the width");
 #if SEQLZ_LEVELS >= 3
 /*
  * With bit 7 of byte 2 set, each literal was coded as its delta to the byte x
@@ -263,14 +203,23 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
  *   SEQLZ_DELTA_8:    8
  *   SEQLZ_DELTA_LAST: the offset of the sequence before, 1 for the first, or
  *                     the smallest multiple of it that is 4 or more
- * Other values are invalid. Counters, sizes and addresses in fields of 4 or 8
- * bytes differ little from those of the field before, and a literal after a
- * match little from the byte the match would have copied. With x 4 or more,
- * the decoder can add 4 bytes at a time.
+ * Other values are invalid. Fields of 4 or 8 bytes differ little from the field
+ * before, and a literal after a match little from the byte the match would have
+ * copied. With x 4 or more, the decoder can add 4 bytes at a time.
  */
 #define SEQLZ_DELTA_4 1U
 #define SEQLZ_DELTA_8 2U
 #define SEQLZ_DELTA_LAST 3U
+/*
+ * How far before a literal the byte is that SEQLZ_DELTA_LAST takes its delta
+ * to, for the offset last of the sequence before: the smallest multiple of last
+ * that is 4 or more
+ */
+static inline unsigned int seqlz_delta_last(unsigned int last)
+{
+	return last < 4U ? (last == 3U ? 6U : 4U) : last;
+}
+
 /*
  * The literals' code SEQLZ_LIT_OWN: a table of the block's own, which follows
  * the stream sizes, before the streams. It is the code length of every byte
@@ -295,6 +244,8 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
  */
 #define SEQLZ_OWN_SYMBOLS (SEQLZ_OWN_RUN + 10U)
 #define SEQLZ_OWN_CODE_BITS 8U
+static_assert(SEQLZ_LIT_OWN == SEQLZ_LIT_SETS,
+	      "byte 2: the block's own table after the fixed ones");
 #endif /* SEQLZ_LEVELS >= 3 */
 #endif /* SEQLZ_LEVELS >= 2 */
 

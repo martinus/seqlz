@@ -2,8 +2,7 @@
 /*
  * seqlz: compression of single blocks of 4 KiB, for zram, where a block is one
  * memory page with 4 KiB pages. An LZ format whose sequences and literals are
- * Huffman coded with tables that are part of the format; only at level 3 a
- * block may carry a literal table of its own.
+ * Huffman coded with tables that are part of the format.
  * Documentation/staging/seqlz.rst specifies the format. It may change
  * from one kernel to the next, so a compressed block is only for the kernel
  * that wrote it, not for storage.
@@ -87,8 +86,8 @@ int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
  *          compressed at SEQLZ_LEVEL_MIN
  *
  * Safe for any input: it reads only the @src_len bytes at @src, @dst and
- * @wrkmem, writes only @dst and @wrkmem, and its time is bounded by the block size,
- * not by @src_len. After an error, @dst holds bytes of no meaning.
+ * @wrkmem, writes only @dst and @wrkmem, and its time is bounded by the
+ * block size, not by @src_len. After an error, @dst holds bytes of no meaning.
  *
  * Context: Any context. It does not sleep and allocates nothing.
  *
