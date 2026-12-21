@@ -8697,7 +8697,18 @@ two commits: no finding. A [decode in registers](#the-worst-case-at-every-level-
 on 24 Oct went further (the bytes before `d` in registers too) and was inside the noise; this one only
 moves the first load from `d` to `lit`.
 
-Not measured: the kernel VM; the Mi 9T's kernel (`tools/zram-phone`); the four apart on the phone.
+In the Mi 9T's own kernel on 21 Dec (`tools/zram-phone`, NDK r21e's clang 9, `BUS=1`, 3 rounds, 20 000
+pages of p3), level 3, µs per page, `main` against a control copy of `main` and the four:
+
+| | A76 write | A76 warm read | A55 write | A55 warm read |
+| --- | ---: | ---: | ---: | ---: |
+| `main` | 16.06 | 5.47 | 41.87 | 15.03 |
+| control copy of `main` | 16.14 | 5.48 | 41.99 | 15.10 |
+| the four | 15.87 | 5.46 | 41.59 | 15.00 |
+
+Writes 1.2% faster on the A76 and 0.7% on the A55, reads the same, the control within 0.08 and 0.12.
+
+Not measured: the kernel VM; the four apart on the phone.
 
 ## Level 3 toward zstd 3 on the desktop dumps: a second hash table, hash chains, more repeat offsets, rules for the candidates, at most 0.9 bytes per page per 1000 instructions, not kept
 
