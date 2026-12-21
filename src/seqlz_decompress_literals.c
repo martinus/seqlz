@@ -13,16 +13,6 @@
 
 #if SEQLZ_LEVELS >= 2
 /*
- * The literals' streams are read as zstd reads its Huffman coded literals,
- * most significant bit first. A stream is a pointer ip and 64 bits: the 8
- * bytes at ip with the lowest bit set to 1, shifted left by the bits of ip's
- * first byte already used. Each code shifts them further left, so the
- * position of that 1 tells how many bits were used since ip, and a refill
- * needs no counter: 8 streams with a counter each do not fit into the 16
- * registers of x86-64. A refill leaves at least 56 bits, codes never
- * reach the 1.
- */
-/*
  * the 8 bytes at ip, zeros after end; only the last refills of a block need it,
  * so it stays out of the loop
  */
@@ -37,6 +27,15 @@ static noinline __cold u64 lit_load_tail(const u8 *ip, const u8 *end)
 }
 
 /*
+ * The literals' streams are read as zstd reads its Huffman coded literals,
+ * most significant bit first. A stream is a pointer ip and 64 bits: the 8
+ * bytes at ip with the lowest bit set to 1, shifted left by the bits of ip's
+ * first byte already used. Each code shifts them further left, so the
+ * position of that 1 tells how many bits were used since ip, and a refill
+ * needs no counter: 8 streams with a counter each do not fit into the 16
+ * registers of x86-64. A refill leaves at least 56 bits, codes never
+ * reach the 1.
+ *
  * Loads the next 8 bytes of a stream, returns its new bits and moves ip on.
  * Past the stream's end the bytes belong to the next stream or the sequences: a
  * stream that used them fails the check of its size at the end of
@@ -75,8 +74,7 @@ static __always_inline u64 lit_decode(u8 *out, u64 bits, const u16 *lt,
  * out of the block first, to h + 8: a 4-byte load at the last size's byte would
  * read past the header. Two loads of a fixed size copy them, the 4 bytes at p
  * and the 8 that end with p's last, which start in the block, as p is at least
- * SEQLZ_LIT_HEADER(0) bytes into it; a copy of width bytes was a call to
- * memcpy() with clang.
+ * SEQLZ_LIT_HEADER(0) bytes into it; a copy of width bytes would be a call.
  */
 static_assert(SEQLZ_LIT_HEADER(0) + SEQLZ_SIZE_BITS_MIN >= 8U,
 	      "the 8 bytes up to the sizes' last are in the block");
@@ -121,14 +119,13 @@ static __always_inline bool lit_stream_ends(const u8 *start, unsigned int sz,
 #if SEQLZ_LEVELS >= 3
 /*
  * The decode table of a block's own literal table into lt, from the bytes of
- * each code length in bucket, count[l] of them for length l. Each byte's
+ * each code length in scratch, count[l] of them for length l. Each byte's
  * entries, all the same, so the order of their bytes does not matter: 16
  * bytes at a time down to codes of 7 bits, which have 8 entries; codes of 8
- * bits have 4, codes of 9 bits 2, codes of 10 one. A loop per length without
- * a branch per byte read faster than one loop for all. The caller has checked
- * that the codes fill the table exactly.
+ * bits have 4, codes of 9 bits 2, codes of 10 one. The caller has checked that
+ * the codes fill the table exactly.
  */
-static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
+static void own_fill(u16 *lt, const u8 *scratch, const unsigned int *count)
 {
 	const unsigned int full = 1U << SEQLZ_LIT_BITS;
 	u16 *o = lt;
@@ -137,7 +134,7 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 	/* runs of 8 entries or more: 8 entries a step */
 	for (l = 1; l <= SEQLZ_LIT_BITS - 3U; l++) {
 		const unsigned int run = full >> l;
-		const u8 *bk = bucket + l * 256U;
+		const u8 *bk = scratch + l * 256U;
 
 		for (k = 0; k < count[l]; k++) {
 			u64 v = (u64)(l | (unsigned int)bk[k] << 8) *
@@ -154,7 +151,7 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 	/* runs of 4 entries: one store */
 	for (k = 0; k < count[SEQLZ_LIT_BITS - 2U]; k++) {
 		u64 v = ((SEQLZ_LIT_BITS - 2U) |
-			 (u64)bucket[(SEQLZ_LIT_BITS - 2U) * 256U + k] << 8) *
+			 (u64)scratch[(SEQLZ_LIT_BITS - 2U) * 256U + k] << 8) *
 			0x0001000100010001ULL;
 
 		__builtin_memcpy(o, &v, 8);
@@ -162,7 +159,7 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 	}
 	for (k = 0; k < count[SEQLZ_LIT_BITS - 1U]; k++) {
 		u32 v = ((SEQLZ_LIT_BITS - 1U) |
-			 (u32)bucket[(SEQLZ_LIT_BITS - 1U) * 256U + k] << 8) *
+			 (u32)scratch[(SEQLZ_LIT_BITS - 1U) * 256U + k] << 8) *
 			0x00010001U;
 
 		__builtin_memcpy(o, &v, 4);
@@ -170,12 +167,16 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 	}
 	for (k = 0; k < count[SEQLZ_LIT_BITS]; k++)
 		*o++ = (u16)(SEQLZ_LIT_BITS |
-			     (unsigned int)bucket[SEQLZ_LIT_BITS * 256U + k]
+			     (unsigned int)scratch[SEQLZ_LIT_BITS * 256U + k]
 				     << 8);
 }
 
-/* the most bits a step of read_own_table() takes: a run's code and 8 more */
-#define OWN_STEP_MAX (2U * SEQLZ_OWN_CODE_BITS)
+/*
+ * The most bits a step of read_own_table() takes: a run's code, up to
+ * SEQLZ_OWN_CODE_BITS, and the k - 1 bits below the top of a run of k bits.
+ * The run symbols of seqlz_format.h give k <= 9, so those are at most 8.
+ */
+#define OWN_STEP_MAX (SEQLZ_OWN_CODE_BITS + 8U)
 static_assert(((OWN_QUAD_NONE + 1U) * 256U <= SEQLZ_SCRATCH &&
 	       (sizeof(u16) << SEQLZ_LIT_BITS) + 1U <= SEQLZ_BLOCK_SIZE),
 	      "read_own_table(): buckets fit the scratch, the table the block");
@@ -187,8 +188,8 @@ static_assert(((OWN_QUAD_NONE + 1U) * 256U <= SEQLZ_SCRATCH &&
  * overfill the code space, more than 256 bytes, bits that are not zero after
  * its last symbol, or fewer bytes than it needs.
  *
- * The bytes go into one bucket per code length, by value, in bucket: 256 bytes
- * per length from 1 to OWN_QUAD_NONE, the last for none. Then the entries are
+ * The bytes go into scratch, one row of 256 bytes per code length from 1 to
+ * OWN_QUAD_NONE, the last for none, by value. Then the entries are
  * written length by length, which is the order of the canonical codes. Each
  * step decodes up to two lengths with one lookup of own->quad[]; the checks of
  * the bytes wait until the end, nothing reads the table before.
@@ -204,11 +205,16 @@ static_assert(((OWN_QUAD_NONE + 1U) * 256U <= SEQLZ_SCRATCH &&
  */
 static noinline const u8 *read_own_table(const struct own_table *own,
 					 const u8 *p, const u8 *end, u16 *lt,
-					 u8 *bucket)
+					 u8 *scratch)
 {
 	const unsigned int full = 1U << SEQLZ_LIT_BITS;
 	const unsigned int len = (unsigned int)(end - p);
-	/* the bytes of each length, see bucket */
+	/*
+	 * the bytes of each length in its row of scratch. Each byte of a
+	 * length adds 1 to b after it, and b only grows, so count[l] <= b,
+	 * which is <= 256 when own_fill() runs; the mask keeps only an
+	 * invalid table inside its row.
+	 */
 	unsigned int count[OWN_QUAD_NONE + 1] = { 0 };
 	/* bytes taken from p, bits of them left in bits, code space filled */
 	unsigned int at = 0, avail = 0, space = 0;
@@ -260,9 +266,9 @@ static noinline const u8 *read_own_table(const struct own_table *own,
 		k = e >> (two ? OWN_QUAD_END2_AT : OWN_QUAD_END1_AT) & 15U;
 		bits <<= k;
 		avail -= k;
-		bucket[l1 * 256U + (count[l1]++ & 255U)] = (u8)b;
+		scratch[l1 * 256U + (count[l1]++ & 255U)] = (u8)b;
 		b += 1U + (two ? e >> OWN_QUAD_RUN2_AT & OWN_QUAD_RUN_MAX : 0U);
-		bucket[l2 * 256U + (count[l2]++ & 255U)] = (u8)b;
+		scratch[l2 * 256U + (count[l2]++ & 255U)] = (u8)b;
 		space = next + (full >> l2);
 		b += l2 != OWN_QUAD_NONE;
 	}
@@ -270,7 +276,7 @@ static noinline const u8 *read_own_table(const struct own_table *own,
 	if (space != full || b > 256U || (used + 7U) / 8U > len ||
 	    ((used & 7U) && bits >> (64U - (8U - (used & 7U)))))
 		return NULL;
-	own_fill(lt, bucket, count);
+	own_fill(lt, scratch, count);
 	return p + (used + 7U) / 8U;
 }
 #endif /* SEQLZ_LEVELS >= 3 */
@@ -279,11 +285,11 @@ static noinline const u8 *read_own_table(const struct own_table *own,
  * The header of a block's coded literals, see SEQLZ_LIT_HEADER: the width of
  * the stream sizes into *width, the delta into *delta, 0 for none, and the
  * decode table into *lt, a fixed one or the block's own, which it builds in
- * block with bucket as its work. Returns where the stream sizes are, or NULL
+ * dst with scratch as its work. Returns where the stream sizes are, or NULL
  * if the header is not valid; *q gets where the streams start.
  */
 static __always_inline const u8 *
-read_lit_header(const u8 *s, unsigned int src_len, u8 *block, u8 *bucket,
+read_lit_header(const u8 *s, unsigned int src_len, u8 *dst, u8 *scratch,
 		unsigned int *width, unsigned int *delta, const u16 **lt,
 		const u8 **q)
 {
@@ -324,19 +330,19 @@ read_lit_header(const u8 *s, unsigned int src_len, u8 *block, u8 *bucket,
 		 * the block's own table, built in the block itself, from an
 		 * even address: the caller's block may start at an odd one
 		 */
-		u16 *own = (u16 *)(block + ((unsigned long)block & 1U));
+		u16 *own = (u16 *)(dst + ((unsigned long)dst & 1U));
 
 		/*
 		 * The tables read_own_table() looks each step up in, as the
 		 * fixed tables below: each step waits for the lookup before,
-		 * so on a cold read their misses came one after the other.
+		 * so their cache misses would come one after the other.
 		 */
 		seqlz_prefetch_lines(seqlz_tables.own.quad,
 				     sizeof(seqlz_tables.own.quad));
 		seqlz_prefetch_lines(seqlz_tables.own.decode,
 				     sizeof(seqlz_tables.own.decode));
 		*q = read_own_table(&seqlz_tables.own, *q, s + src_len, own,
-				    bucket);
+				    scratch);
 		if (!*q)
 			return NULL;
 		*lt = own;
@@ -349,34 +355,35 @@ read_lit_header(const u8 *s, unsigned int src_len, u8 *block, u8 *bucket,
 }
 
 /*
- * Decodes the coded literals of a block into out, the scratch, see
- * SEQLZ_LIT_HEADER for the layout, and their delta into *delta, 0 for none.
- * Returns where the sequences' bitstream starts, or NULL if the block is not
- * valid. Not inlined, which only a kernel built with LTO could do, its caller
- * being in another file: inside the loop over the sequences its registers made
- * blocks with raw literals slower too.
+ * Decodes the coded literals of a block into scratch, see SEQLZ_LIT_HEADER for
+ * the layout, and their delta into *delta, 0 for none. Returns where the
+ * sequences' bitstream starts, or NULL if the block is not valid. Not inlined:
+ * in the loop over the sequences its registers would slow blocks with raw
+ * literals too.
  */
 noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
-					 unsigned int n_lit, u8 *out, u8 *block,
-					 unsigned int *delta)
+					 unsigned int n_lit, u8 *scratch,
+					 u8 *dst, unsigned int *delta)
 {
 	const u8 *const end = s + src_len;
 	const u8 *ip[SEQLZ_LIT_STREAMS];
 	const u8 *start[SEQLZ_LIT_STREAMS];
 	unsigned int sz[SEQLZ_LIT_STREAMS];
 	u64 b[SEQLZ_LIT_STREAMS];
-	unsigned int i, k, j, rest, steps, r, width;
-	const u8 *sizes, *q;
+	unsigned int i, k, j, rest, steps, r;
+	unsigned int width;
+	const u8 *q, *sizes;
 	const u16 *lt;
 	u64 total;
 
 	/*
-	 * The caller has checked n_lit already. Checked here too, the compiler
-	 * knows its bound, and the loops below took fewer instructions.
+	 * The caller has checked n_lit already. Checked here too, so that the
+	 * compiler knows its bound in the loops below.
 	 */
 	if (n_lit > SEQLZ_BLOCK_SIZE)
 		return NULL;
-	sizes = read_lit_header(s, src_len, block, out, &width, delta, &lt, &q);
+	sizes = read_lit_header(s, src_len, dst, scratch, &width, delta, &lt,
+				&q);
 	if (!sizes)
 		return NULL;
 	total = lit_stream_sizes(sizes, width, q, sz, start);
@@ -388,9 +395,8 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 		return NULL;
 	/*
 	 * Full rounds of SEQLZ_LIT_ROUNDS literals per stream, all 8 streams
-	 * side by side, each stream's ip and bits in a variable of its own: in
-	 * an array they stayed in memory, a store and a load per refill. The
-	 * rest below.
+	 * side by side, each stream's ip and bits in a variable of its own, not
+	 * in an array, so that they stay in registers. The rest below.
 	 */
 	{
 		const u8 *p0 = ip[0], *p1 = ip[1], *p2 = ip[2], *p3 = ip[3];
@@ -411,14 +417,14 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 			for (j = 0; j < SEQLZ_LIT_ROUNDS; j++) {
 				unsigned int at = k + SEQLZ_LIT_STREAMS * j;
 
-				b0 = lit_decode(&out[at + 0], b0, lt, 63U);
-				b1 = lit_decode(&out[at + 1], b1, lt, 63U);
-				b2 = lit_decode(&out[at + 2], b2, lt, 63U);
-				b3 = lit_decode(&out[at + 3], b3, lt, 63U);
-				b4 = lit_decode(&out[at + 4], b4, lt, 63U);
-				b5 = lit_decode(&out[at + 5], b5, lt, 63U);
-				b6 = lit_decode(&out[at + 6], b6, lt, 63U);
-				b7 = lit_decode(&out[at + 7], b7, lt, 63U);
+				b0 = lit_decode(&scratch[at + 0], b0, lt, 63U);
+				b1 = lit_decode(&scratch[at + 1], b1, lt, 63U);
+				b2 = lit_decode(&scratch[at + 2], b2, lt, 63U);
+				b3 = lit_decode(&scratch[at + 3], b3, lt, 63U);
+				b4 = lit_decode(&scratch[at + 4], b4, lt, 63U);
+				b5 = lit_decode(&scratch[at + 5], b5, lt, 63U);
+				b6 = lit_decode(&scratch[at + 6], b6, lt, 63U);
+				b7 = lit_decode(&scratch[at + 7], b7, lt, 63U);
 			}
 		}
 		ip[0] = p0;
@@ -445,9 +451,8 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 * but with a mask of 0 they do not move on, so that each stream
 	 * ends right after its own codes; what they decode lands after
 	 * the literals, in the 16 bytes the scratch has there. All
-	 * streams take the same steps: a loop per stream would end
-	 * after a different number of literals on every block, and
-	 * mispredict.
+	 * streams take the same steps, so that no loop ends after a
+	 * different number of literals on every block.
 	 */
 	rest = n_lit - k;
 	steps = rest / SEQLZ_LIT_STREAMS;
@@ -455,12 +460,15 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		b[i] = lit_refill(&ip[i], b[i], end);
 	for (j = 0; j < steps; j++)
-		for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
-			b[i] = lit_decode(&out[k + SEQLZ_LIT_STREAMS * j + i],
-					  b[i], lt, 63U);
+		for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
+			unsigned int at = k + SEQLZ_LIT_STREAMS * j + i;
+
+			b[i] = lit_decode(&scratch[at], b[i], lt, 63U);
+		}
 	k += SEQLZ_LIT_STREAMS * steps;
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
-		b[i] = lit_decode(&out[k + i], b[i], lt, (0U - (r > i)) & 63U);
+		b[i] = lit_decode(&scratch[k + i], b[i], lt,
+				  (0U - (r > i)) & 63U);
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		if (!lit_stream_ends(start[i], sz[i], ip[i], b[i]))
 			return NULL;
