@@ -3,9 +3,8 @@
 #define SEQLZ_ENCODER_H
 
 /*
- * The encoder of seqlz_compress.c, which the tests' seqlz_encode() in
- * seqlz_harness.c uses too. All of it is static, so that it ends up inside the
- * loops of seqlz_compress.c; the kernel's seqlz_compress.c has it in place.
+ * The encoder of seqlz_compress.c, also used by the tests' seqlz_encode(). All
+ * of it is static, so that it ends up inside the loops of seqlz_compress.c.
  */
 
 #include <linux/build_bug.h>
@@ -15,50 +14,47 @@
 #include "seqlz_internal.h"
 
 /*
- * The encoder writes a block in one pass, as the matcher finds the sequences.
- * The block starts with the literals and the bitstream follows, but how many
- * literals there are is known only at the end. So the literals go to the front
- * of dst, after the u16, and the bitstream goes to the back of dst, backwards:
- * its first byte is the last byte of dst, and it grows down toward the
- * literals. At the end it is copied, the right way round, to right after the
- * literals.
- *
- * So dst can have any size, and a block that does not fit is an error, as for
- * the other compressors. Before each sequence the encoder checks that its
- * literals and ENC_ROOM bytes more are free between the two: a sequence's
- * copies write up to 16 bytes past its literals, and its
- * flushes write at most 15 bytes below where the bitstream was before it. A
- * sequence has at most two flushes: the first moves the bitstream down by at
- * most 7 bytes, as it has at most 58 bits (see below), and the second writes 8
- * bytes below that. 16 + 15 bytes fit into ENC_ROOM. A block that does not fit
- * stops the writes there, and seqlz_compress_block() returns 0. It can happen
- * up to ENC_ROOM bytes before dst is full.
- *
- * With the two pages zram gives, it never happens without records: a sequence
- * with a match covers at least 4 bytes of the block, and its token and offset
- * take at most SEQLZ_SEQ_BITS, 31 bits, also with an escaped token. One with
- * length values covers 19 bytes or more, for ll >= 15 or ml >= 35, and 4 * 31
- * bits are more than its token, offset and two length values take. The last
- * sequence has no bits. So the bitstream has at most ENC_BITSTREAM_MAX bytes,
- * 3968 for blocks of 4 KiB, and with a block of literals that leaves more than
- * ENC_ROOM bytes free.
- *
- * At SEQLZ_LEVEL_OWN each sequence with literals also has a record, see
- * LIT_REC. The records start at ENC_REC_AT in dst, behind where the literals
- * of any block end, and go up toward the bitstream, so the literals stay in
- * one piece. There the encoder checks that the record and ENC_ROOM bytes more
- * are free below the bitstream, which covers the literals too. Where the
- * records and the bitstream do not both fit behind ENC_REC_AT, or dst ends
- * before it, compress_own() writes the block without records.
- *
- * Bits are collected in a 64-bit accumulator and written 8 bytes at a time;
- * then the write position moves down by the whole bytes, and the at most 7 bits
- * left over are written again with the next ones. After a write the accumulator
- * holds at most 7 bits, so a sequence's token, offset and match length value
- * fit before the next one: 7 + 31 + 20 = 58 bits. Only a literal length value,
- * 20 bits more, needs a write of its own.
+ * A block is written in one pass, as the matcher finds its sequences. The
+ * literals go to the front of dst, after the u16 of the header. The bitstream
+ * goes to the back of dst and grows down toward the literals: how many literals
+ * there are is known only at the end. encoder_finish() copies the bitstream,
+ * the right way round, to right after the literals. A block that does not fit
+ * is an error, and encoder_finish() returns 0.
+ */
+struct seqlz_encoder {
+	u64 acc; /* the bits not yet written, the newest in the low bits */
+	unsigned int cnt; /* how many bits of acc count */
+	u8 *p; /* the next byte of the bitstream goes right below p */
+	u8 *lit; /* where the next literal goes */
+	const u8 *src_end; /* copies of 16 literals may read up to here */
+	unsigned int last; /* the offset of the sequence before, class 0 */
+#if SEQLZ_LEVELS >= 3
+	/* at SEQLZ_LEVEL_OWN: the records of the literals, see LIT_REC */
+	bool rec; /* whether this block has records */
+	unsigned int pos; /* where the next sequence starts, for the records */
+	u8 *recs; /* where the next record goes */
+#endif
+};
+
+/*
+ * The room a sequence needs below its literals, so that its copies and flushes
+ * do not reach what is written already. Its copies write up to 16 bytes past
+ * its literals. Its flushes write at most 15 bytes below where the bitstream
+ * was: the first moves it down by at most 7 bytes (at most 58 bits, see the
+ * accumulator below), the second writes 8 bytes below that. 16 + 15 bytes fit
+ * into ENC_ROOM. Before each sequence, encode_seq() checks that its literals
+ * and ENC_ROOM bytes more are free between the literals and the bitstream. A
+ * block that does not fit stops writing there, and encoder_finish() returns 0.
  */
 #define ENC_ROOM 32U
+
+/*
+ * Bits are collected in a 64-bit accumulator, and enc_flush() writes it 8 bytes
+ * at a time: the whole bytes move the write position down, and the at most 7
+ * bits left over are written again with the next ones. So a sequence's token,
+ * offset and match length value fit into it: 7 + 31 + 20 = 58 bits. Only a
+ * literal length value, 20 bits more, needs a flush of its own.
+ */
 /* the most bits of a length value: its code and the bits below its top bit */
 #define ENC_VALUE_BITS (SEQLZ_MAX_BITS + SEQLZ_BLOCK_BITS)
 static_assert(7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS < 64U,
@@ -66,6 +62,16 @@ static_assert(7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS < 64U,
 static_assert(16U + (7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS) / 8U + 8U <=
 		      ENC_ROOM,
 	      "a sequence's copies and flushes fit into ENC_ROOM");
+
+/*
+ * The bitstream of a block of 4 KiB has at most ENC_BITSTREAM_MAX bytes. A
+ * sequence with a match covers at least 4 bytes of the block, and its token
+ * and offset take at most SEQLZ_SEQ_BITS, 31 bits, also with an escaped token.
+ * One with length values covers 19 bytes or more, for ll >= 15 or ml >= 35,
+ * and 4 * 31 bits are more than its token, offset and two length values take.
+ * The last sequence has no bits. So a block without records never fails with
+ * two pages of dst: its literals and bitstream leave more than ENC_ROOM bytes.
+ */
 /* the largest bitstream: SEQLZ_SEQ_BITS for every 4 bytes of the block */
 #define ENC_BITSTREAM_MAX ((SEQLZ_BLOCK_SIZE / 4U * SEQLZ_SEQ_BITS + 7U) / 8U)
 static_assert(SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + ENC_BITSTREAM_MAX + ENC_ROOM <=
@@ -80,24 +86,10 @@ static_assert(SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + ENC_BITSTREAM_MAX + ENC_ROOM <=
 static_assert(SEQLZ_BLOCK_SIZE <= 1U << 15 && SEQLZ_OFF_SHIFT(0) == 0U,
 	      "class 0's offset shifted by 15 is 0");
 
-struct seqlz_encoder {
-	u64 acc; /* the bits not yet written, the newest in the low bits */
-	unsigned int cnt; /* how many bits of acc count */
-	u8 *p; /* the next byte of the bitstream goes right below p */
-	u8 *lit; /* where the next literal goes */
-	const u8 *src_end; /* copies of 16 literals may read up to here */
-	unsigned int last; /* the offset of the sequence before, class 0 */
-#if SEQLZ_LEVELS >= 3
-	/*
-	 * at SEQLZ_LEVEL_OWN: write a record for the literals, see LIT_REC
-	 */
-	bool rec;
-	unsigned int pos; /* with rec: where the next sequence starts */
-	u8 *recs; /* with rec: where the next record goes */
-#endif
-};
-
-/* appends the n bits of v, which has no higher bits set; n < 64 - cnt */
+/*
+ * appends the n bits of v, which has no higher bits set. The caller keeps
+ * n < 64 - cnt; the mask only shows the compiler that the shift is below 64.
+ */
 static __always_inline void enc_put(struct seqlz_encoder *e, u64 v,
 				    unsigned int n)
 {
@@ -124,10 +116,9 @@ static __always_inline void enc_put_code(struct seqlz_encoder *e, u32 entry,
 
 /*
  * Writes the whole bytes of the accumulator below p, the first bit as the top
- * bit of the byte right below p, the next byte below that. The shift puts the
- * cnt bits that count on top, older bits above them fall out, and a little
- * endian store of the word puts its top byte last, at p - 1. The last byte is
- * written even when it is not full, and again by the next write.
+ * bit of the byte right below p. The shift puts the cnt bits that count on top
+ * (older bits fall out), and a little endian store puts the top byte last, at
+ * p - 1. A last byte that is not full is written again by the next flush.
  */
 static __always_inline void enc_flush(struct seqlz_encoder *e)
 {
@@ -161,14 +152,13 @@ static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
 
 /*
  * Writes one sequence: its literals from in, then its token, offset and length
- * values. ml is 0 for the last sequence, which has only its literals. With rec,
- * a constant, and e->rec, the record of the literals, see LIT_REC: the
- * callers that write records pass rec true, the matcher of the levels below
- * SEQLZ_LEVEL_OWN false, so its code has none of it.
+ * values. ml is 0 for the last sequence, which has only its literals. With
+ * with_rec, the sequence gets the record of its literals if e->rec is set, see
+ * LIT_REC. The levels below SEQLZ_LEVEL_OWN pass a constant false.
  */
 static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 				       unsigned int ll, unsigned int ml,
-				       unsigned int off, bool rec)
+				       unsigned int off, bool with_rec)
 {
 	unsigned int k = 0, tlen, raw_bits, cls;
 	/* what must stay below the bitstream, and the bytes it gets */
@@ -178,7 +168,7 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 #if SEQLZ_LEVELS >= 3
 	unsigned int n_rec = 0;
 
-	if (rec && e->rec) {
+	if (with_rec && e->rec) {
 		n_rec = ll ? LIT_REC : 0;
 		top = e->recs;
 		need = n_rec;
@@ -187,8 +177,8 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 
 	/*
 	 * The block does not fit: no more writes. With p at lit, every later
-	 * sequence ends here too, and encoder_finish() sees it. A signed
-	 * compare: lit is below the records.
+	 * sequence ends here too, and encoder_finish() sees it. Signed: lit is
+	 * below the records.
 	 */
 	if (e->p - top < (long)(need + ENC_ROOM)) {
 		e->p = e->lit;
@@ -201,13 +191,12 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 		put_unaligned_le16((u16)e->last, e->recs + 4);
 		e->recs += LIT_REC;
 	}
-	if (rec)
+	if (with_rec)
 		e->pos += ll + ml;
 #endif
 	/*
 	 * The literals, 16 bytes at a time as long as the input has 16 bytes
-	 * more; dst has room for what goes past ll. The first 16 bytes without
-	 * a loop, which could mispredict.
+	 * more; dst has room for what goes past ll.
 	 */
 	if ((unsigned int)(e->src_end - in) >= 16U) {
 		__builtin_memcpy(e->lit, in, 16);
@@ -219,20 +208,15 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 		e->lit[k] = in[k];
 	e->lit += ll;
 
-	/*
-	 * The last sequence: no token, the decoder knows it from the literals
-	 * left, which fill the rest of the block.
-	 */
+	/* The last sequence has no token: its literals fill the block. */
 	if (ml == 0)
 		return;
-	/* token and offset in one put, the length values after them */
 	cls = seqlz_off_class(off, e->last, &raw_bits);
 	code = token_code(seqlz_token(ll, ml, cls), &tlen);
 	/*
-	 * The offset's bits right after the token's code: classes 1 to 5 send
-	 * off >> SEQLZ_OFF_SHIFT(cls), which is below 1 << raw_bits, in
-	 * raw_bits bits. Class 0 sends none, ENC_SHIFT() shifts its offset to
-	 * 0.
+	 * Token and offset in one put: classes 1 to 5 send off >>
+	 * SEQLZ_OFF_SHIFT(cls), below 1 << raw_bits, in raw_bits bits. Class 0
+	 * sends none, ENC_SHIFT() shifts its offset to 0.
 	 */
 	enc_put(e, (u64)code << raw_bits | off >> ENC_SHIFT(cls),
 		tlen + raw_bits);
@@ -249,9 +233,12 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 
 #if SEQLZ_LEVELS >= 3
 /*
- * Where the records start in dst, see LIT_REC: behind the most literals a
- * block has and the 16 bytes a copy writes past them, so the literals never
- * reach them, and the bitstream comes down toward them.
+ * At SEQLZ_LEVEL_OWN each sequence with literals also has a record, see
+ * LIT_REC. The records start at ENC_REC_AT in dst, behind the most literals a
+ * block has and the 16 bytes a copy writes past them. They grow up toward the
+ * bitstream, which comes down toward them; encode_seq() checks that the record
+ * and ENC_ROOM bytes more are free below the bitstream. Where they do not both
+ * fit, or dst ends before ENC_REC_AT, compress_own() writes no records.
  */
 #define ENC_REC_AT (SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + 16U)
 #endif
@@ -294,8 +281,8 @@ static unsigned int encoder_finish(struct seqlz_encoder *e, u8 *d,
 	put_unaligned_le16((u16)n_lit, d);
 	/*
 	 * Byte k of the bitstream is at end - 1 - k. 8 bytes at a time while
-	 * the copy does not overlap them, else one at a time, in place: only a
-	 * block that nearly fills dst gets there.
+	 * the copy does not overlap them, else in place: only a block that
+	 * nearly fills dst gets there.
 	 */
 	if ((size_t)(in - out) >= bytes) {
 		for (; k + 8U <= bytes; k += 8)
