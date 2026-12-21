@@ -445,24 +445,43 @@ static unsigned int pick_delta(const u8 *recs, const u8 *end, const u8 *block)
 	 * then in the 16-bit lanes
 	 */
 	for (p = recs; p < end; p += LIT_REC) {
-		read_rec(p, &pos, &ll, &last);
+		pos = get_unaligned_le16(p);
+		ll = get_unaligned_le16(p + 2);
+		/* no sample in this sequence: the step goes on */
+		if (j >= ll) {
+			j -= ll;
+			continue;
+		}
+		last = seqlz_delta_last(get_unaligned_le16(p + 4));
 		for (k = j; k < ll; k += DELTA_STEP) {
 			const unsigned int at = pos + k;
-			const unsigned int b = block[at];
-			const unsigned int b4 = at >= 4U ? block[at - 4] : 0U;
-			const unsigned int b8 = at >= 8U ? block[at - 8] : 0U;
-			const unsigned int bl = at >= last ? block[at - last] :
-							     0U;
+			unsigned int b4, b8, bl;
 
 			if (n == LIT_COST_RUN) {
 				delta_spill(s, even, odd);
 				n = 0;
 			}
-			s[0] += seqlz_tables.lit_cost[b];
-			s[SEQLZ_DELTA_4] += seqlz_tables.lit_cost[(u8)(b - b4)];
-			s[SEQLZ_DELTA_8] += seqlz_tables.lit_cost[(u8)(b - b8)];
-			s[SEQLZ_DELTA_LAST] +=
-				seqlz_tables.lit_cost[(u8)(b - bl)];
+			if (at >= 8U && at >= last) {
+				b4 = block[at - 4];
+				b8 = block[at - 8];
+				bl = block[at - last];
+			} else {
+				/* the block's first bytes */
+				b4 = at >= 4U ? block[at - 4] : 0U;
+				b8 = at >= 8U ? block[at - 8] : 0U;
+				bl = at >= last ? block[at - last] : 0U;
+			}
+			{
+				const unsigned int b = block[at];
+
+				s[0] += seqlz_tables.lit_cost[b];
+				s[SEQLZ_DELTA_4] +=
+					seqlz_tables.lit_cost[(u8)(b - b4)];
+				s[SEQLZ_DELTA_8] +=
+					seqlz_tables.lit_cost[(u8)(b - b8)];
+				s[SEQLZ_DELTA_LAST] +=
+					seqlz_tables.lit_cost[(u8)(b - bl)];
+			}
 			n++;
 		}
 		/* the next sequence's literals go on with the step */
@@ -483,6 +502,34 @@ static unsigned int pick_delta(const u8 *recs, const u8 *end, const u8 *block)
 }
 
 /*
+ * Writes the ll literals at pin = block + pos to to, each minus the byte x
+ * before it. The literals near the block's start, whose byte x before is not
+ * in the block, stay as they are. 8 bytes at a time, also up to 7 bytes past
+ * the sequence's last literal, which the next sequence's deltas overwrite;
+ * past it only inside the block. to - deltas <= pos. Returns to + ll.
+ */
+static __always_inline u8 *delta_record(u8 *to, const u8 *pin, unsigned int pos,
+					unsigned int ll, unsigned int x)
+{
+	unsigned int k = 0, j = x > pos ? x - pos : 0;
+
+	for (; k < j && k < ll; k++)
+		to[k] = pin[k];
+	if (pos + ll + 8 <= SEQLZ_BLOCK_SIZE) {
+		for (; k < ll; k += 8) {
+			u64 a = get_unaligned_le64(pin + k);
+			u64 r = get_unaligned_le64(pin + k - x);
+
+			put_unaligned_le64(sub_bytes(a, r), to + k);
+		}
+	} else {
+		for (; k < ll; k++)
+			to[k] = (u8)(pin[k] - *(pin + k - x));
+	}
+	return to + ll;
+}
+
+/*
  * Picks the delta of the literals from their records, recs up to recs_end, see
  * LIT_REC and SEQLZ_LIT_DELTA_AT, and with a delta writes the literals' deltas
  * to deltas. Returns the delta, 0 for none.
@@ -491,41 +538,28 @@ unsigned int seqlz_delta_literals(const u8 *recs, const u8 *recs_end,
 				  const u8 *block, u8 *deltas)
 {
 	const unsigned int pick = pick_delta(recs, recs_end, block);
-	u8 *to = deltas;
-	unsigned int k, x, j, pos, ll, last;
 	const u8 *p;
+	u8 *to = deltas;
+	unsigned int pos, ll, last;
 
 	if (!pick)
 		return 0;
-	for (p = recs; p < recs_end; p += LIT_REC) {
-		const u8 *pin;
-
-		read_rec(p, &pos, &ll, &last);
-		pin = block + pos;
-		x = pick == SEQLZ_DELTA_4 ? 4U :
-		    pick == SEQLZ_DELTA_8 ? 8U :
-					    last;
-		/* the literals near the block's start as they are */
-		j = x > pos ? x - pos : 0;
-		for (k = 0; k < j && k < ll; k++)
-			to[k] = pin[k];
-		/*
-		 * 8 bytes at a time, also up to 7 bytes past the sequence's
-		 * last literal, which the next sequence's deltas overwrite;
-		 * past it only inside the block. to - deltas <= pos
-		 */
-		if (pos + ll + 8 <= SEQLZ_BLOCK_SIZE) {
-			for (; k < ll; k += 8) {
-				u64 a = get_unaligned_le64(pin + k);
-				u64 r = get_unaligned_le64(pin + k - x);
-
-				put_unaligned_le64(sub_bytes(a, r), to + k);
-			}
-		} else {
-			for (; k < ll; k++)
-				to[k] = (u8)(pin[k] - *(pin + k - x));
+	/* one loop per delta, so that its distance is a constant */
+	if (pick == SEQLZ_DELTA_4) {
+		for (p = recs; p < recs_end; p += LIT_REC) {
+			read_rec(p, &pos, &ll, &last);
+			to = delta_record(to, block + pos, pos, ll, 4U);
 		}
-		to += ll;
+	} else if (pick == SEQLZ_DELTA_8) {
+		for (p = recs; p < recs_end; p += LIT_REC) {
+			read_rec(p, &pos, &ll, &last);
+			to = delta_record(to, block + pos, pos, ll, 8U);
+		}
+	} else {
+		for (p = recs; p < recs_end; p += LIT_REC) {
+			read_rec(p, &pos, &ll, &last);
+			to = delta_record(to, block + pos, pos, ll, last);
+		}
 	}
 	return pick;
 }
