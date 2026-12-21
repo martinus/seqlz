@@ -122,11 +122,11 @@ static __always_inline bool lit_stream_ends(const u8 *start, unsigned int sz,
 /*
  * The decode table of a block's own literal table into lt, from the bytes of
  * each code length in bucket, count[l] of them for length l. Each byte's
- * entries, all the same, so the order of their bytes does not matter: 8 bytes
- * at a time down to codes of 8 bits, which have 4 entries; codes of 9 bits
- * have 2, codes of 10 one. A loop per length without a branch per byte read
- * faster than one loop for all. The caller has checked that the codes fill
- * the table exactly.
+ * entries, all the same, so the order of their bytes does not matter: 16
+ * bytes at a time down to codes of 7 bits, which have 8 entries; codes of 8
+ * bits have 4, codes of 9 bits 2, codes of 10 one. A loop per length without
+ * a branch per byte read faster than one loop for all. The caller has checked
+ * that the codes fill the table exactly.
  */
 static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 {
@@ -134,7 +134,8 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 	u16 *o = lt;
 	unsigned int l, k;
 
-	for (l = 1; l <= SEQLZ_LIT_BITS - 2U; l++) {
+	/* runs of 8 entries or more: 8 entries a step */
+	for (l = 1; l <= SEQLZ_LIT_BITS - 3U; l++) {
 		const unsigned int run = full >> l;
 		const u8 *bk = bucket + l * 256U;
 
@@ -143,10 +144,21 @@ static void own_fill(u16 *lt, const u8 *bucket, const unsigned int *count)
 				0x0001000100010001ULL;
 			u16 *q;
 
-			for (q = o; q < o + run; q += 4)
+			for (q = o; q < o + run; q += 8) {
 				__builtin_memcpy(q, &v, 8);
+				__builtin_memcpy(q + 4, &v, 8);
+			}
 			o += run;
 		}
+	}
+	/* runs of 4 entries: one store */
+	for (k = 0; k < count[SEQLZ_LIT_BITS - 2U]; k++) {
+		u64 v = ((SEQLZ_LIT_BITS - 2U) |
+			 (u64)bucket[(SEQLZ_LIT_BITS - 2U) * 256U + k] << 8) *
+			0x0001000100010001ULL;
+
+		__builtin_memcpy(o, &v, 8);
+		o += 4;
 	}
 	for (k = 0; k < count[SEQLZ_LIT_BITS - 1U]; k++) {
 		u32 v = ((SEQLZ_LIT_BITS - 1U) |
