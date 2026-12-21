@@ -6,6 +6,9 @@ list-tables), fenced code blocks, inline code, bold, italics, and links to its o
 http(s). Anything else fails, so that a new construct in format.md is noticed instead of turned into
 wrong reST.
 
+Sentences marked *Why:* (or *Why <what>:*) explain a choice and run to the end of their paragraph. The kernel's copy
+leaves them out, its reasons are for the cover letter.
+
 Two markers, HTML comments that GitHub does not show, keep the repository's and the kernel's text
 apart:
 
@@ -44,6 +47,28 @@ def select(md):
             out.append(line)
     if mode:
         raise ValueError("format.md: a marker without its end")
+    return out
+
+
+WHY = re.compile(r"\*Why[^*]*:\*")
+
+
+def drop_why(lines):
+    """the lines without the *Why:* sentences: from the marker to the end of its paragraph"""
+    out, skip = [], False
+    for line in lines:
+        if skip and (not line.strip() or re.match(r"#{1,3} |```|\||- |\d+\. ", line)):
+            skip = False
+        if skip:
+            continue
+        m = WHY.search(line)
+        if m:
+            head = line[:m.start()].rstrip()
+            if head:
+                out.append(head)
+            skip = True
+        else:
+            out.append(line)
     return out
 
 
@@ -133,7 +158,9 @@ def paragraphs(lines):
 
 def convert(md):
     """format.md as reST"""
-    lines = select(md)
+    lines = drop_why(select(md))
+    if any("*Why" in line for line in lines):
+        raise ValueError("a *Why that drop_why() did not take out")
     titles = {}
     for line in lines:
         m = re.match(r"(#{1,3}) (.*)", line)

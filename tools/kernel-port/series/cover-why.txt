@@ -1,0 +1,25 @@
+Notes for the cover letter, which Martin writes: why the format is as it is.
+Documentation/staging/seqlz.rst leaves these reasons out, docs/format.md has
+them as its *Why:* sentences, explored-designs.md the measurements.
+
+- Fixed tables, part of the format: a 4 KiB block is too small to carry
+  tables for its sequences. Only level 3 gives a block's literals a table of
+  their own, 40 to 100 bytes on most blocks that have one.
+- One token for ll, ml and the offset's class: frequent combinations share a
+  short code. 2048 codes of 11 bits for 3072 tokens, so rare tokens are sent
+  escaped. A shortest match of 3 bytes instead of 4 would make blocks about
+  1.5% smaller for 8% more sequences.
+- Offset classes: small offsets and multiples of 8, at which pointers repeat,
+  get fewer bits; offset 2 (16-bit values) gets a class of its own.
+- No token for the last sequence: the decoder knows the literal count and the
+  block size, the token would cost about 1.2 bytes per block.
+- Literals in 8 streams: each stream is a chain of table lookups, 8 chains
+  run side by side. Stream sizes in 5 to 12 bits: the largest stream of most
+  blocks is below 128 bytes, 2 bytes per size would cost about 9 bytes.
+- Bits read most significant first: a code's entries in the decode table are
+  one range, so a block touches fewer of the table's cache lines.
+- Level 3's deltas to the byte 4 or 8 before, or at the last offset: pages
+  are full of 4- and 8-byte fields that differ little from the field before,
+  as deltas they are mostly zeros and code in fewer bits.
+- No checksum in zram: a valid block ends exactly where its bits end, one
+  compare per block tells most damaged blocks from valid ones.
