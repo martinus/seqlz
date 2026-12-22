@@ -47,8 +47,8 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
   same as `seqlz_decompress()` ([format-check-results.md](format-check-results.md)). KUnit tests, and a
   swap thrash of 34.9 million pages under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
-  600 to 768 bytes on the four architectures CI builds, `seqlz_code_own()` or
-  `seqlz_decode_literals()`; `tools/kernel-port/check.sh` fails at 1024.
+  368 to 552 bytes on the four architectures CI builds, `seqlz_decode_literals()`, `code_slots()` or
+  `seqlz_code_own()`; `tools/kernel-port/check.sh` fails at 1024.
 - **A frozen format.** The tables are part of the format, 5 188 bytes of code lengths. zram's pages do
   not outlive a boot, so a later kernel can change format and tables, but each change is a patch to
   review, and what is merged first is what users get.
