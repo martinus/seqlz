@@ -7,12 +7,13 @@
 # tests of seqlz, which run at boot. Then boots it in a VM, 4 CPUs and 2 GiB, once per entry of RUNS,
 # with stress.c as /init: phase 0 checks that the backend refuses level 0 and 4 and a dictionary, with
 # the errors it returns; phase 1 writes every page of the corpus to new zram devices, lz4 and seqlz at
-# every level, prints mm_stat and reads them back; phase 2 swaps to zram with seqlz under memory
-# pressure for MINUTES, comparing every page with what it should hold; phase 3 runs the kernel's zram
-# selftests with seqlz. The VM sees the host's root read-only, for the corpus and the selftests' tools.
+# every level, prints mm_stat and reads them back, also into a page that another process writes to
+# meanwhile; phase 2 swaps to zram with seqlz under memory pressure for MINUTES, comparing every page
+# with what it should hold; phase 3 runs the kernel's zram selftests with seqlz. The VM sees the host's
+# root read-only, for the corpus and the selftests' tools.
 #
-#   RUNS     preempt:level per boot, default "full:2 lazy:1"; phase 1 runs in the first boot only.
-#            x86-64 has no preempt=none any more, its choices are full and lazy
+#   RUNS     preempt:level per boot, default "full:3 lazy:2 full:1"; phase 1 runs in the first boot only.
+#            The VMs run at the same time. x86-64 has no preempt=none any more, its choices are full and lazy
 #   MINUTES  of phase 2 per boot, default 10; 0 for none
 #   BUILD    a build of this repository: then the zsmalloc memory the userspace model predicts for the
 #            corpus is printed next to phase 1's mm_stat
@@ -23,7 +24,7 @@
 # zsmalloc's pages, only past a kmalloc() buffer: the KUnit tests, with buffers of the exact size, are
 # what finds those.
 set -euo pipefail
-[[ $# -eq 3 ]] || { sed -n '4,23p' "$0" >&2; exit 2; }
+[[ $# -eq 3 ]] || { sed -n '4,24p' "$0" >&2; exit 2; }
 tree=$1
 corpus=$(realpath "$2.pages")
 out=$(realpath -m "$3")
@@ -58,9 +59,9 @@ cp -r "$work/src/tools/testing/selftests/zram" "$work/root/selftests"
 gcc -static -O2 -Wall -o "$work/root/init" "$here/stress.c"
 (cd "$work/root" && find . | cpio -o -H newc 2>/dev/null) >"$work/initramfs.cpio"
 
-status=0
+runs=${RUNS:-full:3 lazy:2 full:1}
 first=1
-for run in ${RUNS:-full:2 lazy:1}; do
+for run in $runs; do
     preempt=${run%%:*} level=${run#*:}
     log="$out/boot-$preempt-$level.log"
     echo "== boot preempt=$preempt, seqlz level $level for the swap"
@@ -70,8 +71,14 @@ for run in ${RUNS:-full:2 lazy:1}; do
         -append "console=ttyS0 panic=-1 preempt=$preempt zswap.enabled=0 zram.num_devices=5 \
 seqlz.corpus=$corpus seqlz.mmstat=$first seqlz.level=$level seqlz.minutes=${MINUTES:-10} \
 seqlz.selftests=1" \
-        -nographic -no-reboot >"$log" 2>&1 || true
+        -nographic -no-reboot >"$log" 2>&1 </dev/null &
     first=0
+done
+wait
+status=0
+for run in $runs; do
+    log="$out/boot-${run%%:*}-${run#*:}.log"
+    echo "== ${log##*/}"
     grep -a '^RESULT\|# seqlz: \|selftest: .*\(PASS\|FAIL\)' "$log" || true
     bad=$(grep -a -c -E 'BUG:|WARNING:|UBSAN:|Oops|general protection|possible (circular|recursive) locking|inconsistent lock state|sleeping function called from invalid context|Kernel panic|RESULT FAIL' "$log" || true)
     for need in 'RESULT done' '# seqlz: pass:[1-9][0-9]* fail:0 skip:0' 'zram01 : \[PASS\]' 'zram02 : \[PASS\]' \

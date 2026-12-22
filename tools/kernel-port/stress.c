@@ -16,7 +16,9 @@
  *    write fails, with the backend's error.
  * 1. The pages of the corpus written to a new zram device with lz4, seqlz at
  *    level 1, 2 and 3: mm_stat right after, then every page read back and
- *    compared.
+ *    compared, and again into a page that another process writes to all the
+ *    time: zram decompresses right into the page of a read with O_DIRECT, so
+ *    what it then holds is anything, but no read may fail.
  * 2. zram as swap with seqlz, under memory pressure: one worker per CPU fills
  *    its part of 1.5 times the free memory with corpus pages, each with its
  *    worker, index and generation in its first 16 bytes. Then until the time
@@ -29,6 +31,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -177,6 +180,30 @@ static size_t open_corpus(const char *path, int *fd)
 	return (size_t)st.st_size / PAGE;
 }
 
+/* phase 1: the n pages of zf read into a page another process writes to */
+static void read_raced(int zf, size_t n, const char *label)
+{
+	volatile uint64_t *page = mmap(NULL, PAGE, PROT_READ | PROT_WRITE,
+				       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	size_t k, failed = 0;
+	pid_t pid;
+
+	if (page == MAP_FAILED || (pid = fork()) < 0) {
+		printf("RESULT FAIL %s: no second process\n", label);
+		return;
+	}
+	if (pid == 0)
+		for (k = 0;; k++)
+			page[k % (PAGE / 8)] = ~0ULL;
+	for (k = 0; k < n; k++)
+		failed += pread(zf, (void *)page, PAGE, (off_t)(k * PAGE)) != PAGE;
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	munmap((void *)page, PAGE);
+	printf("RESULT %s %s read into a page others write to: %zu of %zu reads failed\n",
+	       failed ? "FAIL" : "ok", label, failed, n);
+}
+
 /* phase 1: a new device, all pages written, mm_stat, all read back */
 static void write_all(const char *corpus, int dev, const char *algo, int level)
 {
@@ -224,6 +251,7 @@ static void write_all(const char *corpus, int dev, const char *algo, int level)
 	}
 	printf("RESULT %s %s read back: %zu of %zu pages differ\n",
 	       bad ? "FAIL" : "ok", label, bad, n);
+	read_raced(zf, n, label);
 	close(zf);
 	close(cf);
 	free(buf);
@@ -355,11 +383,18 @@ static void thrash(const char *corpus, int dev, int level, long minutes)
 	printf("RESULT swap: seqlz:%d, %ld workers, %zu pages each, %lu MiB available, %ld minutes\n",
 	       level, cpus, per, free_bytes >> 20, minutes);
 	fflush(stdout);
-	for (w = 0; w < cpus; w++)
-		if (fork() == 0) {
+	for (w = 0; w < cpus; w++) {
+		pid_t pid = fork();
+
+		if (pid == 0) {
 			fflush(stdout);
 			_exit(worker(corpus, w, per, minutes * 60));
 		}
+		if (pid < 0) {
+			printf("RESULT FAIL no process for worker %d\n", w);
+			failed = 1;
+		}
+	}
 	for (w = 0; w < cpus; w++) {
 		if (wait(&status) < 0)
 			break;
