@@ -40,14 +40,14 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 - **Code.** `lib/seqlz/` and a zram backend of 89 lines. The three levels go in as one patch each,
   874, 515 and 722 lines of code on 22nd December 2026, with the program that generates the tables and
   the interface, so that a reviewer sees what each level costs and can stop at one. With comments they
-  are 3803 lines, without the generated code lengths and the KUnit tests. The tests and the backend are
+  are 3809 lines, without the generated code lengths and the KUnit tests. The tests and the backend are
   one patch each after them, for all three levels.
 - **A decoder for untrusted input.** zram feeds the decoder only what its own compressor wrote, but a
   decoder in `lib/` has to be safe on any input: it never reads or writes outside its buffers and
   ends in bounded time. It is fuzzed in CI and continuously (ClusterFuzzLite), with ASan, UBSan and MSan;
   two decoders written in a clean room from [format.md](format.md) alone decode 25 billion inputs the
   same as `seqlz_decompress()` ([format-check-results.md](format-check-results.md)). KUnit tests, and a
-  swap thrash of 34.9 million pages under KASAN, lockdep and UBSan without a report
+  swap thrash of 34.3 million pages at all three levels under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
   368 to 552 bytes on the four architectures CI builds, `seqlz_decode_literals()`, `code_slots()` or
   `seqlz_code_own()`; `tools/kernel-port/check.sh` fails at 1024.

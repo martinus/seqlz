@@ -768,7 +768,9 @@ confirms the userspace prediction within 2%.* Passed on 8th October 2026, kernel
 boots of `stress.sh` on the whole second phone dump, `preempt=full` and `lazy`, levels 1 and 2, 15
 minutes each. 34.9 million pages swapped out and 33.6 million in, 37.2 million compared, none
 different, no report from KASAN, lockdep, UBSan or `DEBUG_ATOMIC_SLEEP`, KUnit and the selftests
-passed. `mem_used_total` on a new device is exactly the model's, the sum of the per-page costs 0.35 to
+passed. Again on 22nd December 2026, kernel `4405c18c95d2`, with level 3 and its table in the decoder's
+work memory: 6 boots, `full` and `lazy` at levels 1 to 3, 15 minutes each, 34.3 million pages swapped
+out, 32.5 million in and 34.9 million compared, none different, no report. `mem_used_total` on a new device is exactly the model's, the sum of the per-page costs 0.35 to
 0.47% below it ([explored-designs.md](explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
 
 ### Phase 6: arm64 validation, a hard gate before Phase 7

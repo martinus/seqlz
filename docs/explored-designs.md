@@ -227,7 +227,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Level 3 and a literal table of the page's own**
 
-- 2026-12-22 **kept** [Level 3's own table in the work memory, not in the page](#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept): the decoder built a block's own table in the page it decodes into, the reader's own with `O_DIRECT`; 29 975 of 30 000 raced reads failed, 0 now. `SEQLZ_MEM_DECOMPRESS` 6160 instead of 4112 B, `kmalloc()` gives 8192 for both. Kernel VM, p3 and `zram0-2026-09-24`: reads 0.01 to 0.04 µs slower than `main` (control copy), inside the boots' range. Also 16 zero bytes behind the decoded literals, so that nothing of an earlier page reaches the page. Code: `read_own_table()`, `SEQLZ_MEM_DECOMPRESS`; branch `before-the-series`. Now: current. Untried: cold reads on the Mi 9T.
+- 2026-12-22 **kept** [Level 3's own table in the work memory, not in the page](#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept): the decoder built a block's own table in the page it decodes into, the reader's own with `O_DIRECT`; 29 975 of 30 000 raced reads failed, 0 now. `SEQLZ_MEM_DECOMPRESS` 6160 instead of 4112 B, `kmalloc()` gives 8192 for both. Kernel VM, p3 and `zram0-2026-09-24`: reads 0.01 to 0.04 µs slower than `main` (control copy), inside the boots' range; Mi 9T kernel: cold reads +0.11 to 0.17 µs on the A76, inside the modules' spread, the A55 no difference. Also 16 zero bytes behind the decoded literals, so that nothing of an earlier page reaches the page. Code: `read_own_table()`, `SEQLZ_MEM_DECOMPRESS`; branch `before-the-series`. Now: current.
 - 2026-12-22 **kept** [Level 3 with the greedy matcher, literals by a sample, slots](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept): level 3's fixed table from every 11th literal, its streams through level 2's slots, a delta only where it saves 16 bits of the sample (1 before), no lazy step and no step back. Ten samples: 882.88 instead of 864.92 bytes per page (+2.1%), zsmalloc 906.4 (`zstd` 3 936.1; above it on `zram0-2026-09-24` and `-09-28`), arm64 `write + 0.73 * read` -13.4% instructions; without the greedy matcher +0.27% and -7.0%. Mi 9T kernel, 3 rounds: writes -15% A76, -10% A55, `write + 0.73 * warm read` -12.3% and -8.3%; levels 1 and 2 the same bytes and times. New phone numbers of all codecs, `docs/plots/levels-phone.svg`: `seqlz-3` 5.7% below `zstd` 3 in 39% of its time on p3. Not kept: deltas or own tables at level 2, branchless lazy matching, half-lazy rules, `pos + 1` inserts, other hashes and table sizes, two deltas per block, other thresholds. Code: `lit_sample()`, `code_slots()`, `seqlz_code_own()`, `DELTA_SAVES_BITS`, `seqlz_match_block()`; branch `level3-greedy`. Now: current. Untried: the kernel VM; the Pixel 9a.
 - 2026-12-21 **kept** [Level 3 faster: deltas per record, one load less after a match](#level-3-faster-its-deltas-priced-per-record-one-load-less-after-a-match-level-3-writes-23-faster-on-the-mi-9ts-a55-kept-4-positions-from-two-loads-and-ten-more-not-kept): `pick_delta()` skips records without a sample, `seqlz_delta_literals()` a loop per delta; the matcher takes the bytes at `pos` from its load at `pos - 2`. Same bytes. Mi 9T kernel, 5 rounds: writes -2.3% A55 and -0.9% A76 at level 3, -1.8% and -1.4% A55 at levels 1 and 2, the A76 there +0.04 to +0.08 µs. Not kept, eleven: level 3's no-match loop 4 positions a round from two loads (A55 writes -1.4% and -0.9% in two runs for 63 hand-written lines with a `goto`; as a loop of 4, 36 lines, clang 9 -1844 instructions but A55 writes +2.4%), its loop two positions per step (clang 23 -1343 instructions, clang 9 +767, kernel writes +2.9% A76), one `decode_block()` per delta (reads -0.1 µs, writes +0.06, +5.3 KB), one bitstream copy (A55 -0.10 µs, 305 lines), an 8-byte step back, no step back at the repeated offset, a branch-free `read_own_table()`, pair puts, an earlier token, `pos` as `unsigned long` (gcc levels 1 and 2 +9.4%), six trades at 1.9 to 4.1 bytes per 1000 instructions. Clang 9 -O3 counts agreed with the kernel for five of six changes, clang 23 user-space timing for two of three. Code: `pick_delta()`, `delta_record()`, `seqlz_delta_literals()`, `seqlz_match_block()`; branch `level3-delta-pricing`. Now: current. Untried: the kernel VM.
 - 2026-12-20 **kept** [Four level 3 changes from arm64 instruction counts](#four-level-3-changes-from-arm64-instruction-counts-054-bytes-per-page-less-09-less-time-per-page-on-the-mi-9ts-a76-and-20-on-its-a55-kept): `lit_sums()` in two copies, `seqlz_code_own()`'s table choice by lane sums, the decoder's 16-byte copy with the deltas undone in it and `own_fill()` 16 bytes a step, no lazy step for a match at the repeated offset. Ten samples: level 3 864.92 instead of 865.46 bytes per page (-0.54); arm64 compress 68 491 -> 67 753, decode 23 756 -> 23 775; levels 1 and 2 the same bytes and instructions; x86-64 gcc compress +1.0%. Mi 9T user space, p3, 4 rounds: `write + 0.73 * read` -0.9% A76, -2.0% A55, control within 0.02 and 0.16. Mi 9T kernel, 3 rounds: writes -1.2% A76, -0.7% A55, reads the same. Code: `seqlz_code_own()`, `lit_sums()`, `copy_undelta_fast()`, `own_fill()`, `seqlz_match_block()`; branch `level3-four-patches`. Now: `lit_sums()` and the lazy step are gone since 22 Dec ([greedy level 3](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)). Untried: the kernel VM; the four apart on the phone.
@@ -9044,8 +9044,8 @@ Status: kept, 2026-12-22. Now: current.
 read with `O_DIRECT` that page is the reader's own, and another thread of the reader can write to it. How
 often does that hurt, and what does a table in the work memory cost? 29 975 of 30 000 raced reads of level
 3 blocks came back as damaged, though the stored block was fine; with the table in the work memory none
-did. In the VM its cost is at most 0.04 µs per read, below the spread of the boots, and it takes no memory
-with 4 KiB pages.* Kept.
+did. In the VM its cost is at most 0.04 µs per read and on the Mi 9T's A76 at most 0.17 µs per cold read, both
+below the noise, and it takes no memory with 4 KiB pages.* Kept.
 
 Code: `read_own_table()` in `src/seqlz_decompress_literals.c`, `SEQLZ_MEM_DECOMPRESS` in `src/linux/seqlz.h`,
 branch `before-the-series`.
@@ -9096,8 +9096,27 @@ The control is the same code as "new", and is up to 0.034 µs away from it. `mai
 1%, faster than the control in all six rows: the boots' ranges overlap, but a cost of that size can't be
 excluded.
 
-Not measured: the Mi 9T, where the table may miss the cache once more, as the page was touched anyway; a
-fixed clock.
+**Phone**, the Mi 9T, zram in its own kernel, `tools/zram-phone/run.sh` with `BUS=1`, clocks fixed at 1804.8
+and 2208 MHz, the 19 775 pages of p3, NDK r21e's clang 9, 4 rounds. Two modules of `main` and two of the new
+code, the mean of the two in µs per page. The run before it had the table and the zeros, but not yet the fast
+path's new end:
+
+| core | | `main` | new | `main`, run before | new, run before |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A76 | level 2, cold read | 8.06 | 8.23 | 8.13 | 8.25 |
+| | level 3, cold read | 9.47 | 9.58 | 9.50 | 9.62 |
+| | level 3, warm read | 5.51 | 5.50 | 5.51 | 5.50 |
+| | level 3, write | 13.34 | 13.29 | 13.34 | 13.34 |
+| A55 | level 2, cold read | 33.47 | 33.55 | 33.70 | 33.26 |
+| | level 3, cold read | 37.92 | 38.44 | 38.31 | 37.69 |
+| | level 3, warm read | 15.30 | 15.35 | 15.30 | 15.33 |
+| | level 3, write | 36.69 | 36.61 | 36.64 | 36.65 |
+
+Two modules of the same code are up to 0.39 µs apart in the A76's cold reads and 1.2 in the A55's. The A76's
+cold reads are 0.11 to 0.17 µs slower in both runs, 1 to 2%, below that spread. On the A55 the sign turns
+from run to run.
+
+Not measured: the VM with a fixed clock, and the VM with the fast path's new end.
 
 ## Level 3 with the greedy matcher, its literals priced by a sample and written through slots: 14% faster writes on the Mi 9T's A76 and 10% on its A55 for 2.1% more bytes, kept
 
