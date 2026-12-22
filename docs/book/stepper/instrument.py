@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A copy of src/seqlz_decompress.c whose decode_block(), the body of seqlz_decode(), records each step, for the step-through of
+"""A copy of src/seqlz_decompress.c whose decode_block(), the body of seqlz_decompress(), records each step, for the step-through of
 chapter 14, or of src/seqlz_match.h whose seqlz_match_block() does, for chapter 9. A hook goes in front
 of the statements below, on the same line, so __LINE__ is the line in src/. build.py compiles the copy
 with -ftrivial-auto-var-init=zero, so that a step before a variable's first assignment records 0 and
@@ -9,13 +9,16 @@ src/.
 instrument.py decode <src/seqlz_decompress.c> <out.c>   prints the function's first and last line
 instrument.py match <src/seqlz_match.h> <out.h>
 """
+import re
 import sys
+from pathlib import Path
 
 # decode_block(): statements a step stops in front of, as their line starts after the indentation.
 # The hook is STEP_IN() inside the loop over the sequences, where its variables exist, else STEP_OUT().
-# Never the body of an if without braces: the hook would become the body; the script fails on one.
+# The body of an if without braces gets braces, with the hook in them; the script fails where that body
+# does not end on its line.
 DECODE_STOPS = [
-    "n_lit = get_unaligned_le16(s) & (SEQLZ_LIT_CODED - 1U);",
+    "n_lit = hdr & (SEQLZ_LIT_CODED - 1U);",
     "q = seqlz_decode_literals(s, src_len, n_lit, scratch, d,",
     "lit = scratch;",
     "lit = s + SEQLZ_HEADER;",
@@ -32,7 +35,7 @@ DECODE_STOPS = [
     "off = back ? raw : last;",
     "nl = TOK_LL(tok);",
     "len = TOK_ML(tok);",
-    "if (!(tok & (1U << TOK_VALUE_AT)) && d <= d_fast &&",
+    "if (!tok_has_value(tok) && d <= d_fast &&",
     "tok = next_token_fast(&br, &skip);",
     "copy16(d, lit);",
     "d += nl;",
@@ -47,31 +50,30 @@ DECODE_STOPS = [
     "if (lit > lit_end || nl > (unsigned int)(lit_end - lit) ||",
     "copy_literals(d, d_end, lit, lit_bound, nl);",
     "copy_literals(d, d_end, lit, lit_bound, (unsigned int)(lit_end - lit));",
-    "if (len == SEQLZ_ML_CAP + SEQLZ_MIN_MATCH) {",
+    "if (len == ML_VALUE_FOLLOWS) {",
     "len += seqlz_br_value(&br, &seqlz_tables.ml);",
     "if (off - 1U >= (unsigned int)(d - (u8 *)dst) ||",
     "copy_match(d, d_end, off, len);",
     "if ((unsigned long)d - (unsigned long)lit == end_gap)",
     "skip = 0;",
-    "if ((unsigned int)br.count >= 8U || br.p != br.end ||",
-    "return 0;",
+    "return check_block_end(&br);",
 ]
 
 # seqlz_match_block(): STEP_A() where only the variables of the whole function exist, STEP_B() after
 # the loop's own variables are declared
 MATCH_STOPS = [
     ("memset(table, 0, sizeof(u16) << SEQLZ_HASH_BITS);", "STEP_A"),
-    ("u64 v_next = get_unaligned_le64(src + pos + 1);", "STEP_A"),
+    ("u64 v_next = get_unaligned_le64(next + pos);", "STEP_A"),
     ("if (!(rep_hit | cand_hit)) {", "STEP_B"),
     ("m = rep_hit ? pos - last : cand;", "STEP_B"),
     ("len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, end);", "STEP_B"),
-    ("encode_seq(e, src + anchor, pos - anchor, len, last, lazy);", "STEP_B"),
-    ("table[seqlz_hash5(get_unaligned_le64(src + pos - 2))] =", "STEP_B"),
-    ("encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0, lazy);", "STEP_A"),
+    ("encode_seq(e, src + anchor, pos - anchor, len, last, with_rec);", "STEP_B"),
+    ("table[seqlz_hash5(w)] = (u16)(pos - 2);", "STEP_B"),
+    ("encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0, with_rec);", "STEP_A"),
 ]
 
 # the function and its last line: the first "}" at the start of a line after it
-FUNCTIONS = {"decode": "static __always_inline int decode_block(", "match": "seqlz_match_block("}
+FUNCTIONS = {"decode": "static __always_inline int decode_block(", "match": "static __always_inline void seqlz_match_block("}
 
 
 
@@ -80,7 +82,7 @@ def braceless_body(lines, i):
     comments, ends with the ) of the condition, or is an else"""
     for j in range(i - 1, -1, -1):
         t = lines[j].strip()
-        if not t or t.startswith(("/*", "*")) or t.endswith("*/"):
+        if not t or t.startswith(("/*", "*", "#")) or t.endswith("*/"):
             continue
         return t.endswith(")") or t == "else"
     return False
@@ -104,16 +106,25 @@ for i in range(first, last + 1):
         loop = -1
     for stop, macro in stops:
         if body.startswith(stop):
-            if braceless_body(lines, i):
-                bodies.append(stop)
             macro = macro or ("STEP_IN" if loop is not None and loop >= 0 else "STEP_OUT")
-            lines[i] = f"{indent}{macro}(); {body}"
+            if not braceless_body(lines, i):
+                lines[i] = f"{indent}{macro}(); {body}"
+            elif body.endswith(";"):
+                lines[i] = f"{indent}{{ {macro}(); {body} }}"
+            else:
+                bodies.append(stop)
             found[stop] += 1
             break
 missing = [s for s, n in found.items() if n == 0]
 if missing:
     sys.exit(f"instrument.py: not found in {FUNCTIONS[kind]}...): " + "; ".join(missing))
 if bodies:
-    sys.exit("instrument.py: the body of an if without braces, a hook would replace it: " + "; ".join(bodies))
+    sys.exit("instrument.py: the body of an if without braces goes on past its line: " + "; ".join(bodies))
+# the page's sentences are picked by how a statement starts: one that no line starts with is never shown
+player = Path(__file__).with_name({"decode": "stepper.js", "match": "match.js"}[kind])
+stale = [p for p in re.findall(r"(?:\.indexOf\(|\bis\([\w\[\]]+, )'([^']+)'\)", player.read_text())
+         if not any(l.lstrip("\t").startswith(p) for l in open(src))]
+if stale:
+    sys.exit(f"instrument.py: {player.name} asks for statements {src} does not have: " + "; ".join(stale))
 open(out, "w").write("\n".join(lines))
 print(first + 1, last + 1)

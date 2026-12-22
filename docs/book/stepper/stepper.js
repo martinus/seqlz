@@ -1,5 +1,5 @@
 /*
- * The step-through of seqlz_decode(): plays a trace that a copy of the real function recorded at build
+ * The step-through of seqlz_decompress(): plays a trace that a copy of the real function recorded at build
  * time (instrument.py, trace.c). Each step is the state in front of one statement: the line, d, lit,
  * the bit reader's p, count and 64 bits, the token's entry, nl, len, off, last and skip.
  */
@@ -123,7 +123,7 @@
       var s = steps[k], n = steps[Math.min(k + 1, steps.length - 1)], t = at(s), e = entry(s[F.tok]);
       var d = s[F.d], nl = s[F.nl], len = s[F.len], off = s[F.off], cnt = s[F.count];
       var rawBits = e.back ? 64 - e.back : 0;
-      if (t.indexOf('n_lit = get_unaligned_le16') === 0) {
+      if (t.indexOf('n_lit = hdr & (SEQLZ_LIT_CODED') === 0) {
         var h = page.comp[0] | page.comp[1] << 8;
         return 'The header, bytes 0 and 1 little endian: 0x' + hex(h, 4) + '. The top bit is ' + (h >> 15) + ': ' +
           (h >> 15 ? 'the literals are Huffman coded' : 'the literals are raw') + ', and there are ' + (h & 0x7fff) + ' of them.';
@@ -156,7 +156,7 @@
       if (t.indexOf('off = back ? raw : last') === 0) return e.back ? 'The offset is raw: off = ' + n[F.off] + '.' : 'Class 0: the offset is the one before, last = ' + s[F.last] + '.';
       if (t.indexOf('nl = TOK_LL(tok)') === 0) return 'nl = ' + e.ll + ' literals' + (e.ll === C.LL_CAP ? ', the largest the token holds: a length value adds more.' : '.');
       if (t.indexOf('len = TOK_ML(tok)') === 0) return 'len = ' + e.ml + ' bytes of match' + (e.ml === C.ML_CAP + 4 ? ', the largest the token holds: a length value adds more.' : '.');
-      if (t.indexOf('if (!(tok & (1U << TOK_VALUE_AT))') === 0) {
+      if (t.indexOf('if (!tok_has_value(tok)') === 0) {
         var taken = is(n, 'tok = next_token_fast'), why = [];
         var litFast = page.coded ? C.SCRATCH - C.FAST_LIT_ROOM : page.comp.length - C.HEADER - C.FAST_LIT_ROOM;
         var inFast = page.comp.length >= C.FAST_IN_ROOM ? page.comp.length - C.FAST_IN_ROOM : 0;
@@ -176,7 +176,7 @@
       if (t.indexOf('d += len') === 0) return 'd moves on by len: ' + d + ' → ' + (d + len) + '.';
       if (t.indexOf('continue') === 0) return 'Back to the top of the loop, with the next token already read.';
       if (t.indexOf('if (nl == SEQLZ_LL_CAP)') === 0) return 'The slow path. ' + (nl === C.LL_CAP ? 'nl is ' + C.LL_CAP + ': a literal length value follows.' : 'nl < ' + C.LL_CAP + ': no literal length value.');
-      if (t.indexOf('nl += seqlz_br_value(&br, &t->ll)') === 0) return 'Reads the literal length value from the ll table: nl = ' + C.LL_CAP + ' + ' + (n[F.nl] - C.LL_CAP) + ' = ' + n[F.nl] + '.';
+      if (t.indexOf('nl += seqlz_br_value(') === 0) return 'Reads the literal length value from the ll table: nl = ' + C.LL_CAP + ' + ' + (n[F.nl] - C.LL_CAP) + ' = ' + n[F.nl] + '.';
       if (t.indexOf('if (lit > lit_end') === 0) return 'The literals must be there and fit the page: ' + nl + ' ≤ ' + (page.nLit - s[F.lit]) + ' left, and ' + nl + ' ≤ ' + (C.PAGE - d) + '.';
       if (t.indexOf(LAST) === 0) return 'Sequence ' + seqOf(k) + ', the last: ' + (nl ? 'copy_literals() copies the ' + nl + ' literals left, to the end of the page.' : 'no literals are left, the last match ended at the end of the page: copy_literals() copies nothing.');
       if (t.indexOf('copy_literals(') === 0) return nl ? 'Copies ' + nl + ' literals, checked: 16 bytes at a time where there is room, the rest one by one.' : 'No literals to copy.';
@@ -184,13 +184,12 @@
         var left = page.nLit - s[F.lit], room = C.PAGE - d;
         return left + ' literals left, ' + room + ' bytes of the page left. ' + (left === room ? 'The same: no match fits any more, the literals left are the last sequence, which has no token.' : 'Not the same, so more sequences with a match follow: read the next token.');
       }
-      if (t.indexOf('if (len == SEQLZ_ML_CAP + 4U)') === 0) return len === C.ML_CAP + 4 ? 'len is ' + len + ': a match length value follows.' : 'len < ' + (C.ML_CAP + 4) + ': no match length value.';
-      if (t.indexOf('len += seqlz_br_value(&br, &t->ml)') === 0) return 'Reads the match length value from the ml table: len = ' + (C.ML_CAP + 4) + ' + ' + (n[F.len] - C.ML_CAP - 4) + ' = ' + n[F.len] + '.';
+      if (t.indexOf('if (len == ML_VALUE_FOLLOWS)') === 0) return len === C.ML_CAP + 4 ? 'len is ' + len + ': a match length value follows.' : 'len < ' + (C.ML_CAP + 4) + ': no match length value.';
+      if (t.indexOf('len += seqlz_br_value(') === 0) return 'Reads the match length value from the ml table: len = ' + (C.ML_CAP + 4) + ' + ' + (n[F.len] - C.ML_CAP - 4) + ' = ' + n[F.len] + '.';
       if (t.indexOf('if (off - 1U >= (unsigned int)(d - (u8 *)dst) ||') === 0) return 'The offset must point into the page so far, 1 ≤ ' + off + ' ≤ ' + d + ', and the match must fit: ' + len + ' ≤ ' + (C.PAGE - d) + '.';
       if (t.indexOf('copy_match(') === 0) return 'Copies ' + len + ' bytes from ' + off + ' back, checked, ' + (off < 8 ? 'as a pattern of ' + off + ' bytes.' : '8 bytes at a time.');
       if (t.indexOf('skip = 0') === 0) return 'After a slow sequence the next fast one refills again.';
-      if (t.indexOf('if ((unsigned int)br.count >= 8U') === 0) return 'The page must end where its bits end: every byte read, ' + cnt + ' bits left in the last byte, and those 0.';
-      if (t.indexOf('return 0') === 0) return 'A valid page: seqlz_decode() returns 0.';
+      if (t.indexOf('return check_block_end') === 0) return 'The page must end where its bits end: every byte read, ' + cnt + ' bits left in the last byte, and those 0. They are, so seqlz_decompress() returns 0: a valid page.';
       return '';
     }
 
