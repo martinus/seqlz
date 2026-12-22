@@ -1506,6 +1506,18 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
     }
 }
 
+// A page of letters, some much more often than others: coded literals, at level 3 with a table of the
+// page's own.
+std::vector<unsigned char> letters_page(std::mt19937_64& rng) {
+    auto const letters = std::string_view("etaoinshrdlucmfwypvbgkqjxz");
+    auto page = std::vector<unsigned char>(page_size);
+    for (auto& b : page) {
+        auto const n = letters.size();
+        b = static_cast<unsigned char>(letters[rng() % n * (rng() % n) / n]);
+    }
+    return page;
+}
+
 // A page of bytes drawn as literal table k codes them, with a few blocks copied from earlier in the
 // page: few sequences and many literals that pay to code.
 std::vector<unsigned char> skewed_page(std::mt19937_64& rng) {
@@ -1599,15 +1611,10 @@ TEST_CASE("seqlz: level 3 gives a page a literal table of its own where that sav
     auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto out = std::vector<unsigned char>(page_size);
     auto c = std::vector<unsigned char>(2 * page_size);
-    auto const letters = std::string_view("etaoinshrdlucmfwypvbgkqjxz");
     auto own = 0;
     for (int round = 0; round < 20; ++round) {
         CAPTURE(round);
-        auto page = std::vector<unsigned char>(page_size);
-        for (unsigned k = 0; k < page_size; ++k) {
-            auto const n = letters.size();
-            page[k] = static_cast<unsigned char>(letters[rng() % n * (rng() % n) / n]);
-        }
+        auto const page = letters_page(rng);
         auto sizes = std::array<unsigned, 4>{};
         for (unsigned level = 1; level <= SEQLZ_LEVEL_MAX; ++level) {
             CAPTURE(level);
@@ -1637,14 +1644,9 @@ TEST_CASE("seqlz: the literals' decoder writes nothing into the page, and zeros 
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(67);
     auto c = std::vector<unsigned char>(2 * page_size);
-    auto const letters = std::string_view("etaoinshrdlucmfwypvbgkqjxz");
     for (int round = 0; round < 20; ++round) {
         CAPTURE(round);
-        auto page = std::vector<unsigned char>(page_size);
-        for (auto& b : page) {
-            auto const n = letters.size();
-            b = static_cast<unsigned char>(letters[rng() % n * (rng() % n) / n]);
-        }
+        auto const page = letters_page(rng);
         for (unsigned level = 2; level <= SEQLZ_LEVEL_MAX; ++level) {
             CAPTURE(level);
             auto const len = seqlz_compress_block(st.get(), page.data(), c.data(), 2 * page_size, level);
@@ -1657,15 +1659,13 @@ TEST_CASE("seqlz: the literals' decoder writes nothing into the page, and zeros 
             REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
             CHECK(out == page);
             // the copies of 16 bytes read behind the last literal
-            auto const n_lit = (c[0] | c[1] << 8) & (SEQLZ_LIT_CODED - 1U);
-            CHECK(std::all_of(scratch.begin() + n_lit, scratch.begin() + n_lit + 16, [](unsigned char b) {
+            auto const behind = scratch.begin() + lits_count(c);
+            CHECK(std::all_of(behind, behind + 16, [](unsigned char b) {
                 return b == 0;
             }));
             // another size for the last stream: found once all literals are decoded, before the first
             // byte of the page
-            auto const width = SEQLZ_SIZE_BITS_MIN + (c[2] >> SEQLZ_LIT_WIDTH_AT & 7U);
-            auto const deltas = static_cast<unsigned>(c[2] >> SEQLZ_LIT_DELTA_AT);
-            auto& last = c[SEQLZ_LIT_HEADER(width) + deltas - 1];
+            auto& last = c[lit_header(c) - 1];
             last = last == 0xff ? 0x7f : 0xff;
             std::fill(out.begin(), out.end(), 0xa5);
             REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == -EINVAL);

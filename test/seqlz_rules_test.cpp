@@ -449,8 +449,8 @@ TEST_CASE("seqlz: a block that takes more literals than it has gets none of an e
     auto const literals = bytes(100, 'e');
     for (int dt : {0, 1, 2, 3}) {
         CAPTURE(dt);
-        auto c = coded_block(*r, literals, dt);
-        c.resize(c.size() - rest_of_block(*r, 100).size());
+        auto const good = coded_block(*r, literals, dt);
+        auto c = cut(good, good.size() - rest_of_block(*r, 100).size());
         auto seq = bit_writer{};
         // 14 literals and a match of 4 at the last offset, all on the fast path, which does not count
         // the literals

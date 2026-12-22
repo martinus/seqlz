@@ -409,10 +409,9 @@ static __always_inline u32 next_token_fast(struct seqlz_bit_reader *br,
 /*
  * The room the fast path of decode_block() needs. In the block: it writes
  * at most 54 bytes, 14 literals and 40 bytes of match, rounded up to 64. In the
- * literals: one copy of 16 bytes. In the input: the 8 bytes of a refill.
+ * literals: one copy, SEQLZ_LIT_ROOM. In the input: the 8 bytes of a refill.
  */
 #define FAST_BLOCK_ROOM 64U
-#define FAST_LIT_ROOM 16U
 #define FAST_IN_ROOM 8U
 
 /*
@@ -523,11 +522,8 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		br = (struct seqlz_bit_reader){ .p = q, .end = s_end };
 		lit = scratch;
 		lit_end = lit + n_lit;
-		/*
-		 * up to the zeros behind the literals, not to the end of the
-		 * scratch, where an earlier block's literals still are
-		 */
-		lit_bound = lit_end + FAST_LIT_ROOM;
+		/* with the zeros that seqlz_decode_literals() wrote there */
+		lit_bound = lit_end + SEQLZ_LIT_ROOM;
 #else
 		/* coded literals are level 2's */
 		return -EINVAL;
@@ -552,7 +548,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	 * taken. With coded literals, lit_fast is lit_end.
 	 */
 	d_fast = d_end - FAST_BLOCK_ROOM;
-	lit_fast = (unsigned long)lit_bound - FAST_LIT_ROOM;
+	lit_fast = (unsigned long)lit_bound - SEQLZ_LIT_ROOM;
 	in_fast = (unsigned long)s_end - FAST_IN_ROOM;
 
 	/*
@@ -616,9 +612,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * for the loop ends only at the break below, and the
 			 * slow path before it fails on lit > lit_end; the break
 			 * needs lit_end - lit == d_end - d, and d never passes
-			 * d_end. What was copied stays in dst, which can be a
-			 * page that its owner reads also after an error, so
-			 * nothing of an earlier block may be in it.
+			 * d_end.
 			 */
 #if SEQLZ_LEVELS >= 3
 			if (deltas)

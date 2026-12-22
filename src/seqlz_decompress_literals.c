@@ -470,11 +470,11 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 		b[i] = lit_decode(&scratch[k + i], b[i], lt,
 				  (0U - (r > i)) & 63U);
 	/*
-	 * Zeros behind the literals: the 16-byte copies of the caller read up
-	 * to 16 bytes there and write them to the block, until its next bytes
-	 * overwrite them, or for good in a block that is not valid. Without
-	 * this they would be those of an earlier block, and the block can be a
-	 * page that its owner reads meanwhile.
+	 * Zeros behind the literals: the caller's copies read up to
+	 * SEQLZ_LIT_ROOM bytes there and write them to the block, until its
+	 * next bytes overwrite them, or for good in a block that is not valid.
+	 * Without this they would be those of an earlier block, and the block
+	 * can be a page that its owner reads meanwhile, or after an error.
 	 */
 	put_unaligned_le64(0, scratch + n_lit);
 	put_unaligned_le64(0, scratch + n_lit + 8);
@@ -483,4 +483,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 			return NULL;
 	return q + total;
 }
+
+static_assert(SEQLZ_LIT_ROOM == 2 * sizeof(u64),
+	      "seqlz_decode_literals() writes as many zeros as are read");
 #endif /* SEQLZ_LEVELS >= 2 */

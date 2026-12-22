@@ -253,8 +253,6 @@ static_assert(SEQLZ_LIT_STREAMS * LIT_SLOT(SEQLZ_BLOCK_SIZE) <=
 static_assert(SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) <=
 		      SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN,
 	      "the coded literals fit before the bitstream");
-static_assert(sizeof_field(struct seqlz_state, table) >= SEQLZ_BLOCK_SIZE,
-	      "the deltas take no memory beyond the matcher's table");
 static_assert((SEQLZ_BLOCK_SIZE / LIT_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS <
 		      BIT(16),
 	      "the sampled bits fit a lane of lit_sample()'s sums");

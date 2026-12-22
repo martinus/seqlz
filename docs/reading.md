@@ -32,7 +32,7 @@ offset take at most, the sizes of the tables.
 [`src/seqlz_decompress_literals.c`](../src/seqlz_decompress_literals.c). The one question for every
 line: can any input make it read or write outside its buffers? The places to look at:
 
-- [`decode_block()`](../src/seqlz_decompress.c) and its fast path, with its three rooms `FAST_BLOCK_ROOM`, `FAST_LIT_ROOM` and
+- [`decode_block()`](../src/seqlz_decompress.c) and its fast path, with its three rooms `FAST_BLOCK_ROOM`, `SEQLZ_LIT_ROOM` and
   `FAST_IN_ROOM`;
 - the bit reader past the end of the input, [`seqlz_br_refill()`](../src/seqlz_decompress.c): its `count` goes negative there, and is
   checked once at the end;

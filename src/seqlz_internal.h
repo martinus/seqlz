@@ -120,6 +120,9 @@ struct seqlz_state {
 	};
 };
 
+/* the decoder copies literals this many bytes at a time, also past the last */
+#define SEQLZ_LIT_ROOM 16U
+
 /*
  * Prefetches every cache line of [p, p + size); size is a multiple of
  * PREFETCH_STEP. In a swap-in the decoder's tables are often no longer in
@@ -161,12 +164,12 @@ static_assert(sizeof_field(struct value_table, decode) % PREFETCH_STEP == 0,
  */
 #define SEQLZ_LIT_CODED_MIN 35U
 /*
- * The buffer the decoder decodes coded literals into, one per CPU. 16 bytes
- * more than a block: the decoder copies literals 16 bytes at a time and may
- * read past the last one, and the last step of seqlz_decode_literals() writes
- * up to 8 decoded bytes past it.
+ * The buffer the decoder decodes coded literals into, one per CPU, with
+ * SEQLZ_LIT_ROOM bytes more than a block. The last step of
+ * seqlz_decode_literals() also writes up to 8 decoded bytes past the last
+ * literal.
  */
-#define SEQLZ_SCRATCH (SEQLZ_BLOCK_SIZE + 16U)
+#define SEQLZ_SCRATCH (SEQLZ_BLOCK_SIZE + SEQLZ_LIT_ROOM)
 /*
  * the interface's work memory of seqlz_decompress(): that buffer, and behind it
  * the decode table of a block's own literal table

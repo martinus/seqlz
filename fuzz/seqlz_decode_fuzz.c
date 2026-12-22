@@ -60,10 +60,12 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (r_without == 0 && (r_with != 0 || memcmp(with, without, SEQLZ_BLOCK_SIZE) != 0))
         abort();
 #ifndef UNWRITTEN_MSAN /* after an error, bytes of the page are not written, and MSan reports the compare */
-    memset(again, 0xa5, SEQLZ_BLOCK_SIZE);
-    memset(scratch, 0xc3, SEQLZ_MEM_DECOMPRESS);
-    if (seqlz_decompress(src, (unsigned int)size, again, scratch) != r_with || memcmp(with, again, SEQLZ_BLOCK_SIZE) != 0)
-        abort();
+    if (size > 1 && src[1] & SEQLZ_LIT_CODED >> 8) { /* only coded literals use the scratch */
+        memset(again, 0xa5, SEQLZ_BLOCK_SIZE);
+        memset(scratch, 0xc3, SEQLZ_MEM_DECOMPRESS);
+        if (seqlz_decompress(src, (unsigned int)size, again, scratch) != r_with || memcmp(with, again, SEQLZ_BLOCK_SIZE) != 0)
+            abort();
+    }
 #endif
     free(src);
     return 0;
