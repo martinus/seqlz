@@ -22,13 +22,28 @@ static unsigned long long next(void) {
     return rng_state;
 }
 
+/* the pages of make_page(), PAGES of its 6 kinds, then LETTER_PAGES of letters */
+#define PAGES 600U
+#define LETTER_PAGES 30U
+
 /* page k: random bytes, a short pattern repeated (offsets 1 to 7 take the decoder's pattern copies),
  * 8-byte numbers counting up, few byte values with long runs, words from a small vocabulary (coded
- * literals and matches), or a page that is half zeros */
+ * literals and matches), or a page that is half zeros; from PAGES on letters without repeats, the
+ * frequent ones more often: so many literals that level 3 gives the page a table of its own */
 static void make_page(unsigned char* p, unsigned int k) {
     static const char letters[] = "eeeeettttaaaooiinnsshrdlu       \n";
     unsigned int i, j;
 
+    if (k >= PAGES) {
+        unsigned int n = sizeof(letters) - 1;
+
+        for (i = 0; i < SEQLZ_BLOCK_SIZE; i++) {
+            unsigned int most = 1 + (unsigned int)(next() % n);
+
+            p[i] = (unsigned char)(letters[next() % most] + k % 3);
+        }
+        return;
+    }
     switch (k % 6) {
     case 0:
         for (i = 0; i < SEQLZ_BLOCK_SIZE; i++)
@@ -122,7 +137,7 @@ static unsigned int count_accepted(unsigned char* dst, unsigned int n, unsigned 
 int main(void) {
     static unsigned char page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
 #if SEQLZ_LEVELS >= 2
-    static unsigned char scratch[SEQLZ_SCRATCH];
+    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
 #else
     /* level 1 decompresses without work memory */
     unsigned char* const scratch = NULL;
@@ -136,7 +151,7 @@ int main(void) {
 
     for (level = 1; level <= SEQLZ_LEVEL_MAX; level++)
         level_hash[level] = 0xcbf29ce484222325ULL;
-    for (k = 0; k < 600; k++) {
+    for (k = 0; k < PAGES + LETTER_PAGES; k++) {
         make_page(page, k);
         for (level = 1; level <= SEQLZ_LEVEL_MAX; level++) {
             unsigned int n = seqlz_compress_block(&st, page, dst, sizeof dst, level);
@@ -154,10 +169,16 @@ int main(void) {
             }
         }
     }
-    printf("pages 600, coded %u, own table %u, failed %u, hash %016llx\n", coded_pages, own_pages, failed, hash);
+    printf("pages %u, coded %u, own table %u, failed %u, hash %016llx\n",
+           PAGES + LETTER_PAGES,
+           coded_pages,
+           own_pages,
+           failed,
+           hash);
     for (level = 1; level <= SEQLZ_LEVEL_MAX; level++)
         printf("level %u hash %016llx\n", level, level_hash[level]);
     if (accepted)
         printf("blocks of a level not built accepted: %u\n", accepted);
-    return failed != 0 || accepted != 0 || (SEQLZ_LEVEL_MAX >= 2 && coded_pages == 0);
+    return failed != 0 || accepted != 0 || (SEQLZ_LEVEL_MAX >= 2 && coded_pages == 0) ||
+           (SEQLZ_LEVEL_MAX >= 3 && own_pages == 0);
 }
