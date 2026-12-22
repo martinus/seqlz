@@ -121,6 +121,9 @@ Since 21st October `seqlz-3` stores its literals as deltas; in the VM run of 22n
 `lz4`, `seqlz-1`, `seqlz-2` and `seqlz-3` at 689, 131 and 22 bytes per µs, and `zstd` 3 is off it on every
 sample: it stores more than `seqlz-3` in more time ([explored-designs.md, "One rule for which literals are
 deltas"](explored-designs.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
+Since 22nd December `seqlz-3` has no lazy step, and the hull is 1030, 200 and 49 bytes per µs; `zstd` 3 is
+off it on the mean and on it on the two desktop samples, below 3 bytes per µs ([explored-designs.md, "The
+numbers again on 22nd December"](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
 Recompression is not pursued:
 with `zstd` it pays only where the CPU time of an idle machine counts for less, and it makes each read
 of a recompressed page 2.3 µs slower. `seqlz-opt` is removed

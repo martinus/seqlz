@@ -93,7 +93,7 @@ def main():
     plt.rcParams["ytick.labelsize"] = 13
     # a row per core, write and read side by side; the height in inches, so that the title and the
     # footer keep their room whatever the number of rows
-    height = 5.6 * len(cpus) + 2.2
+    height = 5.6 * len(cpus) + 2.5
     fig, axes = plt.subplots(len(cpus), len(DIRECTIONS), figsize=(16, height), dpi=120, sharey=True, squeeze=False)
     for col, (key, short, xlabel) in enumerate(DIRECTIONS):
         for row, (cpu, title) in enumerate(cpus):
@@ -128,7 +128,7 @@ def main():
              "Clocks not fixed (no root); each panel names the clock its runs ended at. "
              "Dashed: the codecs with the lowest memory + lambda × time for some lambda.",
              ha="center", va="bottom", fontsize=11, color="#444444", linespacing=1.35)
-    fig.subplots_adjust(left=0.06, right=0.99, bottom=1.45 / height, top=1 - 1.05 / height, wspace=0.08,
+    fig.subplots_adjust(left=0.06, right=0.99, bottom=1.75 / height, top=1 - 1.05 / height, wspace=0.08,
                         hspace=0.42)
     for o in a.out:
         fig.savefig(o, facecolor="white", metadata={"Date": None} if o.endswith(".svg") else None)
