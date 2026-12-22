@@ -4,8 +4,9 @@
 
 I wrote seqlz, so this is the argument of its author. To keep it checkable, every number here has its
 hardware, its date and a link to the measurement, or it says "not measured". The cons that I cannot
-refute are in it as they are. The numbers of section 3 are from one run, the kernel VM of 1st November
-2026, those of section 4 from one run of 11th November, so that they compare with each other; the history of every design behind them is in
+refute are in it as they are. The numbers of section 3 are from one run per machine, all of 22nd December
+2026, those of section 4 from one run of 11th November, so that they compare with each other; the history
+of every design behind them is in
 [explored-designs.md](explored-designs.md).
 
 ## Contents
@@ -28,10 +29,10 @@ codec for single 4 KiB pages in between: LZ sequences coded with fixed Huffman t
 the format, three levels of the compressor, one decoder.
 
 zram as swap in a kernel VM, Ryzen 9 7950X at a fixed 4.5 GHz, the mean over four zram dumps of a phone
-and a desktop, 1st November 2026 ([the run](explored-designs.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts)):
-`seqlz-2` stores a page in 26.4% of its size in 9.88 µs per page written, `lz4` in 36.5% in 8.73 µs.
-That is 28% less memory for 13% more time: about 103 MiB less for every GiB of pages in zram, for
-0.30 s more CPU time per GiB written. "Per page written" is a swap-out plus 0.73 swap-ins, the reads
+and a desktop, 22nd December 2026 ([the run](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)):
+`seqlz-2` stores a page in 26.4% of its size in 10.30 µs per page written, `lz4` in 36.5% in 9.46 µs.
+That is 28% less memory for 9% more time: about 103 MiB less for every GiB of pages in zram, for
+0.22 s more CPU time per GiB written. "Per page written" is a swap-out plus 0.73 swap-ins, the reads
 per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-against-time-not-bars)).
 
 ## 2. What it costs the kernel
@@ -62,32 +63,32 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 
 ![Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3 in the kernel VM](plots/levels-vm.svg)
 
-Memory as % of the page, time per page written in µs, write + 0.73 × cold read, the Mi 9T of 22nd
-December 2026, the others of 1st November:
+Memory as % of the page, time per page written in µs, write + 0.73 × cold read, 22nd December 2026:
 
 | codec | kernel VM, x86-64 | Mi 9T in its own kernel, A76 / A55 | Pixel 9a userspace, X4 / A720 / A520 |
 | --- | --- | --- | --- |
-| `lz4` | 36.5%, 8.73 | 33.3%, 14.80 / 43.71 | 33.3%, 5.60 / 6.21 / 14.70 |
-| `lzo-rle` | 34.9%, 8.84 | not in its kernel | 32.0%, 5.43 / 6.03 / 14.69 |
-| `seqlz-1` | 29.1%, 9.21 | 26.1%, 15.68 / 49.83 | 26.1%, 5.57 / 6.81 / 21.65 |
-| `seqlz-2` | 26.4%, 9.88 | 24.3%, 16.81 / 54.70 | 24.3%, 6.23 / 7.71 / 24.69 |
-| `seqlz-3` | 24.2%, 13.43 | 21.9%, 20.36 / 64.59 | 21.3%, 10.29 / 12.65 / 40.56 |
-| `zstd` 3 | 25.3%, 19.30 | 23.2%, 52.20 / 165.10 | 23.2%, 17.00 / 19.09 / 65.23 |
+| `lz4` | 36.5%, 9.46 | 33.3%, 14.80 / 43.71 | 33.3%, 5.51 / 6.28 / 14.94 |
+| `lzo-rle` | 34.9%, 9.58 | not in its kernel | 32.0%, 5.42 / 6.07 / 14.71 |
+| `seqlz-1` | 29.1%, 9.75 | 26.1%, 15.68 / 49.83 | 26.1%, 5.41 / 6.50 / 19.64 |
+| `seqlz-2` | 26.4%, 10.30 | 24.3%, 16.81 / 54.70 | 24.3%, 5.85 / 7.22 / 21.88 |
+| `seqlz-3` | 25.0%, 11.50 | 21.9%, 20.36 / 64.59 | 21.9%, 7.37 / 9.01 / 27.18 |
+| `zstd` 3 | 25.3%, 20.09 | 23.2%, 52.20 / 165.10 | 23.2%, 16.86 / 19.12 / 64.91 |
 
 The VM is the mean over four zram dumps, two of a phone and two of a desktop, 20 000 pages each, 3
 boots. The Mi 9T (Linux 4.14, NDK r21e's clang 9) and the Pixel 9a (no root, clocks not fixed, the codec
-in a harness, not zram) use 19 775 pages of one phone session. `seqlz-3` changed since 1st November: it is
-faster and stores a bit more, on the ten samples 2.1% more by the last change alone, so its numbers of the
-VM and the Pixel 9a are of the older one. On two of three desktop dumps it now takes more memory than
-`zstd` 3, 0.4% and 5.0%, on the mean of ten samples 3.2% less. The runs:
-[1st November](explored-designs.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts),
-[22nd December](explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept).
+in a harness, not zram) use 19 775 pages of one phone session. `seqlz-3` is smaller than `zstd` 3 on the
+phone's pages, 5.7% on that session, but not on a desktop's: in the VM it takes 0.3% and 2.3% more memory
+on the two desktop dumps. In the harness's model of zsmalloc, over ten samples, it stores 3.2% less on the
+mean and up to 5.0% more on one of a desktop. The runs:
+[the VM and the Pixel 9a](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time),
+[the Mi 9T](explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept).
 
 Which codec is best depends on what a µs per page is worth to you in bytes per page. In the VM `lz4`,
 `seqlz-1`, `seqlz-2` and `seqlz-3` each have the lowest memory plus time for some such exchange rate:
-from `lz4` to `seqlz-1` at 624 bytes per µs, to `seqlz-2` at 165, to `seqlz-3` at 26. `lzo-rle` and
-`zstd` 3 have it for none. On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on
-its little core at 48, 16 and 9.8: there seqlz pays only if memory is dear.
+from `lz4` to `seqlz-1` at 1030 bytes per µs, to `seqlz-2` at 200, to `seqlz-3` at 49. `lzo-rle` and
+`zstd` 3 have it for none, though on the two desktop dumps alone `zstd` 3 has it below 3 bytes per µs.
+On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on its little core at 48, 16 and
+9.8: there seqlz pays only if memory is dear.
 
 With the same RAM given to zram on the Mi 9T, 25 apps in turn had no cold launch in 6 runs with seqlz
 and 54 in 3 runs with `lz4`, on 5th October 2026
@@ -134,8 +135,8 @@ The tables are generated when the kernel is built, constant data that all CPUs s
 
 ## 4. The alternatives
 
-All in one kernel VM run of 11th November 2026, set up as the run of section 1 but with boost on and a
-newer kernel tree, so its times are 16% to 18% lower for every codec and compare only with each other:
+All in one kernel VM run of 11th November 2026, set up as the run of section 1 but with boost on, so its
+times are lower for every codec and compare only with each other:
 the mean over the same four dumps, memory as % of the page, µs per page written
 ([the run](explored-designs.md#all-alternatives-in-one-run-11th-november-no-zstd-level-stores-less-than-seqlz-2-in-less-time-wkdm-on-the-hull-at-the-fast-end)).
 
@@ -155,6 +156,10 @@ the mean over the same four dumps, memory as % of the page, µs per page written
 | `zstd` 12, 15, 19, 22 | 23.7% to 23.2% | 171 to 986 | 0.5 to 1.0 points of the page less than `seqlz-3`, for 160 µs and more per page |
 | `lz4hc` | 32.7% | 36.14 | the fastest swap-in, 2.52 µs; nowhere on the line |
 
+`seqlz-3` changed since that run: on 22nd December it stores 25.0% of a page in 1.12 times `seqlz-2`'s
+time, here it was 24.2% in 1.33 times. So `zstd` 5, 7 and 9, at 24.6% to 24.4%, now store less than it
+too, for about 20 µs and more per page.
+
 The line of best choices goes WKdm, `lzo-rle`, `seqlz-1`, `seqlz-2`, `seqlz-3`; `lz4` is a few bytes
 per µs above it, next to `lzo-rle`. Three more, two of them from other runs:
 
@@ -172,11 +177,11 @@ per µs above it, next to `lzo-rle`. Three more, two of them from other runs:
 ## 5. Objections
 
 **"A swap-in is what the user waits for, and you made it slower."** That is right. A cold swap-in of
-`seqlz-2` takes 3.78 µs in the VM against `lz4`'s 3.19, 18% more; on the Mi 9T's little core 31.34
-against 24.04 µs, 30% more. Most of it is branch mispredictions that a benchmark which decodes a page
+`seqlz-2` takes 3.89 µs in the VM against `lz4`'s 3.36, 16% more; on the Mi 9T's little core 33.90
+against 25.02 µs, 35% more, 22nd December 2026. Most of it is branch mispredictions that a benchmark which decodes a page
 twice does not see ([found](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 The exchange rates above weigh this: on the little core `seqlz-1` pays only where a µs per page
-written is worth less than 49 bytes per page. How much a phone's user feels 7 µs more per swap-in on a
+written is worth less than 48 bytes per page. How much a phone's user feels 9 µs more per swap-in on a
 little core is not measured.
 
 **"Your tables are trained on your machines."** Partly right. They are trained on three sessions of
@@ -215,8 +220,8 @@ Any of these, measured on your own pages with [section 8](#8-on-a-dump-of-your-o
 - `zstd` at some level, or `lz4` or `zstd` with a dictionary, reaching `seqlz-2`'s memory in
   `seqlz-2`'s time.
 - `lz4` or `lzo-rle` having the lower memory plus time at the exchange rate your system accepts. In
-  the VM run `seqlz-1` needs a µs per page written to be worth less than 624 bytes per page, on the
-  Mi 9T's little core less than 49.
+  the VM run `seqlz-1` needs a µs per page written to be worth less than 1030 bytes per page, on the
+  Mi 9T's little core less than 48.
 - A phone with 16 KiB pages where four blocks of 4 KiB lose to `zstd` 3 at both memory and time, or to
   `lz4` at the exchange rate its users accept.
 - A swap-in on a phone's little core that a user can measure, e.g. in app launch times, at the same
@@ -230,7 +235,7 @@ Any of these, measured on your own pages with [section 8](#8-on-a-dump-of-your-o
   needs root, which that phone does not get.
 - **The alternatives with boost off, and on the phones.** Section 4's run had boost on; the Mi 9T and
   the Pixel 9a have only `lz4`, `lzo-rle` and `zstd` 3 next to seqlz.
-- **The cold swap-in on little cores**, where seqlz is 30% behind `lz4`.
+- **The cold swap-in on little cores**, where `seqlz-2` is 35% behind `lz4`.
 - **If upstream says "prove it elsewhere first"**, whether a userspace release is the way to do that is
   not decided.
 

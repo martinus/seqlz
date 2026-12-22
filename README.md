@@ -9,10 +9,11 @@ speed and the size of `zstd` at level 3, zram's default level for it.
 <img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 to seqlz-3 lie between lz4 and zstd 3 in time; seqlz-3 stores less than zstd 3, in less time. A dashed line joins lz4 and the three levels, the codecs with the lowest score for some exchange rate of bytes against time.">
 
 zram as swap in a Linux VM on a Ryzen 9 7950X, the means over four zram dumps of a phone and a
-desktop, 1st November 2026: `seqlz-2`, zram's default level, stores a page in 28% less memory than
-`lz4` for 13% more time per page written, and `seqlz-3` stores 4.4% less than `zstd` 3 in 70% of its
-time. `seqlz-3` got faster since, and a bit bigger: in the kernel of a Mi 9T, 22nd December 2026, on
-the pages of one phone session, it stores 5.7% less than `zstd` 3 in 39% of its time. Every level
+desktop, 22nd December 2026: `seqlz-2`, zram's default level, stores a page in 28% less memory than
+`lz4` for 9% more time per page written, and `seqlz-3` stores 1.3% less than `zstd` 3 in 57% of its
+time. On the desktop's two dumps alone `seqlz-3` takes a bit more memory than `zstd` 3, 0.3% and 2.3%. In
+the kernel of a Mi 9T, the same day, on the pages of one phone session, it stores 5.7% less than `zstd` 3
+in 39% of its time. Every level
 swaps in slower than `lz4`, most on a phone's little core, so the case for seqlz is memory at a cost
 in time. The numbers on the VM, a Mi 9T in its own kernel and a Pixel 9a, the alternatives and what
 is still open are in [Why a new codec](docs/why.md).
