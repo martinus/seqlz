@@ -45,8 +45,8 @@ int main(void)
 #if SEQLZ_LEVELS >= 2
 	char name[64];
 	unsigned int k;
-#endif
 
+#endif
 	if (seqlz_tables_build(&tables, &seqlz_default_lengths)) {
 		fprintf(stderr, "gen_seqlz_tables: the lengths are invalid\n");
 		return 1;

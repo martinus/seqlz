@@ -55,10 +55,11 @@ The plot scripts need `matplotlib` and the Noto Sans font.
   kernel-doc on it.
 - `kunit.sh` runs the KUnit tests `port.py` writes, `lib/seqlz/tests/seqlz_kunit.c`, in UML; CI runs
   them with KASAN and UBSan.
-- `stress.sh` boots that kernel with KASAN, lockdep and UBSan in a VM: the corpus written to zram
-  against the model's memory, swap thrash with every page compared, the zram selftests.
+- `stress.sh` boots that kernel with KASAN, lockdep and UBSan in VMs: the corpus written to zram
+  against the model's memory, read back also into a page others write to, swap thrash with every page
+  compared, the zram selftests.
 - `zcomp-split.sh` applies zram's series that splits the contexts into compression and decompression
   to a tree; `port.py` then writes the backend in that form.
-- `series.sh` writes the series with `git format-patch --base`: the x86 prefetch patch, `lib/seqlz/`
-  and zram's backend, each patch built and checked with checkpatch by itself, the changelogs from
-  `kernel-port/series/`.
+- `series.sh` writes the series with `git format-patch --base`: the x86 prefetch patch, `lib/seqlz/` in
+  one patch per level (`port.py --levels`), its KUnit tests and zram's backend, each patch built and
+  checked with checkpatch by itself, the changelogs from `kernel-port/series/`.

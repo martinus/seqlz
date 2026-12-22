@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""port.py <linux tree>: seqlz as the kernel would have it, written into a Linux source tree.
+"""port.py [--levels N] <linux tree>: seqlz as the kernel would have it, written into a Linux source tree.
 
 src/ stays the one source of the codec. This writes from it:
   include/linux/seqlz.h                 the interface, src/linux/seqlz.h: compress, decompress
@@ -35,7 +35,12 @@ naming it; the one URL it keeps is PROJECT_URL.
                                         interface's kernel-doc, in the
                                         index of Documentation/staging/
 Writes only into the tree; run it on a copy or a branch, tools/kernel-port/check.sh does.
+
+--levels N, 1 to 3: only the library's own files, include/linux/seqlz.h, lib/seqlz/ without the tests and
+scripts/gen-seqlz-lengths.py, with the first N levels, into any directory. series.sh makes one patch per
+level of them.
 """
+import argparse
 import pathlib
 import re
 import subprocess
@@ -49,8 +54,7 @@ REPO = HERE.parent.parent
 SRC = REPO / "src"
 WIDTH = 80
 
-# the levels the copy has, see SEQLZ_LEVELS in src/linux/seqlz.h. Only 3 so far: the Makefile, the
-# Kconfig help, the KUnit test and the specification of the copy assume all three
+# the levels the copy has, see SEQLZ_LEVELS in src/linux/seqlz.h; --levels makes it fewer
 LEVELS = 3
 
 # what only the harness and the tests of src/ use, left out of the kernel's copy
@@ -111,16 +115,17 @@ level stores pages in less memory than the one before and takes more time::
 # a measurement's heading in parentheses, with a number of an item or a remark after it
 HEADING = re.compile(r" ?\(\"[^\"]+\"(?:,? [^)]*)?\)")
 
-# the comment of the counts in the kernel's copy, instead of the one of bench/
-COUNTS_HEAD = """# SPDX-License-Identifier: GPL-2.0-only OR MIT
-# The symbol counts of seqlz's tables for blocks of 4 KiB, which
-# scripts/gen-seqlz-lengths.py turns into lib/seqlz/seqlz_lengths.h. Counted on
-# 1 091 983 memory pages of a desktop and a phone, with seqlz's matcher; the
-# literal tables by k-means over the 963 723 pages with more than 64 literals.
-# token, ll and ml: how often each symbol occurred, by number. lit: the pages of
-# a literal table, then how often each byte occurred as a literal on them. own:
-# how often each symbol occurred in the pages' own literal tables at level 3.
-"""
+# the comment of the counts in the kernel's copy, instead of the one of bench/, and the level each
+# sentence is for
+COUNTS_HEAD = [
+    (1, "The symbol counts of seqlz's tables for blocks of 4 KiB, which scripts/gen-seqlz-lengths.py turns "
+        "into lib/seqlz/seqlz_lengths.h. Counted on 1 091 983 memory pages of a desktop and a phone, with "
+        "seqlz's matcher."),
+    (2, "The literal tables by k-means over the 963 723 pages with more than 64 literals."),
+    (1, "token, ll and ml: how often each symbol occurred, by number."),
+    (2, "lit: the pages of a literal table, then how often each byte occurred as a literal on them."),
+    (3, "own: how often each symbol occurred in the pages' own literal tables at level 3."),
+]
 
 
 def visual(s):
@@ -283,11 +288,11 @@ def put_doc(text, name, doc):
     return text[:m.start()] + doc + text[m.start():]
 
 
-def resolve_levels(text):
+def resolve_levels(text, blank_lines=1):
     """the #if SEQLZ_LEVELS >= n parts kept for a copy of LEVELS levels and the others gone, with their #if,
     #else and #endif; also the default and the range check of SEQLZ_LEVELS in src/linux/seqlz.h, which the
     copy does not need; other #if, #ifdef and #ifndef as they are, also nested; SEQLZ_LEVELS itself the
-    number"""
+    number; at most blank_lines blank lines in a row"""
     out, stack = [], []  # per open #if: whether it is one of SEQLZ_LEVELS, and whether its part is kept
     comment = r"(?:\s*/\*.*\*/)?"
     for line in text.split("\n"):
@@ -313,8 +318,9 @@ def resolve_levels(text):
     # a condition on SEQLZ_LEVELS that the patterns above did not take, e.g. #if SEQLZ_LEVELS > 1
     left = [line for line in out if re.match(r"#\s*(if|elif)", line) and "SEQLZ_LEVELS" in line]
     assert not left, left
-    # a part that went can leave two blank lines in a row
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).replace("SEQLZ_LEVELS", str(LEVELS))
+    # a part that went can leave the blank lines of both sides
+    return re.sub(r"\n{%d,}" % (blank_lines + 2), "\n" * (blank_lines + 1), "\n".join(out)).replace(
+        "SEQLZ_LEVELS", str(LEVELS))
 
 
 def read_src(path):
@@ -407,15 +413,15 @@ def port_gen():
 
 
 # lib/seqlz/Makefile: the module, and its tables, which gen_seqlz_tables, a program for the build host,
-# writes from the code lengths, as lib/crc's gen_crc32table and lib/raid's mktables do
+# writes from the code lengths, as lib/crc's gen_crc32table and lib/raid's mktables do; without the line
+# for the KUnit test
 MAKEFILE = """# SPDX-License-Identifier: GPL-2.0-only OR MIT
 # -O3, as lib/lz4 builds with: with -O2 seqlz compresses slower, on x86-64
 # and arm64. Unlike lib/lz4, a kernel built for size keeps -Os.
 ccflags-$(CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE) += -O3
 
 obj-$(CONFIG_SEQLZ) += seqlz.o
-seqlz-y := seqlz_compress.o seqlz_compress_literals.o seqlz_decompress.o \\
-	   seqlz_decompress_literals.o seqlz_tables.o
+@OBJECTS@
 
 # the codes and decode tables, built from the code lengths of seqlz_lengths.h
 hostprogs := gen_seqlz_tables
@@ -427,29 +433,41 @@ quiet_cmd_gen_seqlz_tables = GEN     $@
 targets += seqlz_tables.c
 $(obj)/seqlz_tables.c: $(obj)/gen_seqlz_tables FORCE
 	$(call if_changed,gen_seqlz_tables)
-
-obj-$(CONFIG_SEQLZ_KUNIT_TEST) += tests/seqlz_kunit.o
 """
+MAKEFILE_KUNIT = "\nobj-$(CONFIG_SEQLZ_KUNIT_TEST) += tests/seqlz_kunit.o\n"
+
+
+def port_makefile():
+    """lib/seqlz/Makefile; level 1 has no coded literals, whose files would be empty"""
+    objects = "seqlz-y := seqlz_compress.o seqlz_decompress.o seqlz_tables.o"
+    if LEVELS >= 2:
+        objects = ("seqlz-y := seqlz_compress.o seqlz_compress_literals.o seqlz_decompress.o \\\n"
+                   "\t   seqlz_decompress_literals.o seqlz_tables.o")
+    return must(MAKEFILE, "@OBJECTS@", objects)
 
 
 def port_lengths_script():
     """scripts/gen-seqlz-lengths.py without what only the repository's userspace build uses"""
     t = (HERE / "gen-seqlz-lengths.py").read_text()
-    # the kernel's copy has all its levels, see LEVELS
+    t = cut(t, r"#\n# --extern writes the tables .*? port\.py resolves them\.\n")
+    t = resolve_levels(t, blank_lines=2)
+    # the kernel's copy of the tables has no #if for a level, the script gives those it has
     t = cut(t, r"def at_level\(n, text\):\n.*?\n\n\n")
-    t = must(t, "at_level(2, lit_sets_initializer(tables, storage))", "lit_sets_initializer(tables, storage)")
-    t = must(t, "at_level(3, own_initializer(tables, storage))", "own_initializer(tables, storage)")
-    t = must(t, "#\n# --extern writes the tables without static, for the repository's src/.\n", "")
+    t = re.sub(r"at_level\([23], (\w+\(tables, storage\))\)", r"\1", t)
     t = must(t, " [--extern]", "", 2)
     t = must(t, '    if args[:1] == ["--extern"]:\n        storage = ""\n        args.pop(0)\n', "")
     t = must(t, '    storage = "static "\n', "")
-    return must(t, "(tables, storage) +", '(tables, "static ") +', 3)
+    # the calls, not the functions
+    return re.sub(r"(?<!def )\b(\w+_initializer)\(tables, storage\)", r'\1(tables, "static ")', t)
 
 
 def port_counts():
-    """bench/seqlz_counts.txt with the comment of the kernel's copy and at most 80 columns"""
+    """bench/seqlz_counts.txt with the comment of the kernel's copy, at most 80 columns and the tables of
+    the copy's levels"""
     words = [w for line in (REPO / "bench" / "seqlz_counts.txt").read_text().split("\n")
              if not line.startswith("#") for w in line.split()]
+    if LEVELS < 3:
+        words = words[:words.index("own" if LEVELS == 2 else "lit")]
     out, line = [], ""
     for w in words:
         if w in ("token", "ll", "ml", "lit", "own") and line:
@@ -460,7 +478,8 @@ def port_counts():
             line = ""
         line = f"{line} {w}" if line else w
     out.append(line)
-    return COUNTS_HEAD + "\n".join(out) + "\n"
+    head = wrap(" ".join(text for level, text in COUNTS_HEAD if level <= LEVELS), WIDTH - 2)
+    return "\n".join(["# SPDX-License-Identifier: GPL-2.0-only OR MIT", *(f"# {t}" for t in head), *out]) + "\n"
 
 
 def port_kunit():
@@ -529,37 +548,32 @@ def apply_patch(tree, path):
     subprocess.run(patch + ["-N"], check=True)
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    tree = pathlib.Path(sys.argv[1])
-    if not (tree / "drivers/block/zram/zcomp.c").exists():
-        sys.exit(f"{tree} is not a Linux tree with zram")
+def library():
+    """the library's own files, all that depends on LEVELS, but for the code lengths, see write()"""
     out = {
         "include/linux/seqlz.h": port_interface(),
         "lib/seqlz/seqlz_format.h": port_format(),
         "lib/seqlz/seqlz_tables.h": port_tables_h(),
         "lib/seqlz/seqlz_internal.h": port_internal(),
         "lib/seqlz/seqlz_compress.c": port_compress(),
-        "lib/seqlz/seqlz_compress_literals.c": fix_comments(port_c("compress_literals")),
         "lib/seqlz/seqlz_decompress.c": fix_comments(port_c("decompress")),
-        "lib/seqlz/seqlz_decompress_literals.c": fix_comments(port_c("decompress_literals")),
         "lib/seqlz/gen_seqlz_tables.c": port_gen(),
         "lib/seqlz/seqlz_counts.txt": port_counts(),
-        SPEC: ".. SPDX-License-Identifier: GPL-2.0-only OR MIT\n\n" +
-              format_rst.convert((REPO / "docs" / "format.md").read_text()) + SPEC_API,
-        "scripts/gen-seqlz-lengths.py": port_lengths_script(),
-        "lib/seqlz/tests/seqlz_kunit.c": port_kunit(),
-        "lib/seqlz/Makefile": MAKEFILE,
-        "lib/seqlz/.kunitconfig": "CONFIG_KUNIT=y\nCONFIG_SEQLZ_KUNIT_TEST=y\n",
+        "lib/seqlz/Makefile": port_makefile(),
         # what the build generates, as lib/crc/.gitignore
         "lib/seqlz/.gitignore": "# SPDX-License-Identifier: GPL-2.0-only\n/gen_seqlz_tables\n/seqlz_tables.c\n",
-        "drivers/block/zram/backend_seqlz.c": port_backend(tree),
-        "drivers/block/zram/backend_seqlz.h": (HERE / "backend_seqlz.h").read_text(),
+        "scripts/gen-seqlz-lengths.py": port_lengths_script(),
     }
+    if LEVELS >= 2:
+        out["lib/seqlz/seqlz_compress_literals.c"] = fix_comments(port_c("compress_literals"))
+        out["lib/seqlz/seqlz_decompress_literals.c"] = fix_comments(port_c("decompress_literals"))
+    return out
+
+
+def check_references(files):
+    """stops if one of files, path to text, has what may not be left in the kernel's copy"""
     left = []
-    added = {"MAINTAINERS": MAINTAINERS_ENTRY, ZRAM_RST: ZRAM_DOC}
-    for path, text in [*out.items(), *added.items()]:
+    for path, text in files.items():
         for n, line in enumerate(text.split("\n"), 1):
             # the kernel's own tools/include, for the host program that writes the tables
             if FORBIDDEN.search(KEPT_URLS.sub("", line).replace("$(srctree)/tools/include", "")) or \
@@ -571,26 +585,68 @@ def main():
     stale = [a for (a, _), n in zip(REWRITES, rewrites_used) if n == 0]
     if stale:
         sys.exit("REWRITES that match no comment any more:\n" + "\n".join(stale))
+
+
+def write(tree, out):
+    """out, path to text, into tree, and the library's code lengths; the paths of all"""
     for path, text in out.items():
         (tree / path).parent.mkdir(parents=True, exist_ok=True)
         (tree / path).write_text(text)
     # the code lengths, by the script in the tree, as anybody would make them again; the codes and decode
     # tables are generated from them when the kernel is built, see MAKEFILE
     (tree / "scripts/gen-seqlz-lengths.py").chmod(0o755)
-    out["lib/seqlz/seqlz_lengths.h"] = subprocess.run(
+    lengths = "lib/seqlz/seqlz_lengths.h"
+    (tree / lengths).write_text(subprocess.run(
         [sys.executable, "scripts/gen-seqlz-lengths.py", "lib/seqlz/seqlz_counts.txt"], cwd=tree, check=True,
-        capture_output=True, text=True).stdout
-    (tree / "lib/seqlz/seqlz_lengths.h").write_text(out["lib/seqlz/seqlz_lengths.h"])
+        capture_output=True, text=True).stdout)
+    return [*out, lengths]
 
+
+def main():
+    global LEVELS
+    args = argparse.ArgumentParser(usage=__doc__, add_help=False)
+    args.add_argument("--levels", type=int, choices=(1, 2, 3))
+    args.add_argument("tree", type=pathlib.Path)
+    opt = args.parse_args()
+    tree = opt.tree
+    if opt.levels:
+        LEVELS = opt.levels
+        out = library()
+        check_references(out)
+        print("\n".join(write(tree, out)))
+        return
+    if not (tree / "drivers/block/zram/zcomp.c").exists():
+        sys.exit(f"{tree} is not a Linux tree with zram")
+    out = library()
+    out["lib/seqlz/Makefile"] += MAKEFILE_KUNIT
+    out.update({
+        SPEC: ".. SPDX-License-Identifier: GPL-2.0-only OR MIT\n\n" +
+              format_rst.convert((REPO / "docs" / "format.md").read_text()) + SPEC_API,
+        "lib/seqlz/tests/seqlz_kunit.c": port_kunit(),
+        "lib/seqlz/.kunitconfig": "CONFIG_KUNIT=y\nCONFIG_SEQLZ=y\nCONFIG_SEQLZ_KUNIT_TEST=y\n",
+        "drivers/block/zram/backend_seqlz.c": port_backend(tree),
+        "drivers/block/zram/backend_seqlz.h": (HERE / "backend_seqlz.h").read_text(),
+    })
+    check_references(out | {"MAINTAINERS": MAINTAINERS_ENTRY, ZRAM_RST: ZRAM_DOC})
+    paths = write(tree, out)
+
+    # the prompt, so that the KUnit test can depend on the library instead of selecting it, also where
+    # zram's backend is not there to select it, e.g. with 64 KiB pages
     patch(tree / "lib/Kconfig", "config LZ4_DECOMPRESS\n\ttristate\n\n",
-          "config LZ4_DECOMPRESS\n\ttristate\n\nconfig SEQLZ\n\ttristate\n\n", "config SEQLZ\n")
+          "config LZ4_DECOMPRESS\n\ttristate\n\n"
+          "config SEQLZ\n"
+          "\ttristate \"seqlz compression library\" if KUNIT\n"
+          "\thelp\n"
+          "\t  Compression of single blocks of 4 KiB, for zram. The code that\n"
+          "\t  needs it selects it.\n\n"
+          "\t  Say Y or M here only to run its KUnit tests without zram.\n\n"
+          "\t  If unsure, say N.\n\n", "config SEQLZ\n")
     # with the other KUnit tests of lib/, in the runtime testing menu
     patch(tree / "lib/Kconfig.debug", "config PRANDOM_KUNIT_TEST\n",
           "config SEQLZ_KUNIT_TEST\n"
           "\ttristate \"KUnit tests for seqlz\" if !KUNIT_ALL_TESTS\n"
-          "\tdepends on KUNIT\n"
+          "\tdepends on KUNIT && SEQLZ\n"
           "\tdefault KUNIT_ALL_TESTS\n"
-          "\tselect SEQLZ\n"
           "\tselect CRYPTO_LIB_SHA256\n"
           "\thelp\n"
           "\t  KUnit tests for seqlz: its tables against their SHA-256,\n"
@@ -646,8 +702,7 @@ def main():
     patch(tree / ZRAM_RST, "by the `algorithm_params` write that has configured them.\n\n",
           "by the `algorithm_params` write that has configured them.\n\n" + ZRAM_DOC, "CONFIG_ZRAM_BACKEND_SEQLZ")
     apply_patch(tree, HERE / "x86-prefetcht0.patch")
-    for path in out:
-        print(path)
+    print("\n".join(paths))
 
 
 if __name__ == "__main__":

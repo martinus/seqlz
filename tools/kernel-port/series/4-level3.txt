@@ -1,0 +1,17 @@
+lib/seqlz: add level 3, literals as deltas and a table of the block's own
+
+CHANGELOG: Martin writes it. Problem, change, measured result; short.
+Facts for it, 22 December 2026:
+
+- Problem: zstd level 3 still stores less than level 2.
+- Change: the literals can be stored as the difference to the byte 4 or 8
+  before or at the last offset, and coded with a Huffman table of the block's
+  own, where that saves more.
+- Result, same VM and pages: 25.0% of the page and 11.50 us per page written,
+  zstd level 3 25.3% and 20.09. On the two desktop dumps alone zstd takes 0.3%
+  and 2.3% less memory than level 3.
+- Decompression needs 6160 bytes of work memory now, kmalloc() gives 8 KiB for
+  it as for level 2's 4112.
+- The table is not built in the destination, which would save the 2048 bytes: in
+  a read with O_DIRECT that is the user's page, which another thread can write
+  to while the decoder reads the table.

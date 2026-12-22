@@ -10,11 +10,8 @@
 #define _LIB_SEQLZ_SEQLZ_LENGTHS_H
 
 /*
- * The code lengths of seqlz's tables, part of its format: of
- * the tokens and the length values, of the 8 literal tables, one
- * chosen per block, and of the code of a block's own literal
- * table. gen_seqlz_tables builds the codes and decode tables
- * from them.
+ * The code lengths of seqlz's tables, part of its format.
+ * gen_seqlz_tables builds the codes and decode tables from them.
  */
 #include "seqlz_format.h"
 

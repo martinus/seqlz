@@ -1,0 +1,21 @@
+lib: add the seqlz compression library
+
+CHANGELOG: Martin writes it. Problem, change, measured result; short.
+Facts for it, 22 December 2026:
+
+- Problem: zram stores single 4 KiB pages. lz4 is fast but keeps 36.5% of
+  their size, zstd level 3 keeps 25.3% and takes twice lz4's time.
+- Change: lib/seqlz/, an LZ format for single 4 KiB blocks. Lengths and a class
+  of the offset share one Huffman symbol, with fixed tables that are part of
+  the format. This patch has level 1, literals stay raw. The next two add
+  levels 2 and 3; until then the decoder returns -EINVAL for their blocks.
+- The specification, Documentation/staging/seqlz.rst, is of all three levels,
+  and some comments name levels 2 and 3 already.
+- The tables are generated when the kernel is built, from the code lengths in
+  seqlz_lengths.h, which scripts/gen-seqlz-lengths.py writes from the counts.
+- Result, zram as swap in a VM, Ryzen 9 7950X at 4.5 GHz, mean of four dumps of
+  20 000 pages, memory as % of the page and us per page written (write + 0.73 x
+  read): lz4 36.5% and 9.46, seqlz level 1 29.1% and 9.75.
+- Work memory: 8 KiB to compress, none to decompress level 1.
+- CONFIG_SEQLZ has a prompt only with KUNIT, so that the KUnit test can depend
+  on it. zram's backend selects it.

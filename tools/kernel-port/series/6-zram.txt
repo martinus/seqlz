@@ -1,0 +1,13 @@
+zram: add seqlz compression backend support
+
+CHANGELOG: Martin writes it. Problem, change, measured result; short.
+Facts for it, 22 December 2026:
+
+- Change: the backend, for 4 KiB pages only, levels 1 to 3, 2 is the default. A
+  dictionary is refused with -EOPNOTSUPP, another level with -EINVAL.
+- Result, zram as swap in a VM, Ryzen 9 7950X at 4.5 GHz, mean of four dumps of
+  20 000 pages, memory as % of the page and us per page written (write + 0.73 x
+  read): lz4 36.5% and 9.46, seqlz 29.1% and 9.75, 26.4% and 10.30, 25.0% and
+  11.50 at levels 1 to 3, zstd level 3 25.3% and 20.09.
+- Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188 KiB.
+- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: @STRESS@.
