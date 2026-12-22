@@ -101,9 +101,9 @@ F:	scripts/gen-seqlz-lengths.py
 ZRAM_RST = "Documentation/admin-guide/blockdev/zram.rst"
 ZRAM_DOC = """seqlz (CONFIG_ZRAM_BACKEND_SEQLZ) is for 4 KiB pages only. It supports
 `level` 1 to 3, but no dictionary. Level 1 stores the literals as they are,
-level 2, the default, Huffman codes them, and level 3 also searches longer for
-matches and can code a page's literals with a table of its own. Each level
-stores pages in less memory than the one before and takes more time::
+level 2, the default, Huffman codes them, and level 3 can also store them as
+differences to earlier bytes and code them with a table of the page's own. Each
+level stores pages in less memory than the one before and takes more time::
 
 	echo "algo=seqlz level=1" > /sys/block/zram0/algorithm_params
 

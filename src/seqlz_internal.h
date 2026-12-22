@@ -27,7 +27,7 @@
 static_assert(SEQLZ_LEVEL_CODED <= SEQLZ_LEVEL_MAX);
 #endif
 #if SEQLZ_LEVELS >= 3
-/* level 3: a lazy matcher and a literal table of the block's own */
+/* level 3: the literals as deltas, and a literal table of the block's own */
 #define SEQLZ_LEVEL_OWN 3U
 static_assert(SEQLZ_LEVEL_OWN == SEQLZ_LEVEL_MAX);
 #endif

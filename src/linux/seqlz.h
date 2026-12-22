@@ -44,9 +44,8 @@
 /*
  * The levels of seqlz_compress(), from the fastest to the smallest blocks: 1
  * keeps the literals as they are, 2 Huffman codes them where that saves
- * enough, 3 also searches longer for matches, can store the literals as their
- * difference to an earlier byte and codes them with a table of the block's own
- * where that saves more.
+ * enough, 3 can also store the literals as their difference to an earlier byte
+ * and codes them with a table of the block's own where that saves more.
  */
 #define SEQLZ_LEVEL_MIN 1
 #if SEQLZ_LEVELS >= 2

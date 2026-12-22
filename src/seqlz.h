@@ -51,7 +51,7 @@ extern const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS];
  * @st: the matcher's state
  * @src: the block, SEQLZ_BLOCK_SIZE bytes
  * @seq: room for SEQLZ_MAX_SEQUENCES sequences
- * @level: the level of seqlz_compress_block() whose matcher to use
+ * @level: a level of seqlz_compress_block(); all of them find the same sequences
  *
  * For tests and tools. The last sequence has no match; the literals are the
  * bytes of the block no match covers.

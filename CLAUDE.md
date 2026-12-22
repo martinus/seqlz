@@ -11,7 +11,7 @@ A new rule goes into the narrowest of these that still loads when it is needed.
 
 Compression codec for Linux zram pages. Codec `seqlz`: one format, three levels of the compressor,
 harness names `seqlz-1` (raw literals), `seqlz-2` (one of 8 fixed literal tables, zram's default) and
-`seqlz-3` (lazy matcher, a literal table of the page's own); levels by number, so that what a level
+`seqlz-3` (literals as deltas, a literal table of the page's own); levels by number, so that what a level
 does can change. Target: upstream Linux. One name for everything: `seqlz`, the codec, the repository
 (`martinus/seqlz`), binaries `seqlz-*`, options `SEQLZ_*`; the harness's own C names, which wrap `lz4`
 and `zstd` too, `bench_*`. It was `quetschn` until 23 Oct 2026.

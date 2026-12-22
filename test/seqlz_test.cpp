@@ -468,18 +468,9 @@ TEST_CASE("seqlz: the matcher does not step back into the literals") {
     CHECK(match_at(seq, n, 400) == std::array<unsigned, 3>{400, 12, 400 - 126});
 }
 
-TEST_CASE("seqlz: level 3 extends a match backwards into the literals") {
-    // late_match_page(): at level 3 the match found at 400 starts at 398, where the repeat of 124 starts.
-    auto const page = late_match_page();
-    auto state = std::make_unique<seqlz_state>();
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    auto const n = seqlz_find(state.get(), page.data(), seq.data(), 3);
-    CHECK(match_at(seq, n, 400) == std::array<unsigned, 3>{398, 14, 398 - 124});
-}
-
-TEST_CASE("seqlz: level 3 takes a longer match at the next position instead of a short one") {
+TEST_CASE("seqlz: a match is taken as it is found, not a longer one at the next position") {
     // Random bytes. At 2000 a match of 5 bytes from 1950, at 2001 one of 30 bytes from 1900, each with a
-    // byte that differs after it and before it. Levels 1 and 2 take the first, level 3 the second.
+    // byte that differs after it and before it.
     auto rng = std::mt19937_64(97);
     auto page = std::vector<unsigned char>(page_size);
     for (auto& b : page) {
@@ -492,13 +483,8 @@ TEST_CASE("seqlz: level 3 takes a longer match at the next position instead of a
     page[1955] = static_cast<unsigned char>(page[2005] ^ 1U);
     auto state = std::make_unique<seqlz_state>();
     auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    for (unsigned level = 1; level <= 2; ++level) {
-        auto const n = seqlz_find(state.get(), page.data(), seq.data(), level);
-        CHECK(match_at(seq, n, 2000) == std::array<unsigned, 3>{2000, 5, 50});
-    }
     auto const n = seqlz_find(state.get(), page.data(), seq.data(), 3);
-    CHECK(match_at(seq, n, 2000) == std::array<unsigned, 3>{0, 0, 0});
-    CHECK(match_at(seq, n, 2001) == std::array<unsigned, 3>{2001, 30, 101});
+    CHECK(match_at(seq, n, 2000) == std::array<unsigned, 3>{2000, 5, 50});
 }
 
 TEST_CASE("seqlz: level 3 codes the literals the same into one page as into two") {
