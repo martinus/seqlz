@@ -37,7 +37,7 @@ static void decoders_init(void) {
     for (k = 0; k < DECODERS; k++)
         if (!(decoders_out[k] = malloc(SEQLZ_BLOCK_SIZE)))
             abort();
-    decoders_scratch = malloc(SEQLZ_SCRATCH);
+    decoders_scratch = malloc(SEQLZ_MEM_DECOMPRESS);
     if (!decoders_scratch || seqlz_ref_init(&decoders_ref, &t))
         abort();
 }
@@ -58,7 +58,7 @@ static int decoders_agree(const unsigned char* data, size_t len, const unsigned 
         memset(decoders_out[k], 0x11 * (k + 1), SEQLZ_BLOCK_SIZE);
         unwritten(decoders_out[k], SEQLZ_BLOCK_SIZE);
     }
-    unwritten(decoders_scratch, SEQLZ_SCRATCH);
+    unwritten(decoders_scratch, SEQLZ_MEM_DECOMPRESS);
     valid[0] = seqlz_decompress(src, (unsigned int)len, decoders_out[0], decoders_scratch) == 0;
     valid[1] = seqlz_ref_decode(&decoders_ref, src, len, decoders_out[1]) == 0;
     valid[2] = cr_decode_d(src, len, decoders_out[2]) == 0;

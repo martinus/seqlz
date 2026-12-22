@@ -16,8 +16,8 @@ check against it. Keep it open next to the decoder.
 [`src/linux/seqlz.h`](../src/linux/seqlz.h), and `seqlz_compress()` and `seqlz_decompress()` at the ends of
 [`seqlz_compress.c`](../src/seqlz_compress.c) and [`seqlz_decompress.c`](../src/seqlz_decompress.c): what a kernel
 reviewer sees first. Check the contract: the block size, `SEQLZ_COMPRESS_BOUND`, the work memory
-`SEQLZ_MEM_COMPRESS` and `SEQLZ_MEM_DECOMPRESS`, the return values, and that a `NULL` scratch is only valid for
-blocks without coded literals.
+`SEQLZ_MEM_COMPRESS` and `SEQLZ_MEM_DECOMPRESS`, the return values, that a `NULL` scratch is only valid for
+blocks without coded literals, and that `dst` may be a page others write to at the same time.
 
 ## 2. The format as constants, about 480 lines
 
@@ -38,6 +38,8 @@ line: can any input make it read or write outside its buffers? The places to loo
   checked once at the end;
 - [`copy_match()`](../src/seqlz_decompress.c) with offsets that overlap the bytes it writes;
 - [`read_own_table()`](../src/seqlz_decompress_literals.c), which parses untrusted bytes into the scratch;
+- what the decoder reads back from `dst`, which another thread can change meanwhile: only the bytes a match
+  or a delta copies, never a length, an offset or a table;
 - the sizes of the 8 literal streams and how each must end,
   [`lit_stream_ends()`](../src/seqlz_decompress_literals.c).
 

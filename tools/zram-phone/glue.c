@@ -14,12 +14,12 @@
 #include "seqlz.h"
 
 /*
- * per tfm, so per CPU in zram: the matcher's hash table, and the scratch for
- * coded literals
+ * per tfm, so per CPU in zram: the matcher's hash table, and the decoder's work
+ * memory
  */
 struct q_ctx {
 	struct seqlz_state st;
-	unsigned char scratch[SEQLZ_SCRATCH];
+	unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
 };
 
 static int q_compress(struct crypto_tfm *tfm, const u8 *src, unsigned int slen,

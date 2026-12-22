@@ -43,7 +43,8 @@ int main(int argc, char** argv) {
     unsigned char** c = malloc(n * sizeof *c);
     unsigned* len = malloc(n * sizeof *len);
     size_t m = 0;
-    static unsigned char buf[2 * 4096], out[4096], scratch[SEQLZ_SCRATCH];
+    static unsigned char buf[2 * 4096], out[4096];
+    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     for (size_t i = 0; i < n; i++) {
         unsigned char* p = pages + i * 4096;
         size_t k = 1;

@@ -14,8 +14,8 @@ follows these rules; open gaps in existing code: issues #151 to #157 (review of 
   Documentation/admin-guide/blockdev/zram.rst Documentation/staging/index.rst
   arch/x86/include/asm/processor.h` into a dir, run `port.py <dir>` (it fails without the last two).
 - Code that only levels 2 or 3 use goes under `#if SEQLZ_LEVELS >= 2` / `>= 3` (`#else`, no `#elif`):
-  the series adds one level per patch, and `port.py`'s `resolve_levels()` writes the copy without the
-  `#if`s. A refactor that keeps level 3 unchanged: `tools/samecode/samecode.sh <tree> origin/main`
+  the series adds one level per patch (`port.py --levels N`), and `resolve_levels()` writes the copy
+  without the `#if`s. A refactor that keeps level 3 unchanged: `tools/samecode/samecode.sh <tree> origin/main`
   must print "same code" for all three builds. A rewritten `if` in `seqlz_compress_block()` changed
   `seqlz_compress()`'s code with gcc, and moving a declaration changed it with clang (4 Nov 2026).
 - Kernel helpers, not own ones: `get_unaligned_le16()`, `sizeof_field()`, `prefetch()`,
@@ -42,8 +42,11 @@ follows these rules; open gaps in existing code: issues #151 to #157 (review of 
 - Every kernel path runs in KUnit; every decoder path is reached by a fuzz target. Code change on an
   error path: update the KUnit error-path tests too (`seqlz_test_damaged` in
   `tools/kernel-port/seqlz_kunit.c`).
-- Memory = what `kmalloc()`/`vmalloc()` hands out, not what is asked: 8192 + 4112 bytes in two
+- Memory = what `kmalloc()`/`vmalloc()` hands out, not what is asked: 8192 + 6160 bytes in two
   allocations = 16 KiB, as one union = 8 KiB (#154).
+- The decoder keeps nothing it depends on in `dst`: with `O_DIRECT` that is the user's page, which its
+  other threads can write to. It reads back only bytes that a match or delta copies. What it writes
+  there must not be from another block (level 3's table was in `dst` until 22 Dec 2026).
 - `tools/kernel-port/check.sh`: W=1 warning-free on x86-64, arm64, arm, s390; no new checkpatch
   `--strict` finding; stack frames < 1024 bytes (older kernels' 32-bit `FRAME_WARN`; now 1280, 2048 on
   64-bit). It prints the three deepest and fails at 1024; deepest are `seqlz_decode_literals()`,

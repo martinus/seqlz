@@ -231,10 +231,6 @@ static inline unsigned int seqlz_delta_last(unsigned int last)
  * bits below its top one. The table ends where its codes fill the code space;
  * the bits after it up to the next byte are zero. The codes are canonical, as
  * those of the fixed tables.
- *
- * The decoder builds the table in the block it decodes into: the literals are
- * decoded before the first byte of the block is written, so the table needs no
- * memory of its own.
  */
 #define SEQLZ_LIT_OWN 8U
 #define SEQLZ_OWN_RUN 9U

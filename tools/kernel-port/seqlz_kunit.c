@@ -91,7 +91,8 @@ static void get_bufs(struct kunit *test, struct bufs *b)
 
 /*
  * Decompress len bytes from a buffer of exactly that size, so that KASAN sees
- * a read behind them
+ * a read behind them. The work memory holds other bytes before, as those of an
+ * earlier block.
  */
 static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 {
@@ -101,6 +102,7 @@ static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 	KUNIT_ASSERT_NOT_NULL(b->test, in);
 	memcpy(in, src, len);
 	memset(b->out, 0xa5, SEQLZ_BLOCK_SIZE);
+	memset(b->dmem, 0xee, SEQLZ_MEM_DECOMPRESS);
 	ret = seqlz_decompress(in, len, b->out, b->dmem);
 	kunit_kfree(b->test, in);
 	return ret;
@@ -1060,6 +1062,12 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 		b->want[k] = lit(min(k, n - 1), arg);
 	KUNIT_ASSERT_MEMEQ_MSG(test, b->out, b->want, SEQLZ_BLOCK_SIZE,
 			       "n %u arg %u", n, arg);
+	/*
+	 * the 16 bytes behind the literals, which the copies read too, are not
+	 * those of an earlier block
+	 */
+	KUNIT_EXPECT_NULL_MSG(test, memchr_inv(b->dmem + n, 0, 16),
+			      "n %u arg %u", n, arg);
 	for (d = DELTA_0; d < (own ? DAMAGES : OWN_OVERFULL); d++) {
 		if ((d == PADDING_BIT && !padding) ||
 		    (d == OWN_PADDING_BIT && !m->own_padding))
@@ -1068,6 +1076,14 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 		KUNIT_EXPECT_EQ_MSG(test, decompress(b, b->c, len),
 				    -EINVAL, "n %u arg %u damage %d", n, arg,
 				    d);
+		/*
+		 * All of these fail before the first byte of the block is
+		 * written. What the decoder needs may not be in the block: a
+		 * page that others write to at the same time.
+		 */
+		KUNIT_EXPECT_NULL_MSG(test,
+				      memchr_inv(b->out, 0xa5, SEQLZ_BLOCK_SIZE),
+				      "n %u arg %u damage %d", n, arg, d);
 	}
 }
 

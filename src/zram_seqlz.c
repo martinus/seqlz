@@ -87,13 +87,13 @@ const struct bench_codec bench_codec_seqlz_1 = {
 };
 
 /*
- * The decompression context from level 2 on: the scratch the decoder decodes
- * the literals into
+ * The decompression context from level 2 on: the decoder's work memory, for the
+ * literals and at level 3 a block's own table
  */
 static int create_dctx(struct bench_params *p, struct bench_stream *s)
 {
 	(void)p;
-	s->context = bench_zalloc(SEQLZ_SCRATCH, &s->allocated);
+	s->context = bench_zalloc(SEQLZ_MEM_DECOMPRESS, &s->allocated);
 	return s->context ? 0 : -1;
 }
 

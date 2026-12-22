@@ -45,7 +45,7 @@ bool valid(seqlz_ref const& r, bytes const& c, bytes const* page = nullptr) {
     for (auto& o : out) {
         o.resize(SEQLZ_BLOCK_SIZE);
     }
-    auto scratch = bytes(SEQLZ_SCRATCH);
+    auto scratch = bytes(SEQLZ_MEM_DECOMPRESS);
     auto const said = std::array<bool, 4>{
         seqlz_decompress(in.get(), static_cast<unsigned int>(c.size()), out[0].data(), scratch.data()) == 0,
         seqlz_ref_decode(&r, in.get(), c.size(), out[1].data()) == 0,

@@ -100,16 +100,17 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
 /*
  * The matcher's hash table, one per CPU, cleared for each block. Once the
  * matcher is done it holds what the coder of the literals needs: the slots of
- * the coded streams, or a copy of the raw literals or their deltas while they
- * are coded, and at SEQLZ_LEVEL_OWN, at its end, what the encoder needs for a
- * table of the block's own; see code_slots() and seqlz_code_own().
+ * the coded streams, or the literals' deltas while they are coded, and at
+ * SEQLZ_LEVEL_OWN, at its end, what the encoder needs for a table of the
+ * block's own; see code_slots() and seqlz_code_own(). The raw literals stay in
+ * the block at dst.
  */
 struct seqlz_state {
 	union {
 		/* the matcher's hash table, seqlz_match.h */
 		u16 table[1U << SEQLZ_HASH_BITS];
 #if SEQLZ_LEVELS >= 2
-		/* the raw literals or their deltas, the coded streams' slots */
+		/* the literals' deltas, or the coded streams' slots */
 		u8 literals[SEQLZ_BLOCK_SIZE];
 #endif
 #if SEQLZ_LEVELS >= 3
@@ -166,8 +167,16 @@ static_assert(sizeof_field(struct value_table, decode) % PREFETCH_STEP == 0,
  * up to 8 decoded bytes past it.
  */
 #define SEQLZ_SCRATCH (SEQLZ_BLOCK_SIZE + 16U)
-/* the interface's work memory of seqlz_decompress() is that buffer */
+/*
+ * the interface's work memory of seqlz_decompress(): that buffer, and behind it
+ * the decode table of a block's own literal table
+ */
+#if SEQLZ_LEVELS >= 3
+static_assert(SEQLZ_MEM_DECOMPRESS ==
+	      SEQLZ_SCRATCH + (sizeof(u16) << SEQLZ_LIT_BITS));
+#else
 static_assert(SEQLZ_MEM_DECOMPRESS == SEQLZ_SCRATCH);
+#endif
 
 /*
  * How many literals the decoder takes from each stream after loading 8 bytes
@@ -189,7 +198,7 @@ unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots);
 
 /* the coded literals, see seqlz_decompress_literals.c */
 const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
-				unsigned int n_lit, u8 *scratch, u8 *dst,
+				unsigned int n_lit, u8 *scratch,
 				unsigned int *delta);
 #endif /* SEQLZ_LEVELS >= 2 */
 

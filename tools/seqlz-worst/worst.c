@@ -440,7 +440,8 @@ static int cmp_u64(const void* a, const void* b) {
  * and the median of their cycles: a single run's cycles can be far off on a phone. */
 static int count_decode(void) {
     static struct built b;
-    static unsigned char c[3 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static unsigned char c[3 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     struct job j = {0, 0, c, out, scratch, 0};
     struct counters ctr;
     struct cost empty;
@@ -497,7 +498,8 @@ static int count_decode(void) {
 /* Each page of a corpus compressed and decoded as zram would, one line per page: compressed length,
  * instructions and branch misses of the compression and of the decode. */
 static int count_pages(const char* path) {
-    static unsigned char page[SEQLZ_BLOCK_SIZE], c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static unsigned char page[SEQLZ_BLOCK_SIZE], c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     struct job j = {&st, page, c, out, scratch, 0};
     struct counters ctr;
@@ -550,7 +552,8 @@ static int write_streams(const char* dir) {
 /* the decoder on compressed pages in files, as the fuzzer found them: instructions, branch misses and
  * cycles, or invalid */
 static int count_streams(int n, char** paths) {
-    static unsigned char c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static unsigned char c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     struct job j = {0, 0, c, out, scratch, 0};
     struct counters ctr;
     struct cost empty;

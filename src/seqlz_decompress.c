@@ -273,12 +273,13 @@ static __always_inline void undelta16(u8 *p, const u8 *src, unsigned int dist)
  * SEQLZ_LIT_DELTA_AT, in the block's order: the byte a delta is to is before
  * it, so it is the block's own again by then. last is the offset of the
  * sequence before.
- * In 16 bytes at a time, so that a run of up to 16 literals is one step and
- * has no tail, whose length would change from sequence to sequence: where the
- * block has room, the last step goes up to 15 bytes past nl. What it writes
+ *
+ * It works in steps of 16 bytes, so that a run of up to 16 literals is one step
+ * and has no tail, whose length would change from sequence to sequence: where
+ * the block has room, the last step goes up to 15 bytes past nl. What it writes
  * there is written again before it is read: by the match after the literals
  * and the sequences after it, which read only bytes before the ones they
- * write. Without the room, the tail byte by byte.
+ * write. Without the room, the tail is done byte by byte.
  */
 static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
 					     const u8 *dst, const u8 *d_end,
@@ -321,7 +322,7 @@ static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
 
 /*
  * The fast path's match of len bytes, at most 34, off bytes before d: with room
- * for 40 bytes at d, see seqlz_decompress(). Without loops for all but long
+ * for 40 bytes at d, see FAST_BLOCK_ROOM. Without loops for all but long
  * matches with an offset below 8.
  */
 static __always_inline void copy_match_fast(u8 *d, unsigned int off,
@@ -406,7 +407,7 @@ static __always_inline u32 next_token_fast(struct seqlz_bit_reader *br,
 }
 
 /*
- * The room the fast path of seqlz_decompress() needs. In the block: it writes
+ * The room the fast path of decode_block() needs. In the block: it writes
  * at most 54 bytes, 14 literals and 40 bytes of match, rounded up to 64. In the
  * literals: one copy of 16 bytes. In the input: the 8 bytes of a refill.
  */
@@ -506,8 +507,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 
 		if (!scratch)
 			return -EINVAL;
-		q = seqlz_decode_literals(s, src_len, n_lit, scratch, d,
-					  &delta);
+		q = seqlz_decode_literals(s, src_len, n_lit, scratch, &delta);
 		if (!q)
 			return -EINVAL;
 #if SEQLZ_LEVELS >= 3
@@ -608,10 +608,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * bytes read are inside lit_bound, so lit stays inside
 			 * it. If nl goes past lit_end, bytes after the literals
 			 * were taken as literals, of the bitstream or of the
-			 * scratch, which is not initialised past lit_end. The
-			 * block is then rejected, for the loop ends only at the
-			 * break below, and the slow path before it fails on
-			 * lit > lit_end; the break needs
+			 * scratch, which past the 16 bytes behind lit_end holds
+			 * what an earlier block left. The block is then
+			 * rejected, for the loop ends only at the break below,
+			 * and the slow path before it fails on lit > lit_end;
+			 * the break needs
 			 * lit_end - lit == d_end - d, and d never passes d_end.
 			 * What was copied stays in dst, which the caller does
 			 * not use after an error.

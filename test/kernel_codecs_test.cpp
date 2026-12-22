@@ -427,8 +427,8 @@ TEST_CASE("kernel codecs: seqlz compresses with the hash table, seqlz-2 decompre
     CHECK(fast.contexts().decompression_bytes() == 0);
     CHECK(bench_codec_seqlz_1.create_dctx == nullptr);
     CHECK(lit.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
-    CHECK(lit.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_SCRATCH));
-    // docs/plan.md §3.3: 8 KiB each, the scratch's 16 bytes past a page take the next cache
+    CHECK(lit.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_MEM_DECOMPRESS));
+    // docs/plan.md §3.3: 8 KiB each, the decoder's 6160 bytes come from the cache of 8192
     CHECK(lit.contexts().compression_bytes() + lit.contexts().decompression_bytes() == 16384);
 
     // seqlz-1 decodes with no context at all, as zram's series gives a codec without create_dctx
@@ -475,7 +475,7 @@ TEST_CASE("kernel codecs: the allocator aligns like the kernel, and counts what 
     CHECK(bench_kmalloc_size(97) == 128);
     CHECK(bench_kmalloc_size(129) == 192);
     CHECK(bench_kmalloc_size(193) == 256);
-    CHECK(bench_kmalloc_size(4112) == 8192);
+    CHECK(bench_kmalloc_size(6160) == 8192);
     CHECK(bench_kmalloc_size(8192) == 8192);
     CHECK(bench_kmalloc_size(8193) == 16384);
     CHECK(bench_kmalloc_size(61440) == 65536);

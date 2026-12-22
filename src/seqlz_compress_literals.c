@@ -111,11 +111,11 @@ static_assert(7U + LIT_FLUSH_RUN * SEQLZ_LIT_BITS <= 64U,
 	      "a run of codes fits the accumulator");
 
 /*
- * Writes the n_literals literals into the 8 streams, in slots that start at q[0]
- * to q[7]. Literal k goes into stream k % 8, most significant bit first, see
- * seqlz_decode_literals(). Four streams at a time, each with an accumulator of
- * its own, so that their shifts run side by side. ends gets where each stream
- * ends, the partly used last byte included.
+ * Writes the n_literals literals into the 8 streams, in slots that start at
+ * q[0] to q[7]. Literal k goes into stream k % 8, most significant bit first,
+ * see seqlz_decode_literals(). Four streams at a time, each with an accumulator
+ * of its own, so that their shifts run side by side. ends gets where each
+ * stream ends, the partly used last byte included.
  */
 static __always_inline void lit_streams(const u32 *enc, const u8 *literals,
 					unsigned int n_literals, u8 *const *q,
@@ -254,7 +254,7 @@ static_assert(SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) <=
 		      SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN,
 	      "the coded literals fit before the bitstream");
 static_assert(sizeof_field(struct seqlz_state, table) >= SEQLZ_BLOCK_SIZE,
-	      "the raw literals take no memory beyond the matcher's table");
+	      "the deltas take no memory beyond the matcher's table");
 static_assert((SEQLZ_BLOCK_SIZE / LIT_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS <
 		      BIT(16),
 	      "the sampled bits fit a lane of lit_sample()'s sums");
@@ -274,8 +274,8 @@ static unsigned int size_width(const unsigned int *sizes)
 
 /*
  * The fixed table that codes every step-th literal in the fewest bits. *coded
- * gets the bytes of all literals with it, by the sample. LIT_COST_RUN samples at
- * a time, as lanes_spill() needs them.
+ * gets the bytes of all literals with it, by the sample. LIT_COST_RUN samples
+ * at a time, as lanes_spill() needs them.
  */
 static __always_inline unsigned int lit_sample(const u8 *literals,
 					       unsigned int n_literals,
@@ -640,9 +640,9 @@ static __always_inline void lit_count(const u8 *literals,
 
 /*
  * A literal table of the block's own, see SEQLZ_LIT_OWN: what the encoder needs
- * for it, in the matcher's state behind the copy of the literals. So a block
- * gets one only if its literals leave OWN_WORK bytes of the state free, which
- * all blocks of 4 KiB do.
+ * for it, in the matcher's state behind the literals' deltas. So a block gets
+ * one only if they leave OWN_WORK bytes of the state free, which all blocks of
+ * 4 KiB do.
  */
 #define OWN_WORK 4096U
 #define OWN_LITERALS_MAX (sizeof_field(struct seqlz_state, work) - OWN_WORK)
@@ -983,7 +983,7 @@ static_assert((SEQLZ_BLOCK_SIZE / DELTA_STEP + 1U) * SEQLZ_LIT_BITS < BIT(16),
 static_assert(OWN_LITERALS_MAX < 1U << 15,
 	      "own_code() takes the counts' top bit for its presence test");
 
-/* the own table's work: behind the literals in the state, see OWN_WORK */
+/* the own table's work: behind the deltas in the state, see OWN_WORK */
 static struct own_work *state_own_work(struct seqlz_state *st)
 {
 	return (struct own_work *)((u8 *)st->work + OWN_LITERALS_MAX);

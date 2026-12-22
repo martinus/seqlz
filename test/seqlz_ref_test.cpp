@@ -85,7 +85,7 @@ std::vector<unsigned char> compress(std::vector<unsigned char> const& page, unsi
 std::vector<unsigned char> check_same(seqlz_ref const* r, std::vector<unsigned char> const& c) {
     auto fast = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE, 0xa5);
     auto slow = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE, 0x5a);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     // exactly sized copies, so that ASan sees a read past the end
     auto const in = std::make_unique<unsigned char[]>(c.size() + (c.empty() ? 1 : 0));
     std::copy(c.begin(), c.end(), in.get());
