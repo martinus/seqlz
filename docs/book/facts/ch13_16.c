@@ -134,7 +134,7 @@ static void ch14_constants(void) {
     fact_num("ch14.pf.len", sizeof(t->ll.decode) / L1_CACHE_BYTES + 1);
     fact_num("ch14.token_bytes", sizeof(t->token.decode));
     for (s = 0; s < SEQLZ_TOKEN_SYMBOLS; s++)
-        coded += t->token.enc[s] != 0;
+        coded += seqlz_default_lengths.token[s] != 0;
     fact_num("ch14.tokens_coded", coded);
     fact_num("ch14.no_token", (1U << SEQLZ_ESCAPE_BITS) - SEQLZ_TOKEN_SYMBOLS);
 
@@ -530,7 +530,7 @@ static void ch14(void) {
     u32 e;
 
     /* token 513, escaped */
-    if (t->token.enc[513])
+    if (seqlz_default_lengths.token[513])
         die("ch14: token 513 has a code");
     e = token_entry(513, 0);
     kstr("ch14.t513.entry", "0x%08x", e);
@@ -585,7 +585,7 @@ static void ch14(void) {
             kstr("ch14.ab.entry2", "0x%08x", e);
         } else {
             for (tok_s = 0; tok_s < SEQLZ_TOKEN_SYMBOLS; tok_s++)
-                if (t->token.enc[tok_s] && token_entry(tok_s, t->token.enc[tok_s] >> TOK_ENC_LEN_AT) == e)
+                if (seqlz_default_lengths.token[tok_s] && token_entry(tok_s, seqlz_default_lengths.token[tok_s]) == e)
                     break;
         }
         fact_num("ch14.ab.tok", tok_s);
@@ -799,8 +799,8 @@ static unsigned int ch16_seqs(const u8* page, struct ch16_seq* out) {
         q->cls = seqlz_off_class(q->off, last, &q->raw);
         q->tok = seqlz_token(q->ll, q->ml, q->cls);
         te = t->token.enc[q->tok];
-        q->escaped = !te;
-        q->clen = te ? te >> TOK_ENC_LEN_AT : (t->token.enc[SEQLZ_ESCAPE] >> TOK_ENC_LEN_AT) + SEQLZ_ESCAPE_BITS;
+        q->escaped = !seqlz_default_lengths.token[q->tok];
+        q->clen = te >> TOK_ENC_LEN_AT;
         if (q->ll >= SEQLZ_LL_CAP)
             q->vbits += value_bits(&t->ll, q->ll - SEQLZ_LL_CAP);
         if (q->ml - 4 >= SEQLZ_ML_CAP)
@@ -1201,53 +1201,43 @@ static void ch16(void) {
     }
 
     /*
-     * Level 3: the lazy matcher, then the literals; the table of the page's own priced although
-     * own_code() turns it down, to say what it would cost
+     * Level 3: the same sequences, then the literals; the table of the page's own priced although
+     * the page has too few literals for one, to say what it would cost
      */
     {
         static u8 p3[SEQLZ_BLOCK_SIZE], d3[2 * SEQLZ_BLOCK_SIZE];
         static struct seqlz_state st3;
         static struct seqlz_sequence s3[SEQLZ_MAX_SEQUENCES];
-        struct own_work* ow = own_work(&st3);
-        u64 ev[SEQLZ_LIT_STREAMS] = {0}, od[SEQLZ_LIT_STREAMS] = {0};
-        unsigned int n3, pre, delta3, nl3, b3 = ~0U, set3 = 0, sz3[SEQLZ_LIT_STREAMS], fixed3 = 0, w3, h3, desc, oc, oh, len3;
+        struct own_work* ow = state_own_work(&st3);
+        unsigned int n3, pre, delta3, nl3, est3, bits3, set3, sz3[SEQLZ_LIT_STREAMS], fixed3, h3, desc, oc, oh, len3;
 
         slab_page(p3);
-        fact_num("ch16.l2.seqs", seqlz_find(&st3, p3, s3, SEQLZ_LEVEL_CODED));
         n3 = seqlz_find(&st3, p3, s3, SEQLZ_LEVEL_OWN);
+        if (n3 != seqlz_find(&st3, p3, s3, SEQLZ_LEVEL_CODED))
+            die("ch16: levels 2 and 3 find other sequences");
         pre = compress_own(&st3, p3, d3, sizeof d3, &delta3);
         nl3 = get_unaligned_le16(d3);
+        set3 = lit_sample(d3 + SEQLZ_HEADER, nl3, OWN_SAMPLE_STEP, &est3);
+        fixed3 = fact_streams(seqlz_tables.lit[set3].enc, d3 + SEQLZ_HEADER, nl3, sz3, &bits3);
+        h3 = SEQLZ_LIT_HEADER(size_width(sz3));
+        if (delta3 || nl3 >= OWN_LITERALS_MIN)
+            die("ch16: at level 3 the page takes deltas or may take a table of its own");
+        /* what a table of its own would take, without its minimum of literals and its estimate */
         memset(ow->freq, 0, sizeof(ow->freq));
-        lit_sums(d3 + SEQLZ_HEADER, nl3, ev, od, ow->freq);
-        for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            unsigned int b = 0;
-
-            for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
-                b += lit_bits(ev, od, i, k);
-            if (b < b3) {
-                b3 = b;
-                set3 = k;
-            }
-        }
-        for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
-            sz3[i] = (lit_bits(ev, od, i, set3) + 7) / 8;
-            fixed3 += sz3[i];
-        }
-        w3 = size_width(sz3);
-        h3 = SEQLZ_LIT_HEADER(w3);
-        if (delta3 || own_code(ow, nl3, h3 + fixed3))
-            die("ch16: at level 3 the page takes deltas or a table of its own");
-        desc = own_code(ow, nl3, 1U << 20);
+        lit_count(d3 + SEQLZ_HEADER, nl3, ow->freq);
+        bits3 = 1U << 20;
+        desc = own_code(ow, nl3, &bits3);
         if (!desc)
             die("ch16: own_code() builds no table even without a limit");
-        oc = own_sizes(ow, d3 + SEQLZ_HEADER, nl3);
-        oh = SEQLZ_LIT_HEADER(size_width(ow->sizes));
-        if (oc >= fixed3 || oh + desc + oc + OWN_SAVES_MIN <= h3 + fixed3)
+        oc = fact_streams(ow->enc, d3 + SEQLZ_HEADER, nl3, sz3, &bits3);
+        oh = SEQLZ_LIT_HEADER(size_width(sz3));
+        if (oc >= fixed3 || desc + oc + OWN_SAVES_MIN <= fixed3)
             die("ch16: the page's own table is not as the chapter says");
         len3 = fact_compress_level(p3, d3, SEQLZ_LEVEL_OWN);
         if (!(get_unaligned_le16(d3) & SEQLZ_LIT_CODED) || (d3[2] & SEQLZ_LIT_CODE_MASK) != set3 ||
-            len3 != h3 + fixed3 + pre - SEQLZ_HEADER - nl3 || set3 != CH16_SET)
+            len3 != h3 + fixed3 + pre - SEQLZ_HEADER - nl3)
             die("ch16: the level 3 page is not as the chapter says");
+        fact_num("ch16.l3.est", est3);
         fact_num("ch16.l3.seqs", n3);
         fact_num("ch16.l3.lits", nl3);
         fact_num("ch16.l3.raw_len", pre);

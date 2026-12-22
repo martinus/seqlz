@@ -79,7 +79,7 @@ static void rec_emit(struct run* R, const u8* in, unsigned int ll, unsigned int 
         r->off = off;
         r->cls = seqlz_off_class(off, R->e.last, &raw);
         r->tok = seqlz_token(ll, ml, r->cls);
-        r->esc = seqlz_tables.token.enc[r->tok] == 0;
+        r->esc = seqlz_default_lengths.token[r->tok] == 0;
         token_code(r->tok, &r->tlen);
         r->obits = raw;
         r->llbits = ll >= SEQLZ_LL_CAP ? len_bits(&seqlz_tables.ll, ll - SEQLZ_LL_CAP) : 0;

@@ -209,8 +209,8 @@ static void encode_traced(struct trace* r, void (*make)(u8*)) {
             fact_num(key("%s.tlen", pre), tlen);
             str(key("%s.code", pre), "%s", bin(code, tlen));
             /* an escaped token: the escape's code, then the token in SEQLZ_ESCAPE_BITS bits */
-            fact_num(key("%s.escaped", pre), !T->token.enc[tok]);
-            if (!T->token.enc[tok]) {
+            fact_num(key("%s.escaped", pre), !seqlz_default_lengths.token[tok]);
+            if (!seqlz_default_lengths.token[tok]) {
                 str(key("%s.esccode", pre), "%s", bin(code >> SEQLZ_ESCAPE_BITS, tlen - SEQLZ_ESCAPE_BITS));
                 str(key("%s.tokbits", pre), "%s", bin(tok, SEQLZ_ESCAPE_BITS));
             }
@@ -312,7 +312,7 @@ static void chapter10(void) {
     fact_num("ch10.esc.len", ee >> TOK_ENC_LEN_AT);
     str("ch10.esc.codehex", "0x%x", ee & TOK_ENC_CODE_MASK);
     c = token_code(10, &len);
-    fact_num("ch10.esc10.enc", T->token.enc[10]);
+    str("ch10.esc10.enc", "0x%x", T->token.enc[10]);
     fact_num("ch10.esc10.len", len);
     str("ch10.esc10.ret", "0x%x", c);
     str("ch10.esc10.bits", "%s %s", bin(c >> SEQLZ_ESCAPE_BITS, len - SEQLZ_ESCAPE_BITS), bin(c, SEQLZ_ESCAPE_BITS));
@@ -321,7 +321,8 @@ static void chapter10(void) {
     for (tok = 0; tok < SEQLZ_TOKEN_SYMBOLS; tok++) {
         unsigned int raw = SEQLZ_RAW_BITS(tok >> (SEQLZ_LL_BITS + SEQLZ_ML_BITS));
 
-        codes += T->token.enc[tok] != 0;
+        /* a token without a code has the escape's, SEQLZ_ESCAPE_BITS longer than any code of its own */
+        codes += seqlz_default_lengths.token[tok] != 0;
         token_code(tok, &len);
         if (len + raw > most)
             most = len + raw;
@@ -375,11 +376,10 @@ static void chapter11(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], raw[CAP], cod[CAP], check[SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    u64 even[SEQLZ_LIT_STREAMS] = {0}, odd[SEQLZ_LIT_STREAMS] = {0};
     static const u8 four[4] = {0x65, 0x20, 0x65, 0x00};
     const u64 lanes = 0x00ff00ff00ff00ffULL;
     unsigned int total[SEQLZ_LIT_SETS], order[SEQLZ_LIT_SETS], sizes[SEQLZ_LIT_STREAMS], q[SEQLZ_LIT_STREAMS + 1];
-    unsigned int tail_n, n, n_lit, raw_len, cod_len, letters, i, j, k, set, coded = 0, all = 0, width, cnt, sum, bits, b_set;
+    unsigned int tail_n, n, n_lit, raw_len, cod_len, letters, i, j, k, set, coded, all = 0, width, cnt, sum, bits;
     const u32* enc;
     u64 x = 0, acc;
     char* s;
@@ -463,7 +463,7 @@ static void chapter11(void) {
     str("ch11.odd32", "0x%08llx", (unsigned long long)((x >> 8 & lanes) >> 32));
 
     /*
-     * level 2's pricing of the page, as code_sampled() does it: every
+     * level 2's pricing of the page, as lit_sample() does it: every
      * LIT_SAMPLE_STEP-th literal in all 8 tables, one sum per table, then the test with the margin
      */
     {
@@ -487,7 +487,7 @@ static void chapter11(void) {
         /* the most bits a table's sum of the sample has: every literal of a page sampled, 10 bits each */
         fact_num("ch11.sample.max_bits", (SEQLZ_BLOCK_SIZE / LIT_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS);
         for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            total[k] = lit_bits(&s_even, &s_odd, 0, k);
+            total[k] = fact_lane(s_even, s_odd, k);
             order[k] = k;
         }
     }
@@ -511,36 +511,31 @@ static void chapter11(void) {
     fact_num("ch11.sample.rhs", n_lit - n_lit / 16 + LIT_SAMPLE_MARGIN);
     if ((cod[2] & SEQLZ_LIT_CODE_MASK) != set)
         fail("seqlz_code_literals() chose another table than the sample");
-    /* the same page priced on every literal, as level 3 prices: the stream sums of lit_sums() */
-    lit_sums(page, n_lit, even, odd, NULL);
+    /* the same page priced on every literal: what the sample costs here */
     {
-        unsigned int full = 0, best = ~0U;
+        unsigned int full = 0, best = ~0U, sz[SEQLZ_LIT_STREAMS], b;
 
         for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            unsigned int b = 0;
-
-            for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-                b += lit_bits(even, odd, j, k);
+            fact_streams(T->lit[k].enc, page, n_lit, sz, &b);
             if (b < best) {
                 best = b;
                 full = k;
             }
+            if (k == set)
+                fact_num("ch11.full.set_bits", b);
         }
         fact_num("ch11.full.set", full);
         fact_num("ch11.full.bits", best);
-        b_set = 0;
-        for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-            b_set += lit_bits(even, odd, j, set);
-        fact_num("ch11.full.set_bits", b_set);
     }
     fact_num("ch11.set", set);
     q[0] = 0;
+    coded = fact_streams(T->lit[set].enc, page, n_lit, sizes, &bits);
     for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
-        sizes[j] = (lit_bits(even, odd, j, set) + 7U) / 8U;
-        coded += sizes[j];
         all |= sizes[j];
     }
-    bits = lit_bits(even, odd, 0, set);
+    /* stream 0's bits */
+    for (bits = 0, k = 0; k < n_lit; k += SEQLZ_LIT_STREAMS)
+        bits += T->lit[set].enc[page[k]] & 0xffU;
     fact_num("ch11.s0.bits", bits);
     fact_num("ch11.s0.bits7", bits + 7);
     fact_num("ch11.s0.bytes", sizes[0]);
@@ -629,7 +624,7 @@ static void chapter11(void) {
         static u8 buf[16];
         unsigned int nb = sum & 255U;
         u64 sh = acc << ((64U - nb) & 63U);
-        u8* p = lit_flush(buf, buf + sizeof buf, acc, &sum, true);
+        u8* p = lit_flush(buf, acc, &sum);
 
         cnt = sum;
 

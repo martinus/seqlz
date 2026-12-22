@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
  * ownlens.c: the data of the animation "ownlens" in chapter 11. Compresses chapter 4's text page and the
- * base64 page as level 3 does, counts their literals with lit_sums() and builds their own code with
+ * base64 page as level 3 does, counts their literals with lit_count() and builds their own code with
  * own_code(), then runs own_lengths() again on the same counts, recording each byte's first length and
  * gain, the order of the counting sort, and every length the two loops change. Prints them as JSON.
  * Fails if the replay ends with other lengths or gains than own_lengths(), or if a page does not get a
@@ -24,10 +24,9 @@ static int fail(const char* page, const char* what) {
 static unsigned int one_page(const char* id, void (*make)(u8*), int comma) {
     static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], level3[2 * SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
-    struct own_work* w = own_work(&st);
+    struct own_work* w = state_own_work(&st);
     const unsigned int full = 1U << SEQLZ_LIT_BITS;
-    u64 even[SEQLZ_LIT_STREAMS] = {0}, odd[SEQLZ_LIT_STREAMS] = {0};
-    unsigned int len, delta, n_lit, n, k, j, bits = ~0U, set = 0, coded = 0, sizes[SEQLZ_LIT_STREAMS], header;
+    unsigned int len, delta, n_lit, n, k, coded;
     unsigned int gain[256], at[16 + 1] = {0}, by_gain[256], cur[256], space = 0, rows = 0, round, changed = 0;
     u64 inv;
 
@@ -41,23 +40,9 @@ static unsigned int one_page(const char* id, void (*make)(u8*), int comma) {
         fail(id, "the literals are deltas, which this figure does not show");
     n_lit = get_unaligned_le16(dst);
     memset(w->freq, 0, sizeof w->freq);
-    lit_sums(dst + SEQLZ_HEADER, n_lit, even, odd, w->freq);
-    for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-        unsigned int b = 0;
-
-        for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-            b += lit_bits(even, odd, j, k);
-        if (b < bits) {
-            bits = b;
-            set = k;
-        }
-    }
-    for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
-        sizes[j] = (lit_bits(even, odd, j, set) + 7U) / 8U;
-        coded += sizes[j];
-    }
-    header = SEQLZ_LIT_HEADER(size_width(sizes));
-    if (!own_code(w, n_lit, header + coded))
+    lit_count(dst + SEQLZ_HEADER, n_lit, w->freq);
+    lit_sample(dst + SEQLZ_HEADER, n_lit, OWN_SAMPLE_STEP, &coded);
+    if (!own_code(w, n_lit, &coded))
         fail(id, "own_code() builds no code");
     /* the bytes that are literals, which own_code() put in w->bytes[] in order, and summed counts */
     for (k = 0, n = 0; k < 256; k++)
