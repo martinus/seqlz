@@ -21,10 +21,10 @@ struct find_recorder {
 
 static __always_inline void find_seq(struct find_recorder *f, const u8 *in,
 				     unsigned int ll, unsigned int ml,
-				     unsigned int off, bool lazy)
+				     unsigned int off, bool with_rec)
 {
 	(void)in;
-	(void)lazy;
+	(void)with_rec;
 	f->seq[f->n].literals = (u16)ll;
 	f->seq[f->n].match = (u16)ml;
 	f->seq[f->n].offset = (u16)off;
@@ -44,11 +44,8 @@ unsigned int seqlz_find(struct seqlz_state *st, const void *src,
 
 	if (level < 1 || level > SEQLZ_LEVEL_MAX)
 		return 0;
-#if SEQLZ_LEVELS >= 3
-	seqlz_match_block(st->table, src, level >= SEQLZ_LEVEL_OWN, &f);
-#else
+	/* every level finds the same sequences */
 	seqlz_match_block(st->table, src, false, &f);
-#endif
 	return f.n;
 }
 
@@ -148,7 +145,7 @@ unsigned int seqlz_encode(struct seqlz_state *st,
 			return 0;
 		len = encode_raw(seq, n, literals, n_literals, block,
 				 st->literals, &delta, dst, dst_cap);
-		return len ? seqlz_code_own(dst, len, st, delta) : 0;
+		return len ? seqlz_code_own(dst, len, dst_cap, st, delta) : 0;
 	}
 #endif
 	len = encode_raw(seq, n, literals, n_literals, NULL, NULL, &delta, dst,

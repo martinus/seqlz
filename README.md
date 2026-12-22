@@ -11,9 +11,11 @@ speed and the size of `zstd` at level 3, zram's default level for it.
 zram as swap in a Linux VM on a Ryzen 9 7950X, the means over four zram dumps of a phone and a
 desktop, 1st November 2026: `seqlz-2`, zram's default level, stores a page in 28% less memory than
 `lz4` for 13% more time per page written, and `seqlz-3` stores 4.4% less than `zstd` 3 in 70% of its
-time. Every level swaps in slower than `lz4`, most on a phone's little core, so the case for seqlz is
-memory at a cost in time. The numbers on the VM, a Mi 9T in its own kernel and a Pixel 9a, the
-alternatives and what is still open are in [Why a new codec](docs/why.md).
+time. `seqlz-3` got faster since, and a bit bigger: in the kernel of a Mi 9T, 22nd December 2026, on
+the pages of one phone session, it stores 5.7% less than `zstd` 3 in 39% of its time. Every level
+swaps in slower than `lz4`, most on a phone's little core, so the case for seqlz is memory at a cost
+in time. The numbers on the VM, a Mi 9T in its own kernel and a Pixel 9a, the alternatives and what
+is still open are in [Why a new codec](docs/why.md).
 
 ## How it works
 
@@ -40,9 +42,8 @@ The three levels write the same format, and one decoder reads all of them:
 - **`seqlz-2`**: the same, and the literals coded with the best of 8 fixed literal tables for the page,
   in 8 streams that the decoder decodes side by side
   ([coding the literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)).
-- **`seqlz-3`**: the matcher looks one position further for a longer match, a page gets a literal
-  table of its own where that saves 32 bytes, and the literals are stored as deltas to the byte 4 or 8
-  before, or to the byte at the last match's offset, where that codes them in fewer bits
+- **`seqlz-3`**: the same matcher, a page gets a literal table of its own where that saves 32 bytes,
+  and the literals are stored as deltas to the byte 4 or 8 before, or to the byte at the last match's offset, where that codes them in fewer bits
   ([the deltas](https://martin.ankerl.com/seqlz/#ch-header--deltas)).
 
 Why each choice, with what it was measured at: the book's chapter

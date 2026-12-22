@@ -33,7 +33,7 @@ static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
 
 #if SEQLZ_LEVELS >= 3
 /*
- * The block compressor of SEQLZ_LEVEL_OWN: the lazy matcher, with the records
+ * The block compressor of SEQLZ_LEVEL_OWN: the same matcher, with the records
  * for the deltas, and without them if the block does not fit with them. *delta
  * gets the delta. Not inlined: the code of the other levels stays as it is.
  */
@@ -83,7 +83,7 @@ unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
 #if SEQLZ_LEVELS >= 3
 	if (level >= SEQLZ_LEVEL_OWN) {
 		len = compress_own(st, src, dst, dst_cap, &delta);
-		return len ? seqlz_code_own(dst, len, st, delta) : 0;
+		return len ? seqlz_code_own(dst, len, dst_cap, st, delta) : 0;
 	}
 #endif
 	len = compress_block(st, src, dst, dst_cap);

@@ -27,7 +27,7 @@
 static_assert(SEQLZ_LEVEL_CODED <= SEQLZ_LEVEL_MAX);
 #endif
 #if SEQLZ_LEVELS >= 3
-/* level 3: a lazy matcher and a literal table of the block's own */
+/* level 3: the literals as deltas, and a literal table of the block's own */
 #define SEQLZ_LEVEL_OWN 3U
 static_assert(SEQLZ_LEVEL_OWN == SEQLZ_LEVEL_MAX);
 #endif
@@ -102,7 +102,7 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
  * matcher is done it holds what the coder of the literals needs: the slots of
  * the coded streams, or a copy of the raw literals or their deltas while they
  * are coded, and at SEQLZ_LEVEL_OWN, at its end, what the encoder needs for a
- * table of the block's own; see code_sampled() and seqlz_code_own().
+ * table of the block's own; see code_slots() and seqlz_code_own().
  */
 struct seqlz_state {
 	union {
@@ -210,8 +210,8 @@ const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 /* level 3's literals, see seqlz_compress_literals.c */
 unsigned int seqlz_delta_literals(const u8 *recs, const u8 *recs_end,
 				  const u8 *block, u8 *deltas);
-unsigned int seqlz_code_own(u8 *d, unsigned int len, struct seqlz_state *st,
-			    unsigned int delta);
+unsigned int seqlz_code_own(u8 *d, unsigned int len, unsigned int dst_cap,
+			    struct seqlz_state *st, unsigned int delta);
 #endif /* SEQLZ_LEVELS >= 3 */
 
 #endif
