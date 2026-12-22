@@ -2,7 +2,7 @@
 """remap.py [<commit>] [--write]: the book brought up to the code of <commit>, HEAD if not given.
 The book describes the code of one commit, "src" in book.json; this moves its @listing lines, the
 line numbers its prose quotes ("line 24", "lines 21 to 26", "seqlz_decompress.c:17") and the blocks of
-the annotated sources, annotated/*.md, from the files at that commit to the files at <commit>. The old and the new file are matched line by line (difflib); a
+the annotated sources, annotated/*.md, and the links to them, from the files at that commit to the files at <commit>. The old and the new file are matched line by line (difflib); a
 number moves with its line, or with the nearest line that kept its text. --write also sets "src" to
 <commit>, so a second run finds nothing to move.
 
@@ -72,6 +72,19 @@ def kept(m, a, b):
     return all(k in m for k in range(a, b + 1)) and m[b] - m[a] == b - a
 
 
+def blocklink(mm):
+    """a link to a block of another file's notes, seqlz_match.h.html#b150: a block starts where its first
+    line went, near() as for the blocks themselves below"""
+    path = NOTES.get(mm.group(1))
+    if not path or not both(path):
+        return mm.group(0)
+    return f"{mm.group(1)}.html#b{near(linemap(path), int(mm.group(2)), 1) or mm.group(2)}"
+
+
+NOTES = {nf.name.removesuffix(".md"): path for path, nf in notes_files(ROOT / "docs/book").items()}
+BLOCKLINK = re.compile(r"\b([\w.-]+)\.html#b(\d+)")
+
+
 def show(f, idx, old, new):
     print(f"{f.name}:{idx+1}: {old.strip()[:110]}\n{'':>{len(f.name)+len(str(idx+1))+2}}  -> {new.strip()[:110]}")
 
@@ -113,6 +126,7 @@ for ch in sorted((ROOT / "docs/book/chapters").glob("*.md")):
                 # all numbers of the reference at once, so that a new number is not mapped again
                 return re.sub(r"\d+", lambda d: str(near(mp, int(d.group(0)), 1) or d.group(0)), mm.group(0))
             nl = re.sub(r"\b[Ll]ines? \d+(?:(?:, | to | and |-|–)\d+)*", lineref, nl)
+        nl = BLOCKLINK.sub(blocklink, nl)
         if nl != line:
             show(ch, idx, line, nl)
             lines[idx] = nl
@@ -150,6 +164,7 @@ for path, nf in notes_files(ROOT / "docs/book").items():
         return re.sub(r"\d+", lambda d: str(near(mp, int(d.group(0)), 1) or d.group(0)), mm.group(0))
     for idx, line in enumerate(lines):
         nl = re.sub(r"\(#b(\d+)\)", lambda r: f"(#b{moved.get(int(r.group(1)), r.group(1))})", line)
+        nl = BLOCKLINK.sub(blocklink, nl)
         if not BLOCK.match(line):
             nl = re.sub(r"\b[Ll]ines? \d+(?:(?:, | to | and |-|\u2013)\d+)*", lineref, nl)
         if nl != line:

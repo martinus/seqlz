@@ -91,7 +91,7 @@ sequence or per literal costs more than the helper's work. glibc's `sys/cdefs.h`
 Level 1 has no `noinline` and no `__cold`; their users are in levels 2 and 3. Level 2's literal
 decoder marks `lit_load_tail()`, which runs only at the end of a literal stream, `noinline` and
 `__cold`, and `seqlz_decode_literals()` `noinline` ([why](#ch-literals-dec--main)). Level 2's
-`code_sampled()` and level 3's `compress_own()` and `read_own_table()` are `noinline` too.
+`code_slots()` and level 3's `compress_own()` and `read_own_table()` are `noinline` too.
 :::
 
 ## `static_assert()`, exports and the module
@@ -128,7 +128,7 @@ architecture's `asm/unaligned.h` into `linux/unaligned.h` in 6.12, the kernel's 
 with 5.1 and `sizeof_field()` with 5.5. `tools/zram-phone/compat/` fills them in, for the phone's
 module only:
 
-@listing tools/zram-phone/compat/seqlz_4_14.h 1-32
+@listing tools/zram-phone/compat/seqlz_4_14.h 1-35
 @listing tools/zram-phone/compat/linux/unaligned.h 1-3
 
 `build.sh` adds `compat/` to the include path after the kernel's own directories, so its
@@ -223,6 +223,16 @@ the `prfm` instruction. On the Mi 9T's A55 that cost 0.1 to 0.3 µs per warm rea
 A function and not a macro: a macro `min(a, b)` would also expand inside `std::min(a, b)` in the C++
 files. `unsigned int` is all its callers need: [`seqlz_token()`](#f-seqlz_internal-h) caps `ll` at
 {{ch05.ll_cap}} and `ml - 4` at {{ch05.ml_cap}} with it.
+
+@listing src/linux/bits.h 1-8
+@listing src/linux/limits.h 1-18
+
+`BIT(16)` is the smallest number that no longer fits 16 bits, and `U16_MAX` the largest that does; the
+literal coder needs both where it keeps two sums of 16 bits in one word
+([the lanes](#ch-literals-enc--lanes)). libc's own `<limits.h>` includes a `<linux/limits.h>` as well,
+the one the kernel exports for programs, and `-Isrc` puts this file in front of it. So the stand-in
+hands on to the next one with `#include_next`, a GCC extension that clang has too; without that,
+`PATH_MAX` would be missing in every file built with `-Isrc`.
 
 @listing src/linux/math64.h 1-16
 

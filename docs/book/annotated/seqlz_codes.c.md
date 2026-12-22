@@ -12,11 +12,11 @@ The tests run it on other lengths. Levels 2 and 3 add builders for their literal
 
 A reading order that follows the call:
 
-1. [`seqlz_tables_build()`](#b243), the one function: a `memset()`, then one builder per table.
+1. [`seqlz_tables_build()`](#b250), the one function: a `memset()`, then one builder per table.
 2. [`first_codes()`](#b24): the canonical codes, and the check that the lengths are a complete code.
 3. [`build_token()`](#b58), the pattern of every builder: hand out codes, fill one range of the
-   decode table per code. Then the same for the [length values](#b83).
-4. [`has_all_symbols()`](#b221): what the encoder needs on top of a valid code.
+   decode table per code. Then the same for the [length values](#b90).
+4. [`has_all_symbols()`](#b228): what the encoder needs on top of a valid code.
 
 @more {#ch-codes--kernel} How the build and the kernel get the tables: `gen_seqlz_tables.c`
 Nothing runs this file while seqlz compresses. `tools/gen-tables/gen_seqlz_tables.c` is a program
@@ -47,15 +47,15 @@ With all three levels, the format's code lengths are {{ch08.length_bytes}} bytes
 {{ch17.tables}} tables, and the tables built from them {{size.tables|grp}} bytes.
 @end
 @intro 2
-Level 2 adds the builder of its 8 fixed literal tables: [`build_lit()`](#b105), the pattern of
-[`build_token()`](#b58) once more, for codes of up to 10 bits, and [`build_lit_sets()`](#b129), which
+Level 2 adds the builder of its 8 fixed literal tables: [`build_lit()`](#b112), the pattern of
+[`build_token()`](#b58) once more, for codes of up to 10 bits, and [`build_lit_sets()`](#b136), which
 also packs each byte's code length in all 8 tables into one `u64`, `lit_cost`. Then the check that
-every byte has a code ([line 236](#b236)), and the call of the builder ([line 260](#b260)).
+every byte has a code ([line 243](#b243)), and the call of the builder ([line 267](#b267)).
 @intro 3
-Level 3 adds [`build_own()`](#b148): the codes and the decode table of `OWN`, the fixed code in which a
-page writes its own literal table. Then [a second table](#b174), `quad[]`, with which the decoder
+Level 3 adds [`build_own()`](#b155): the codes and the decode table of `OWN`, the fixed code in which a
+page writes its own literal table. Then [a second table](#b181), `quad[]`, with which the decoder
 takes up to two code lengths from 8 bits in one lookup, and the call of the builder
-([line 264](#b264)).
+([line 271](#b271)).
 
 ## Lengths to codes
 
@@ -137,15 +137,16 @@ table has no code shorter than 4 bits; its {{tok.codes_of.11}} codes of 11 bits 
 
 ## The builders
 
-@@ 58-82
+@@ 58-89
 A code of `l` bits is the top `l` bits of the 11-bit index, and the other `11 - l` bits can be
 anything. So its entries are the range `c << (11 - l)` to `((c + 1) << (11 - l)) - 1`, all the same.
 Token 49 has the 4-bit code `0000`: entries 0 to 127, one sixteenth of the table. This only works because
 the bitstream is read most significant bit first ([why](book:#ch-compression--msb)).
 
-The loop runs to `<=` for the escape, symbol 3072. A token without a code keeps `enc[s] = 0`, which
-tells the encoder to escape it ([an entry of 0](book:#ch-internal--token-table)). `c = next[l]++`
-hands out the next code of that length.
+The loop runs to `<=` for the escape, symbol 3072. `c = next[l]++` hands out the next code of that
+length. A second loop gives the tokens without a code what the encoder writes for them, the escape's
+code with the token in 12 plain bits after it, as one entry. So the encoder looks up every token the
+same way and has no branch for the rare ones ([the entry](book:#ch-internal--token-table)).
 @anim table From code lengths to a decode table and back to symbols
 @more {#ch-codes--build-token} Token 49's range, and the cache lines of the 4-bit codes
 Token 49, 1 literal and a match of 7 at the repeat offset, has the {{tok.len.49}}-bit code
@@ -170,13 +171,13 @@ and only in some builds before
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-sequences-bitstream-most-significant-bit-first-the-token-tables-codes-in-one-range-on-every-cpu-kept)).
 @end
 
-@@ 83-104
+@@ 90-111
 @anchor ch-codes--build-values
 The same for `ll` and `ml`, in tables of 256 entries. `ll` symbol 18 has the 5-bit code `11011`, 27:
 `enc[18] = 27 | 5 << 16`, and the 8 entries 216 to 223 get `0x4060 | 5`. `enc[]` has 32 entries for
 the encoder's masked index; those behind the last symbol stay 0 from the `memset()`.
 
-@@ 105-128
+@@ 112-135
 A literal table is built as [the token table](#b58) is, with 256 symbols, one per byte value, and
 codes of up to 10 bits. `enc[]` has the length in the low bits and the code above it, the other way
 round from the token's, because that is what `lit_put()` wants ([layout](book:#ch-internal--lit-table)).
@@ -194,7 +195,7 @@ reads its Huffman coded literals, so the codes go into the tables as `first_code
 
 ## Literal costs
 
-@@ 129-147
+@@ 136-154
 @anchor ch-codes--lit-sets
 The literal tables always come from the global `seqlz_lit_sets[8][256]`, while
 `seqlz_tables_build()` takes the token and length tables as a parameter, so that the tests can build
@@ -211,17 +212,17 @@ undefined.
 
 ## OWN and quad[]
 
-@@ 148-173
+@@ 155-180
 @anchor ch-codes--own
 `OWN` is the fixed code in which a level 3 page writes its own literal table
 ([format](book:#ch-format--own)). Its 19 symbols: 0 to 9 are the code lengths 1 to 10, 10 to 18 a run
 of bytes without a code. Its lengths are not in `struct seqlz_lengths`: `seqlz_own_lengths` is
 generated into `seqlz_lengths.h`, after the literal tables ([there](seqlz_lengths.h.html#b377)). The
-codes are built as in [`build_lit()`](#b105), with the symbol in the low byte of a decode entry. A
+codes are built as in [`build_lit()`](#b112), with the symbol in the low byte of a decode entry. A
 length of 0 is rejected here: the encoder may need any of the 19 symbols, and the loop would read
 `next[0]`, which `first_codes()` never sets.
 
-@@ 174-205
+@@ 181-212
 `quad[k]` lets the decoder take up to two lengths from 8 bits with one lookup instead of one symbol at
 a time. It is filled by decoding `k` itself with `decode[]`, symbol after symbol, as far as the 8
 bits go. `w` is `k` after the first `pos` bits, moved to the top with zeros below; a code that reaches
@@ -248,7 +249,7 @@ For `k = 0xd1`, binary `{{own.q.d1.bits}}`:
 Two lengths, so the loop ends. 256 entries are 256 runs of this loop, once per build of the tables.
 @end
 
-@@ 206-220
+@@ 213-227
 The fields of the entry ([layout](book:#ch-internal--own)). No length at all: only bit 31, which sends
 the decoder to `decode[]`. One length: `end[1] = end[0]`, because the decoder reads the second end also
 when there is no second length, and must then move by the first's bits. `0xd1` gives `0x000186a9`.
@@ -357,7 +358,7 @@ field by field.
 
 ## Checks and the entry point
 
-@@ 221-235
+@@ 228-242
 @anchor ch-codes--all-symbols
 A complete code is enough for the decoder: a symbol without a code can never appear. The encoder gets
 any page and needs more: each token a code or the escape one, and every length value a code, as they
@@ -369,15 +370,15 @@ The escape's limit, `SEQLZ_MAX_ESCAPE_LEN`, comes from the encoder's proof that 
 two pages: the escape code, the token's 12 bits and a class 3 offset of 12 bits must stay within 31
 bits ([the escape](book:#ch-header--escape)).
 
-@@ 236-239
-[The check above](#b221), for level 2's literal tables: they need a code for every byte. A byte
+@@ 243-246
+[The check above](#b228), for level 2's literal tables: they need a code for every byte. A byte
 without one would count 0 bits in `lit_cost`, and its table would look cheapest for exactly the pages
 it cannot code.
 
-@@ 240-242
+@@ 247-249
 One answer for all of them.
 
-@@ 243-259
+@@ 250-266
 The `memset()` does more than the comment says: tokens without a code need `enc[]` 0, and a test
 that builds twice on the same memory keeps nothing of the first set. Level 2's `lit_cost` needs it
 too, as it is built with `|=`. A failure leaves the struct half built, which nobody uses: the generator
@@ -389,12 +390,12 @@ program had to call first. It kept tables the encoder could not use and marked t
 ([at build time](#ch-codes--kernel)).
 @end
 
-@@ 260-263
-Level 2's 8 literal tables, built from `seqlz_lit_sets` by [`build_lit_sets()`](#b129), with
+@@ 267-270
+Level 2's 8 literal tables, built from `seqlz_lit_sets` by [`build_lit_sets()`](#b136), with
 `lit_cost`.
 
-@@ 264-267
-Level 3's `OWN`, from `seqlz_own_lengths` by [`build_own()`](#b148), with its `quad[]`.
+@@ 271-274
+Level 3's `OWN`, from `seqlz_own_lengths` by [`build_own()`](#b155), with its `quad[]`.
 
-@@ 268-269
+@@ 275-276
 All built: 0.

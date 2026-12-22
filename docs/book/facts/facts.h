@@ -65,6 +65,32 @@ static inline void facts_end(void) {
     printf(fact_n ? "\n}\n" : "{}\n");
 }
 
+/* table k's sum from the lanes of lanes_spill() */
+static inline unsigned int fact_lane(u64 even, u64 odd, unsigned int k) {
+    return (unsigned int)((k & 1U ? odd : even) >> (16U * (k / 2U))) & 0xffffU;
+}
+
+/*
+ * the 8 streams of n literals with the codes enc, whose entries have the code length in the low byte:
+ * their sizes in bytes and the sum of those; *bits gets the bits of all codes
+ */
+static inline unsigned int
+fact_streams(const u32* enc, const u8* lits, unsigned int n, unsigned int* sizes, unsigned int* bits) {
+    unsigned int j, k, coded = 0;
+
+    *bits = 0;
+    for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
+        unsigned int b = 0;
+
+        for (k = j; k < n; k += SEQLZ_LIT_STREAMS)
+            b += enc[lits[k]] & 0xffU;
+        *bits += b;
+        sizes[j] = (b + 7U) / 8U;
+        coded += sizes[j];
+    }
+    return coded;
+}
+
 /* the tables compiled in */
 static inline const struct seqlz_tables* fact_tables(void) {
     return &seqlz_tables;

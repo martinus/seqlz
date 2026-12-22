@@ -305,7 +305,7 @@ a format that has to tell itself apart ([format.md](https://github.com/martinus/
 
 Literals are 68% of `seqlz-1`'s output, and coding them is worth 3.5 points to `zstd` 3. So
 `seqlz-2` Huffman codes them, `seqlz-1` stores them raw, in one format with one decoder
-([`code_sampled()`](#ch-literals-enc), [`seqlz_decode_literals()`](#ch-literals-dec)).
+([`seqlz_code_literals()`](#ch-literals-enc), [`seqlz_decode_literals()`](#ch-literals-dec)).
 
 ### 8 fixed literal tables, the page picks one
 
@@ -454,8 +454,9 @@ mispredictions
 the 2 newest positions per hash in the same 8 KiB, 11 bytes per page for about 1 µs, at the edge of the
 hull
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8));
-an earlier level 3 and 4 [below](#ch-decisions--not-kept). Level 3 of today searches harder only a
-little, with one lazy step for matches below 20 bytes ([below](#ch-decisions--level3)). With one branch
+an earlier level 3 and 4 [below](#ch-decisions--not-kept). Level 3 had one lazy step for matches below
+20 bytes from 15th October to 22nd December 2026; since then all three levels have the same greedy
+matcher ([below](#ch-decisions--greedy3)). With one branch
 per position instead of three, which had
 mispredicted almost twice as often as `lz4`'s one, the cold loop's p99 went from 15.4 to 12.6 µs
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-seqlz-fast)).
@@ -662,32 +663,43 @@ With no phone with 16 KiB pages to measure on, the 16 KiB blocks went from `src/
 kernel copy's blocks of 4 KiB with any page size; the zram backend is for 4 KiB pages only
 ([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#status)).
 
-## Level 3: a lazy step and a literal table of the page's own {#ch-decisions--level3}
+## Level 3: a literal table of the page's own {#ch-decisions--level3}
 
-Level 3 is for a device that values memory more than level 2 does. On 15th October 2026, before its
-literals were stored as deltas ([below](#ch-decisions--deltas)), in the Mi 9T's own kernel, with 19 775 pages of a phone session in zram (`tools/zram-phone/run.sh`), means of 3
-rounds in µs:
+Level 3 is for a device that values memory more than level 2 does. On 22nd December 2026, in the Mi 9T's
+own kernel, with 19 775 pages of a phone session in zram (`tools/zram-phone/run.sh`), means of 3 rounds
+in µs:
 
-| codec, Mi 9T, 15th October 2026 | zsmalloc bytes per page | A76 write | A76 warm / cold read | A55 write | A55 warm / cold read |
+| codec, Mi 9T, 22nd December 2026 | zsmalloc bytes per page | A76 write | A76 warm / cold read | A55 write | A55 warm / cold read |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `lz4` | 1364.0 | 10.16 | 3.65 / 6.06 | 25.48 | 8.85 / 23.68 |
-| `seqlz-2` | 997.0 | 11.94 | 4.50 / 7.77 | 32.78 | 12.91 / 31.68 |
-| `seqlz-3` | 952.0 | 16.18 | 4.88 / 8.30 | 42.38 | 14.00 / 34.59 |
-| `zstd` 3 | 951.4 | 36.41 | 16.10 / 21.39 | 114.23 | 39.38 / 69.03 |
+| `lz4` | 1364.0 | 10.22 | 3.71 / 6.27 | 25.45 | 8.97 / 25.02 |
+| `seqlz-2` | 994.5 | 10.96 | 4.52 / 8.02 | 29.95 | 13.15 / 33.90 |
+| `seqlz-3` | 897.5 | 13.37 | 5.53 / 9.58 | 36.70 | 15.31 / 38.21 |
+| `zstd` 3 | 951.4 | 36.28 | 16.09 / 21.81 | 114.10 | 39.30 / 69.86 |
 
-Level 3 stores pages as small as `zstd` 3, 0.6 bytes more, in less than half its time to write one and
-about 40% of its time to read one cold, for 4.2 µs more per write than level 2 on the Cortex-A76. From
-level 2 to level 3 a µs of the score buys 10.2 bytes per page on the A76 and 4.2 on the A55, from level
-3 to `zstd` 3 0.02 and 0.01 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)). On ten samples of 20 000 pages, in the
-bench's model of zsmalloc, level 3 stored 0.30% more than `zstd` 3 on average and 4.5% less than level
-2. One phone, and one session for the times.
+Level 3 stores 5.7% less than `zstd` 3 in 39% of its time per page written, a cold read counted 0.73
+times, on both cores. It takes 2.4 µs more per write than level 2 on the Cortex-A76. From level 2 to
+level 3 a µs of the score buys 27 bytes per page on the A76 and 9.8 on the A55
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+On ten samples of 20 000 pages, in the bench's model of zsmalloc, level 3 stores 3.2% less than `zstd` 3
+on average. Not on every one: on two of the three samples from a desktop it takes more, 0.4% and 5.0%.
+One phone, and one session for the times. In the kernel VM on the same day, the mean over four zram dumps
+of a phone and a desktop, level 3 stores 25.0% of a page in 11.50 µs per page written, `zstd` 3 25.3% in
+20.09 µs. There too the phone's dumps are what puts level 3 ahead: on both of the desktop's it takes a bit
+more memory
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+
+The first level 3, of 15th October 2026, had no deltas yet ([below](#ch-decisions--deltas)). With a lazy
+step and a literal table of the page's own it stored as much as `zstd` 3, 0.6 bytes per page more, in
+less than half its time
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)).
 
 | decision | instead of | why |
 | --- | --- | --- |
-| one lazy step, only for matches below 20 bytes | a lazy step at every match, or a hash chain | a longer match one byte later is rare after a long one, and looking takes time ([level 3](#ch-matcher--lazy-measured)) |
-| matches extended backwards, at level 3 only | the step back at every level | at levels 1 and 2 it cost writes 1% to 7% ([no step back](#ch-matcher--hit)) |
+| the greedy matcher of levels 1 and 2 | one lazy step for matches below 20 bytes, and matches extended backwards | the two saved 1.8% of the bytes for about 1.7 µs per page on the A76 ([below](#ch-decisions--greedy3)) |
+| the fixed table picked from every 11th literal | every literal priced in all 8 tables | 3458 fewer instructions per page for 0.1% more bytes, together with the slots ([the sample](#ch-literals-enc--sample)) |
 | the same format and decoder at every level | a format per level | one decoder and one specification for all levels |
-| a table of the page's own, only from 512 literals on and where it saves {{own.enc.saves_min}} bytes | a table on every page, or from 16 bytes saved | the description costs bytes, and building a decode table for every read costs time; 32 instead of 16 bytes gave up 1.07 bytes per page for writes 0.19 µs faster on the A76 and 0.47 µs on the A55, 31st October 2026 ([the thresholds](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)) |
+| a table of the page's own, only from 1280 literals on | from 512 on | 5.9% less time per page in the kernel VM for 1.1% more memory, 20th December 2026 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)) |
+| and only where it saves {{own.enc.saves_min}} bytes | a table on every page, or from 16 bytes saved | the description costs bytes, and building a decode table for every read costs time; 32 instead of 16 bytes gave up 1.07 bytes per page for writes 0.19 µs faster on the A76 and 0.47 µs on the A55, 31st October 2026 ([the thresholds](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)) |
 | the entropy first, then the code | building the code on every page | many pages leave after one pass over 256 counts ([the estimate](#ch-literals-enc--entropy)) |
 | code lengths from $f \cdot 2^l \ge n$, repaired in 16 buckets | a Huffman code | no sort and no tree; a few bits more on some pages |
 | the description in byte order, in a fixed code `OWN` | 256 lengths, or the bytes and their lengths | a byte value costs no bits, only its length ([Part IV](#ch-format--own)) |
@@ -733,12 +745,29 @@ width in `OWN` and then its bits ([Part IV](#ch-format--own)). The last two ways
 The literal table of the page's own was tried three times before and not kept, for the reasons
 [below](#ch-decisions--not-kept): it cost too much time for what it saved, and it was a second way to
 code the literals, with its own rules for an invalid page, in the decoder and in both reference
-decoders. This time it came together with the lazy matcher as one level, and the result above is what
-changed the decision: `zstd` 3's memory, one end of the project's goal
+decoders. This time it came together with a lazy matcher as one level, and what it stored changed the
+decision: `zstd` 3's memory, one end of the project's goal
 ([plan.md §1.1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#11-the-score-memory-against-time-not-bars)).
 The cost is in the code: `own_code()`, `own_lengths()` and their helpers in the encoder, `build_own()`,
 and `read_own_table()` in the decoder, which parses one more structure of untrusted input; the fuzzers and
 the reference decoders cover it like the rest.
+
+### Level 3 without its lazy step {#ch-decisions--greedy3}
+
+On 22nd December 2026 level 3 gave up three things, on the ten samples 882.9 instead of 864.9 bytes per
+page, 2.1% more. In the Mi 9T's kernel writes got 14% faster on the A76 and 10% on the A55:
+
+- **The lazy step and the step back.** They cost about 1.7 µs per page on the A76, from mispredicted
+  branches, for 1.8% of the bytes ([what they did](#ch-matcher--lazy)). That is 10 bytes per µs, where the step from level 2 to the level 3
+  without them gives 26. The project keeps what gives more bytes per µs than its neighbours on the hull.
+- **Exact prices for the literals.** The sample and the slots of level 2 took their place.
+- **Deltas that save little.** A delta was taken if it saved 1 bit of its sample, which is mostly the
+  sample's error. It now has to save {{delta.penalty}} bits, about 58 bytes per page.
+
+All levels now have one matcher, `seqlz_match_block()`, and the encoder is shorter. The price is
+memory. On one of the two desktop samples above it put level 3 behind `zstd` 3; on the other level 3 was
+behind already
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 
 ## Level 3 stores its literals as deltas, first as XORs {#ch-decisions--deltas}
 
@@ -784,11 +813,11 @@ within the noise
 | decision | instead of | why |
 | --- | --- | --- |
 | the literal minus the byte, modulo 256 | the literal XOR the byte | 873.6 bytes per page against 881.0 on 21st October, for reads 0.13 to 0.24 µs slower on the A76 |
-| every literal at least `x` bytes into the page is a delta, for all three | the byte 4 and 8 before from the 5th and 9th literal of a sequence on | 869.7 bytes per page against 873.6, a rule of one sentence, one path in `undelta_fast()` |
+| every literal at least `x` bytes into the page is a delta, for all three | the byte 4 and 8 before from the 5th and 9th literal of a sequence on | 869.7 bytes per page against 873.6, a rule of one sentence, one path in `copy_undelta_fast()` |
 | the same three choices: 4 back, 8 back, the last offset | other distances, more choices, Paeth and gradient predictors | of 131 transforms, each counted on every page, all 131 with the same pricing saved 7.6 bytes per page against the XOR, the three subtractions 7.4 |
 | one choice per page, in a byte of the header | a XOR per literal lane, with a literal table per lane ("format 3", 8 streams of lanes) | the lanes gave less, 896.5 bytes per page on the same ten samples against 880.7, both as stored after a recompression from `seqlz-1`, for more code; the size came from the XOR, not from the lanes |
 | that byte right after byte 2, before the sizes | after the sizes, as the first form had it | the header reads in order: byte 2 says whether the byte is there, and it comes next; the same bytes per page, and one add in the decoder either way |
-| priced with the fixed tables' sums of `lit_cost`, every {{delta.step}}th literal | every literal, every 5th | every literal made pages almost no smaller and the encoder slower; every 11th instead of every 5th made pages 0.08% larger and level 3's writes 2.5% to 3.1% faster on the Mi 9T, 31st October 2026 ([`DELTA_STEP`](#f-seqlz_compress_literals-c-b372), [explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept)) |
+| priced with the fixed tables' sums of `lit_cost`, every {{delta.step}}th literal | every literal, every 5th, every 11th | every literal made pages almost no smaller and the encoder slower; {{delta.step}} instead of 11 came on 20th December 2026 ([`DELTA_STEP`](#ch-literals-enc--delta-step)); every 11th instead of every 5th made pages 0.08% larger and level 3's writes 2.5% to 3.1% faster on the Mi 9T, 31st October 2026 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept)) |
 | a prime step | every 4th | every 4th is the same byte of each 4- or 8-byte field, and made pages 1.0 byte larger |
 | where the deltas stay raw, the literals stay raw | a second try of the literals as they are, with the fixed tables and a table of their own | it saved 0.71 bytes per page, for writes 0.39 µs slower on the A76 and 0.93 µs on the A55 in zram in the Mi 9T's kernel, 24th October 2026 ([`seqlz_code_own()`](#ch-literals-enc--code-own)) |
 | the records and the deltas in copies of the loops for level 3 | a test for every sequence in the loops all levels share | the test made levels 1 and 2 about 6% slower to write on the A76, and slower to read ([the two receivers](#ch-encoder--wrappers), [the two copies of the loop](#ch-decode--deltas)) |
@@ -797,7 +826,7 @@ within the noise
 | for an offset below 4, the smallest multiple of it that is 4 or more, 4 or 6 | the offset as it is | the decoder adds 4 or 8 bytes at a time ([`seqlz_delta_last()`](#ch-internal--delta-last)) |
 
 The cost is in the code as much as in the time: a second copy of the decoder's loop, `undelta_literals()`,
-`undelta_fast()`, `undelta16()`, `add4()` and `add8()`, one more field of untrusted input, and in the
+`copy_undelta_fast()`, `undelta16()`, `add4()` and `add8()`, one more field of untrusted input, and in the
 encoder the records, `seqlz_delta_literals()`, `sub_bytes()` and a second matching pass for a page that
 does not fit with its records. Their branches cost reads too: on a page with deltas level 3
 mispredicted 49.5 more branches per page on the Mi 9T's A76 and 91.6 more on its A55 than on the same
@@ -931,8 +960,10 @@ cost on all pages of the desktop's and the phone's zram
    ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#per-page-its-own-literal-table-and-one-of-4-token-tables-measured-not-kept)).
    Level 3 has one, and with it and a lazy step it stored pages as small as `zstd` 3 on the Mi 9T on
    15th October, in less than half its time to write ([above](#ch-decisions--level3)); since 21st
-   October it also stores its literals as deltas, 5.0% fewer bytes on ten samples, and in the kernel VM
-   on 22nd October it stores 3.8% less than `zstd` 3 ([above](#ch-decisions--deltas)).
+   October it also stores its literals as deltas, 5.0% fewer bytes on ten samples
+   ([above](#ch-decisions--deltas)). The lazy step is gone since 22nd December, and level 3 stores 1.3%
+   less than `zstd` 3 in the kernel VM, in 57% of its time
+   ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
 3. **Adaptive sequence coding.** `zstd` codes `ll`, `ml` and the offset with three tables it can build for
    the data, three lookups per sequence; seqlz's one fixed token table keeps its decoder fast. The offsets
    are the clearest loss: as plain bits they cost 18 bytes per page, 2%, above their entropy

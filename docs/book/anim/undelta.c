@@ -3,8 +3,9 @@
  * undelta.c: the data of the animation "undelta" in chapter 13. The page of counters of pages.h, which
  * level 3 stores with SEQLZ_DELTA_4, decoded by the real seqlz_decompress(), with a hook on its stores of
  * 4 bytes: in seqlz_decompress.c only add4() makes them. Prints, as JSON, the first two sequences and
- * the first W bytes of the page step by step: the deltas as the copy left them, after each add4() and
- * the matches. Fails if the decoder took another path than the text says.
+ * the first W bytes of the page step by step: the deltas as the slow path's copy left them, for the fast
+ * path as they are in the scratch, which it reads them from, after each add4() and the matches. Fails if
+ * the decoder took another path than the text says.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,14 +101,14 @@ int main(void) {
     /*
      * the decoder's add4() calls in the first W bytes: the first sequence's words from byte 4 in steps of
      * 16 bytes up to the step that holds its last literal, as the page has room past them, then
-     * undelta_fast()'s four at the second sequence, whatever its nl
+     * copy_undelta_fast()'s four at the second sequence, whatever its nl
      */
     for (k = 4; k < 4 + (seqs[0].ll - 4 + 15) / 16 * 16; k += 4)
         if (h >= n_hook || hook_at[h++] != k)
             fail("the first sequence's words are not add4() in steps of 16 from byte 4 on");
     for (k = 0; k < 16; k += 4)
         if (h >= n_hook || hook_at[h++] != seqs[1].pos + k)
-            fail("the second sequence is not undelta_fast()'s four add4()");
+            fail("the second sequence is not copy_undelta_fast()'s four add4()");
     if (h != n_hook)
         fail("more add4() than the figure shows");
 
@@ -120,15 +121,18 @@ int main(void) {
     for (s = 0; s < 2; s++) {
         const unsigned int pos = seqs[s].pos, ll = seqs[s].ll;
 
-        /* the copy: what the page held at the first add4() of the sequence, the deltas and past them */
+        /*
+         * the slow path's copy: what the page held at the first add4() of the sequence, the deltas and past
+         * them; the fast path does not copy, so its 16 bytes are the scratch's
+         */
         end = s == 0 ? (ll + 15) / 16 * 16 : pos + 16;
         for (i = pos; i < end; i++) {
-            cur_b[i] = hook_before[h][i];
+            cur_b[i] = scratch[lit + i - pos];
             cur_c[i] = i < pos + ll ? DELTA : SPARE;
-            if (cur_b[i] != scratch[lit + i - pos])
+            if (s == 0 && cur_b[i] != hook_before[h][i])
                 fail("the copy is not the decoder's literals");
         }
-        frame("copy", s, pos, end - pos, -1);
+        frame(s == 0 ? "copy" : "load", s, pos, end - pos, -1);
         k = 0;
         if (pos < dist) {
             k = dist - pos;

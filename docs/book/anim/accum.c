@@ -104,7 +104,7 @@ static void traced(struct drv* D, unsigned int ll, unsigned int ml, unsigned int
 
     cls = seqlz_off_class(off, e->last, &raw_bits);
     tok = seqlz_token(ll, ml, cls);
-    esc = seqlz_tables.token.enc[tok] == 0;
+    esc = seqlz_default_lengths.token[tok] == 0;
     code = token_code(tok, &tlen);
     offv = (off >> SEQLZ_OFF_SHIFT(cls)) & (0U - (cls != 0));
     printf("%s{\"seq\":%u,\"op\":\"seq\",\"ll\":%u,\"ml\":%u,\"off\":%u,\"cls\":%u,\"tok\":%u,"

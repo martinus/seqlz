@@ -43,7 +43,7 @@ link to the code of each step.
 <a href="#ch-literals-enc"><rect class="fill-sheet" x="536" y="74" width="174" height="92" rx="4" stroke="currentColor" stroke-width="1"/>
 <text x="623.0" y="92" font-size="12.5" text-anchor="middle" font-weight="700">literal coder</text>
 <g class="acc"><text x="623.0" y="107" font-size="11" text-anchor="middle">seqlz_compress_literals.c</text></g>
-<text x="623.0" y="124" font-size="11" text-anchor="middle">code_sampled()</text>
+<text x="623.0" y="124" font-size="11" text-anchor="middle">code_slots()</text>
 <text x="623.0" y="138" font-size="11" text-anchor="middle">levels 2 and 3</text>
 </a>
 <path d="M90 120 L110 120" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#map-arrow)"/>
@@ -117,12 +117,11 @@ Level 2 adds a third step ([Part III](#part-level-2)). **The literal coder**
 {{ch11.sample.step}}th literal, takes the one with the fewest bits, and writes the literals as 8
 streams of Huffman codes over the raw ones, where that saves enough ([the rule](#ch-literals-enc--rule)).
 
-Level 3 does more in each step ([Part IV](#part-level-3)): the matcher looks one position further and
-extends a match backwards ([level 3](#ch-matcher--lazy)), the encoder writes a record of each
-sequence's literals behind them ([records](#ch-encoder--records)), and the literal coder prices every literal of a
-page that may get a literal table of its own or deltas. It may build that table and may store the
-literals as deltas to an earlier byte
-([own table](#ch-literals-enc--own), [deltas](#ch-literals-enc--deltas)). All levels write the one
+Level 3 does more with the literals ([Part IV](#part-level-3)). The matcher finds the same sequences, and
+the encoder writes a record of each sequence's literals behind them ([records](#ch-encoder--records)). From
+those the literal coder may store the literals as deltas to an earlier byte
+([deltas](#ch-literals-enc--deltas)), and on a page with {{own.enc.min_lits}} literals or more it may
+build a literal table for this page alone ([own table](#ch-literals-enc--own)). All levels write the one
 format of [chapter 4](#ch-format): a header, the literals raw or as 8 streams, then the bitstream of
 the sequences.
 
@@ -178,7 +177,7 @@ them.
 | How does `src/` become kernel code? | [port.py](#ch-zram-glue--port) | II |
 | How does a page pick one of the 8 fixed literal tables? | [the sample](#ch-literals-enc--sample), [the rule](#ch-literals-enc--rule) | III |
 | Why 8 streams of literals? | [chains](#ch-cpu--chains), [8 side by side](#ch-literals-dec--cost) | I, III |
-| How does level 3 price the tables, and when does a page get a literal table of its own? | [pricing](#ch-literals-enc--pricing), [the choice](#ch-literals-enc--choice), [own table](#ch-literals-enc--own) | IV |
+| When does a page get a literal table of its own at level 3? | [which pages may try](#ch-literals-enc--the-work-memory), [the choice](#ch-literals-enc--choice), [own table](#ch-literals-enc--own) | IV |
 | What are the deltas, and where are they undone? | [format](#ch-format--deltas), [encoder](#ch-literals-enc--deltas), [decoder](#ch-literals-dec--undelta) | IV |
 | What does one real page look like at each step? | [chapter 5](#ch-trace) | V |
 | Why is it built this way and not another? | [chapter 6](#ch-decisions) | V |

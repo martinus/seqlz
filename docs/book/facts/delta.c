@@ -2,18 +2,18 @@
 /*
  * delta.c: the facts of level 3's literals as deltas, for chapters 4, 6, 7, 10, 11, 13 and 14. It includes
  * seqlz_compress.c and seqlz_decompress.c to reach the encoder's records, seqlz_delta_literals(),
- * seqlz_code_literals() and undelta_fast():
+ * seqlz_code_own() and copy_undelta_fast():
  *   delta.sub.*, delta.add.*               sub_bytes() and add8() on one example, step by step
  *   delta.lane.<row>.<byte>, delta.lane.*  sub_bytes() lane by lane on a word of chapter 13's page of
  *                                          counters, and which lanes borrow or have bit 7 set
- *   delta.step, delta.penalty, delta.rec   DELTA_STEP, DELTA_HDR_BITS: the delta's byte in sums of
- *                                          every DELTA_STEP-th literal, LIT_REC
+ *   delta.step, delta.penalty, delta.rec   DELTA_STEP, DELTA_SAVES_BITS: what a delta has to save
+ *                                          in sums of every DELTA_STEP-th literal, LIT_REC
  *   delta.last.N                           seqlz_delta_last(N)
  *   delta.ptr.*                            chapter 9's page of pointers at level 3: its records, the
  *                                          number after the first with the offset 8 before, the
  *                                          prices of the four choices, the literals plain and as
  *                                          deltas, the pages of levels 2 and 3 and of level 3 without
- *                                          deltas, and undelta_fast() with the picked delta on its
+ *                                          deltas, and copy_undelta_fast() with the picked delta on its
  *                                          second sequence;
  *                                          delta.ptr.xor.* the same literals XORed instead
  */
@@ -66,7 +66,8 @@ int main(void) {
     u8* p;
 
     fact_num("delta.step", DELTA_STEP);
-    fact_num("delta.penalty", DELTA_HDR_BITS);
+    fact_num("delta.penalty", DELTA_SAVES_BITS);
+    fact_num("delta.saves_bytes", DELTA_SAVES_BITS * DELTA_STEP / 8U);
     fact_num("delta.rec", LIT_REC);
     {
         /*
@@ -87,7 +88,7 @@ int main(void) {
         fact_x64("delta.sub.plain", a - b);
         put_unaligned_le64(b, w);
         put_unaligned_le64(r, w + 8);
-        add8(w + 8, 8);
+        add8(w + 8, w + 8, 8);
         fact_x64("delta.add.a_lo", r & low);
         fact_x64("delta.add.b_lo", b & low);
         fact_x64("delta.add.sum", (r & low) + (b & low));
@@ -220,7 +221,7 @@ int main(void) {
         for (x = 0; x < 4; x++) {
             price[x] = ~0U;
             for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-                unsigned int b = sum[x][k] + (x ? DELTA_HDR_BITS : 0U);
+                unsigned int b = sum[x][k] + (x ? DELTA_SAVES_BITS : 0U);
 
                 if (b < price[x]) {
                     price[x] = b;
@@ -300,13 +301,13 @@ int main(void) {
         encoder_init(&e, d2, sizeof(d2), page + SEQLZ_BLOCK_SIZE);
         seqlz_match_block(st.table, page, true, &e);
         raw = encoder_finish(&e, d2, sizeof(d2));
-        n0 = seqlz_code_own(d2, raw, &st, 0);
+        n0 = seqlz_code_own(d2, raw, sizeof(d2), &st, 0);
         fact_num("delta.ptr.l3plain.len", n0);
     }
 
     /*
-     * undelta_fast() on the second sequence, as the fast path calls it: the page up to the sequence,
-     * then 16 bytes copied from the deltas at d
+     * copy_undelta_fast() on the second sequence, as the fast path calls it: the page up to the
+     * sequence, and its 16 bytes of deltas
      */
     {
         u8 buf[SEQLZ_BLOCK_SIZE];
@@ -316,13 +317,12 @@ int main(void) {
 
         n = rec_pos[1];
         memcpy(buf, page, n);
-        memcpy(buf + n, deltas + rec_ll[0], 16);
-        fact_hex("delta.ptr.fast.before", buf + n, 8);
+        fact_hex("delta.ptr.fast.before", deltas + rec_ll[0], 8);
         fact_hex("delta.ptr.fast.ref", buf + n - dist, 8);
-        undelta_fast(fixed, buf + n, buf, buf + SEQLZ_BLOCK_SIZE, rec_ll[1], rec_last[1]);
+        copy_undelta_fast(fixed, buf + n, deltas + rec_ll[0], buf, buf + SEQLZ_BLOCK_SIZE, rec_ll[1], rec_last[1]);
         fact_hex("delta.ptr.fast.after", buf + n, 8);
         if (memcmp(buf + n, page + n, rec_ll[1]))
-            fail("undelta_fast() does not give the page's bytes back");
+            fail("copy_undelta_fast() does not give the page's bytes back");
     }
     facts_end();
     return 0;

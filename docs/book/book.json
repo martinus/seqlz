@@ -1,5 +1,5 @@
 {
-  "src": "eda0244ea7fee140dc2f0591d23c6a031dc9d079",
+  "src": "8e08cb6a58a2fea766a90024180a00241096e4a0",
   "parts": [
     {
       "chapters": [
@@ -45,10 +45,10 @@
       ]
     },
     {
-      "id": "part-level-3", "label": "Part IV", "level": 3, "title": "Level 3: a lazy matcher, deltas, a table of the page's own",
-      "intro": "What level 3 adds to level 2: a lazy step and a step back in the matcher, the literals as deltas to earlier bytes of the page, and a literal table of the page's own where that saves more. Most of it is a block at the end of the literal coder and its decoder; the other files get the hooks.",
+      "id": "part-level-3", "label": "Part IV", "level": 3, "title": "Level 3: deltas, a table of the page's own",
+      "intro": "What level 3 adds to level 2: the literals as deltas to earlier bytes of the page, and a literal table of the page's own where that saves more. Most of it is a block at the end of the literal coder and its decoder; the other files get the hooks.",
       "code": [
-        {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_match.h", "src/seqlz_encoder.h", "src/seqlz_compress_literals.c"]},
+        {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_encoder.h", "src/seqlz_compress_literals.c"]},
         {"group": "read", "title": "reading a page", "files": ["src/seqlz_decompress.c", "src/seqlz_decompress_literals.c"]},
         {"group": "below", "title": "what both use", "files": ["src/linux/seqlz.h", "src/seqlz.h", "src/seqlz_format.h", "src/seqlz_internal.h", "src/seqlz_tables.h", "src/seqlz_codes.c", "src/seqlz_lengths.c", "src/seqlz_lengths.h", "src/seqlz_harness.c"]}
       ],

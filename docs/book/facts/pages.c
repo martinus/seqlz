@@ -39,13 +39,8 @@ static void page_facts(const char* name, void (*make)(u8*)) {
         unsigned int raw, cls = seqlz_off_class(seq[i].offset, last, &raw);
         unsigned int tok = seqlz_token(seq[i].literals, seq[i].match, cls), te = t->token.enc[tok];
 
-        if (te)
-            bits += te >> TOK_ENC_LEN_AT;
-        else {
-            bits += (t->token.enc[SEQLZ_ESCAPE] >> TOK_ENC_LEN_AT) + SEQLZ_ESCAPE_BITS;
-            escapes++;
-        }
-        bits += raw;
+        escapes += !seqlz_default_lengths.token[tok];
+        bits += (te >> TOK_ENC_LEN_AT) + raw;
         if (seq[i].literals >= SEQLZ_LL_CAP) {
             bits += value_len(&t->ll, seq[i].literals - SEQLZ_LL_CAP);
             values++;

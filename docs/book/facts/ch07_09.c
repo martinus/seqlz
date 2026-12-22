@@ -578,53 +578,6 @@ static void ch09(void) {
         }
         pos += seq[k].literals + seq[k].match;
     }
-    /* level 3 on the same page: the match at 400 extended backwards over 398 and 399 */
-    n = seqlz_find(&st, page, seq, SEQLZ_LEVEL_OWN);
-    for (k = 0, pos = 0, first = 0; k < n; k++) {
-        unsigned int at_match = pos + seq[k].literals;
-
-        if (seq[k].match && at_match <= 400 && at_match + seq[k].match > 400) {
-            fact_num("ch09.rnd3.seq.ll", seq[k].literals);
-            fact_num("ch09.rnd3.seq.ml", seq[k].match);
-            fact_num("ch09.rnd3.seq.off", seq[k].offset);
-            fact_num("ch09.rnd3.seq.at", at_match);
-            first = 1;
-        }
-        pos += seq[k].literals + seq[k].match;
-    }
-    if (!first)
-        exit(1);
-    fact_num("ch09.lazy_len", SEQLZ_LAZY_LEN);
-
-    /*
-     * the page of the lazy step: random bytes as random_page() without its copies; 100 to 104 the
-     * byte 0x5a and the 4 bytes at 21, 105 not the byte at 25; at 199 the byte 0x5a, then the 31
-     * bytes of 21 to 51
-     */
-    for (k = 0, pos = 12345; k < SEQLZ_BLOCK_SIZE; k++) {
-        pos = pos * 1103515245U + 12345U;
-        page[k] = (u8)(pos >> 16);
-    }
-    page[100] = 0x5a;
-    memcpy(page + 101, page + 21, 4);
-    page[105] = (u8)(page[25] ^ 0xff);
-    page[199] = 0x5a;
-    memcpy(page + 200, page + 21, 31);
-    if (page[20] == 0x5a)
-        page[20] ^= 1;
-    for (pos = 2; pos <= 3; pos++) {
-        unsigned int level = pos, i;
-
-        n = seqlz_find(&st, page, seq, level);
-        fact_num(K("ch09.lazy.l%u.seqs", level), n);
-        for (k = 0, i = 0; k + 1 < n; k++) {
-            fact_num(K("ch09.lazy.l%u.%u.at", level, k), i + seq[k].literals);
-            fact_num(K("ch09.lazy.l%u.%u.ll", level, k), seq[k].literals);
-            fact_num(K("ch09.lazy.l%u.%u.ml", level, k), seq[k].match);
-            fact_num(K("ch09.lazy.l%u.%u.off", level, k), seq[k].offset);
-            i += seq[k].literals + seq[k].match;
-        }
-    }
 }
 
 int main(void) {

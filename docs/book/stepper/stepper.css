@@ -1,4 +1,4 @@
-/* the step-through of seqlz_decode(): wider than the text column where the screen has room */
+/* the step-through of seqlz_decompress(): wider than the text column where the screen has room */
 .stepper { --stepw: min(74rem, calc(100vw - var(--rail) - 4rem)); width: var(--stepw); margin: 2rem 0 2rem calc(50% - var(--stepw) / 2);
            border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); font-family: var(--display); }
 body.railhidden .stepper { --stepw: min(74rem, calc(100vw - 4rem)); }

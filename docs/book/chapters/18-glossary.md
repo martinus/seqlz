@@ -17,7 +17,7 @@ sense given here.
 - **coded literals**: literals written as Huffman codes of one literal table in 8 streams, from level 2
   on where that saves $\frac{1}{16}$ of them plus {{ch15.coded_min}} bytes, at level 3
   {{ch11.coded_min_own}}.
-  [`code_sampled()`](#ch-literals-enc)
+  [`seqlz_code_literals()`](#ch-literals-enc)
 - **complete**: a prefix code whose codes use up every bit pattern, Kraft sum 1, so a decode table has no
   empty entry. [Chapter 2](#ch-compression--complete)
 - **decoder, encoder, matcher**: the matcher finds the matches of a page (`src/seqlz_match.h`), the encoder
@@ -38,7 +38,8 @@ sense given here.
 - **fast path**: the decoder's path for a sequence without a length value and with room at every end:
   fixed copies, no loop, no checks. [The fast path](#ch-decode--fast)
 - **greedy, lazy matching**: a greedy matcher takes the first match it finds; lazy matching checks whether
-  the next position starts a longer one, which seqlz does at level 3 only. [The matcher](#ch-matcher--plan)
+  the next position starts a longer one, the **lazy step**, which seqlz's level 3 did until December 2026.
+  [The matcher](#ch-matcher--plan), [why it went](#ch-matcher--lazy)
 - **hash table**: the matcher's {{ch17.hash_slots}} slots of 2 bytes, cleared for each page, the newest
   position per hash of 5 bytes. [The table](#ch-matcher--state)
 - **header**: the u16 with the literal count and a flag, and with coded literals byte 2, with deltas the
@@ -54,8 +55,6 @@ sense given here.
   `ml` table and plain bits. [Chapter 4](#ch-format--length-values)
 - **literal, match, offset**: a literal is a byte stored as it is; a match copies `ml` bytes from `offset`
   bytes back. [Chapter 2](#ch-compression--lz77)
-- **lazy step**: a look at the next position before a match is taken, for a longer one there; level 3
-  does it for matches below 20 bytes. [Level 3](#ch-matcher--lazy)
 - **literal table**: one of the 8 fixed tables for coded literals, or a page's own table; a page uses
   one. Not related to the 8 streams. [`seqlz_lengths.h`](#f-seqlz_lengths-h)
 - **`ll`, `ml`**: literal length and match length of a sequence, `ml` 4 or more.
@@ -114,7 +113,7 @@ sense given here.
 - **`EXPORT_SYMBOL_GPL`**: makes a function callable from modules with a GPL-compatible licence.
   [The export](#ch-zram-glue--api)
 - **`FORTIFY_SOURCE`**: a kernel option that checks the sizes of `memcpy()` and its relatives, and can
-  make each a call; seqlz's short copies use `__builtin_memcpy()`. [Why](#f-seqlz_internal-h-b20)
+  make each a call; seqlz's short copies use `__builtin_memcpy()`. [Why](#f-seqlz_internal-h-b17)
 - **fuzz target**: a function's entry point for a fuzzer, libFuzzer or AFL++, which feeds it millions of
   mutated inputs. [seqlz's fuzzers](#ch-zram-glue--fuzzing)
 - **host program**: a program that the kernel's build compiles for the build machine and runs, e.g. to
@@ -193,7 +192,7 @@ sense given here.
 - **seqlz**: the codec, one format with three levels of the compressor and one decoder; also the
   project, its binaries `seqlz-*` and its options `SEQLZ_*`. [Preface](#preface)
 - **`seqlz-1`, `seqlz-2`, `seqlz-3`**: seqlz at levels 1 to 3: raw literals; coded literals where they
-  pay; and also a lazy step, a table of the page's own and literals as deltas. [`seqlz_compress_block()`](#ch-encoder--entry),
+  pay; and also a table of the page's own and literals as deltas. [`seqlz_compress_block()`](#ch-encoder--entry),
   [`seqlz_compress_literals.c`](#f-seqlz_compress_literals-c)
 - **`seqlz-opt`**: an optimal parser for the same format, for zram's recompression, removed.
   [Chapter 6](#ch-decisions--not-kept)

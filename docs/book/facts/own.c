@@ -225,7 +225,7 @@ static unsigned int read_description(const u8* p, u8* len, unsigned int* rows) {
 static const u8* text_facts(const struct seqlz_tables* t, unsigned int* d_out) {
     static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], len[256];
     static struct seqlz_state st;
-    struct own_work* w = own_work(&st);
+    struct own_work* w = state_own_work(&st);
     unsigned int n, h, b2, wdt, d, rows, used, k, nb = 0, sum = 0, s[SEQLZ_LIT_STREAMS];
 
     words_page(page);
@@ -270,7 +270,8 @@ static const u8* text_facts(const struct seqlz_tables* t, unsigned int* d_out) {
     fact_num("own.text.b_bytes", n - SEQLZ_LIT_HEADER(wdt) - d - sum);
     for (k = 0; k < 256; k++)
         if (len[k]) {
-            if (len[k] != w->len[k])
+            /* w->len is gone, code_slots() wrote streams over it; the codes have the lengths too */
+            if (len[k] != (w->enc[k] & 0xffU))
                 fail("the description does not say the encoder's lengths");
             fact_num(key("own.text.clen.%02x", k), len[k]);
             fact_str(key("own.text.code.%02x", k), bin(w->enc[k] >> 8, len[k]));
@@ -284,9 +285,8 @@ static void encoder_facts(const struct seqlz_tables* t) {
     static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
     static const u8 shown[] = {' ', 'a', 'd', 'e', 'l', 'n', 'u'};
-    struct own_work* w = own_work(&st);
-    u64 even[SEQLZ_LIT_STREAMS] = {0}, odd[SEQLZ_LIT_STREAMS] = {0};
-    unsigned int n_lit, bits = ~0U, set = 0, j, k, coded = 0, sizes[SEQLZ_LIT_STREAMS], width, header, d, est;
+    struct own_work* w = state_own_work(&st);
+    unsigned int n_lit, bits, set, k, coded, est_coded, own_est, sizes[SEQLZ_LIT_STREAMS], width, header, d, est;
     unsigned int h = 0, n = 0, space0 = 0, own_coded, own_width, init_len[256] = {0}, own_bits = 0;
     const u8* lits;
 
@@ -295,32 +295,24 @@ static void encoder_facts(const struct seqlz_tables* t) {
         fail("the text page does not compress");
     n_lit = get_unaligned_le16(dst);
     lits = dst + SEQLZ_HEADER;
-    /* seqlz_code_literals()' first steps, with the counts for the page's own table */
+    /* seqlz_code_own()'s first steps: the table from the sample, the counts for the page's own */
+    set = lit_sample(lits, n_lit, OWN_SAMPLE_STEP, &est_coded);
     memset(w->freq, 0, sizeof w->freq);
-    lit_sums(lits, n_lit, even, odd, w->freq);
-    for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-        unsigned int b = 0;
-
-        for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-            b += lit_bits(even, odd, j, k);
-        if (b < bits) {
-            bits = b;
-            set = k;
-        }
-    }
-    for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
-        sizes[j] = (lit_bits(even, odd, j, set) + 7U) / 8U;
-        coded += sizes[j];
-    }
+    lit_count(lits, n_lit, w->freq);
+    /* what the fixed table really takes, for the comparison */
+    coded = fact_streams(seqlz_tables.lit[set].enc, lits, n_lit, sizes, &bits);
     width = size_width(sizes);
     header = SEQLZ_LIT_HEADER(width);
+    fact_num("own.enc.sample_step", OWN_SAMPLE_STEP);
+    fact_num("own.enc.est_margin", OWN_EST_MARGIN);
+    fact_num("own.enc.est_saves_min", OWN_EST_SAVES_MIN);
     fact_num("own.enc.n_lit", n_lit);
     fact_num("own.enc.set", set);
     fact_num("own.enc.set_bits", bits);
     fact_num("own.enc.set_coded", coded);
     fact_num("own.enc.set_width", width);
     fact_num("own.enc.set_header", header);
-    fact_num("own.enc.limit", header + coded);
+    fact_num("own.enc.limit", est_coded);
     fact_num("own.enc.freq0.20", w->freq[0][' ']);
     fact_num("own.enc.freq1.20", w->freq[1][' ']);
     fact_num("own.enc.min_lits", OWN_LITERALS_MIN);
@@ -344,7 +336,8 @@ static void encoder_facts(const struct seqlz_tables* t) {
         fact_str("own.enc.pr.nibble", bin(m * 0x0001000200040008ULL >> 48 & 15U, 4));
     }
     /* own_code() itself */
-    d = own_code(w, n_lit, header + coded);
+    own_est = est_coded;
+    d = own_code(w, n_lit, &own_est);
     if (!d)
         fail("own_code() gives the text page no table");
     for (k = 0; k < 256; k++)
@@ -362,19 +355,22 @@ static void encoder_facts(const struct seqlz_tables* t) {
     fact_num("own.enc.h_bytes", h / 2048U);
     fact_num("own.enc.desc_est", n * 115U / 256U);
     fact_num("own.enc.est", est);
-    fact_num("own.enc.est_lhs", est + SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + OWN_SAVES_MIN);
+    fact_num("own.enc.est_lhs", est + OWN_EST_SAVES_MIN);
     fact_num("own.enc.d", d);
     fact_num("own.enc.bits", own_bits);
     fact_num("own.enc.bits_bytes", own_bits / 8U);
     str("own.enc.bits_per_lit", "%.2f", (double)own_bits / n_lit);
     str("own.enc.set_bits_per_lit", "%.2f", (double)bits / n_lit);
-    fact_num("own.enc.first_lhs", SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MIN) + d + own_bits / 8U + OWN_SAVES_MIN);
-    own_coded = own_sizes(w, lits, n_lit);
-    own_width = size_width(w->sizes);
+    fact_num("own.enc.first_lhs", d + own_bits / 8U + OWN_SAVES_MIN);
+    if (own_est != d + own_bits / 8U)
+        fail("own_code() gives back another size");
+    own_coded = fact_streams(w->enc, lits, n_lit, sizes, &k);
+    if (k != own_bits)
+        fail("the codes do not have the lengths of own_lengths()");
+    own_width = size_width(sizes);
     fact_num("own.enc.own_coded", own_coded);
     fact_num("own.enc.own_width", own_width);
     fact_num("own.enc.own_header", SEQLZ_LIT_HEADER(own_width));
-    fact_num("own.enc.second_lhs", SEQLZ_LIT_HEADER(own_width) + d + own_coded + OWN_SAVES_MIN);
     fact_num("own.enc.total", SEQLZ_LIT_HEADER(own_width) + d + own_coded);
     fact_num("own.enc.fixed_total", header + coded);
     /*

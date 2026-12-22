@@ -1,8 +1,9 @@
 /*
  * The deltas of a page's first two sequences turned back into literals, as seqlz_decode() does it at
  * level 3 with SEQLZ_DELTA_4: the copy, undelta_literals() word by word in steps of 16 bytes, the match,
- * then undelta_fast() on the 16 bytes of the fast path. Data: anim/undelta.c, the real decoder with a
- * hook on add4(): every byte drawn is one the decoder had in the page at that step.
+ * then copy_undelta_fast() on the 16 bytes of the fast path. Data: anim/undelta.c, the real decoder with a
+ * hook on add4(): every byte drawn is one the decoder had in the page at that step, or a delta the fast
+ * path reads from the scratch.
  */
 BookAnim.define('undelta', function (ctx) {
   var D = ctx.data, F = D.frames, N = D.w, DIST = D.dist;
@@ -59,7 +60,7 @@ BookAnim.define('undelta', function (ctx) {
 
   // on a phone two columns: delta and literal, then what was copied past the literals and match
   function legend() {
-    var items = [[DELTA, 'delta'], [LIT, 'literal'], [SPARE, 'copied past the literals'], [MATCH, 'match']];
+    var items = [[DELTA, 'delta'], [LIT, 'literal'], [SPARE, 'past the literals'], [MATCH, 'match']];
     var y = H - (ctx.narrow ? 32 : 10), x = X0;
     items.forEach(function (it, j) {
       if (ctx.narrow) { x = j % 2 ? 200 : 4; y = H - (j < 2 ? 32 : 12); }
@@ -101,21 +102,21 @@ BookAnim.define('undelta', function (ctx) {
         return head + ': all 4 bytes are past the literals, garbage, which the match writes over. The step of 16 ends here.';
       }
       if (nth === 0)
-        return 'undelta_fast() runs four add4() over the 16 bytes, with no loop and no look at nl. The first adds ' + bytes(f.src, 4) + ', the match before, which the loop copied in full: final bytes.';
+        return 'undelta16() runs four add4() over the 16 bytes, with no loop and no look at nl. The first loads 4 deltas from the scratch, adds ' + bytes(f.src, 4) + ' of the page, the match before, which the loop copied in full, and stores the literals.';
       var lits = Math.max(0, Math.min(4, s.pos + s.ll - f.at));
       if (lits === 4) return head + '. ' + Bytes(f.src, 4) + ' are the word just restored.';
-      if (lits > 0) return head + '. ' + (lits === 1 ? 'Byte ' + f.at + ' is the last literal' : Bytes(f.at, lits) + ' are literals') + '; ' + bytes(f.at + lits, 4 - lits) + ' were copied past the literals, and their sums are garbage.';
-      return head + '. All 4 bytes were copied past the literals: garbage, which nothing reads, as the match comes next.';
+      if (lits > 0) return head + '. ' + (lits === 1 ? 'Byte ' + f.at + ' is the last literal' : Bytes(f.at, lits) + ' are literals') + '; ' + bytes(f.at + lits, 4 - lits) + ' are past the literals, and their sums are garbage.';
+      return head + '. All 4 bytes are past the literals: garbage, which nothing reads, as the match comes next.';
     }
     if (f.kind === 'byte')
       return 'Byte ' + f.at + ' is left, and no word fits: the byte loop adds byte ' + f.src + ', ' + hex(prev[f.at]) + ' + ' + hex(b[f.src]) + ' = ' + hex(b[f.at]) +
         '. The ' + s.ll + ' literals are the page’s bytes again.';
-    if (f.kind === 'copy')
-      return 'The second sequence is ' + s.ll + ' literals at byte ' + s.pos + ' and a match of ' + s.ml + ' bytes: no length value, so the fast path takes it. copy16() copies 16 bytes, the ' + s.ll +
-        ' deltas and ' + spare + ' bytes of the next sequence’s.';
+    if (f.kind === 'load')
+      return 'The second sequence is ' + s.ll + ' literals at byte ' + s.pos + ' and a match of ' + s.ml + ' bytes: no length value, so the fast path takes it, copy_undelta_fast(). It copies nothing first: these 16 bytes, the ' + s.ll +
+        ' deltas and ' + (f.n - s.ll) + ' bytes of the next sequence’s, are still in the scratch, drawn here where their sums go.';
     // the match
     var end = f.at + f.n - 1;
-    return 'The match copies ' + f.n + ' bytes from ' + s.off + ' before, ' + bytes(f.at, Math.min(f.n, N - f.at)) + (end >= N ? ' and on' : '') + ', over every byte copied past the literals.' +
+    return 'The match copies ' + f.n + ' bytes from ' + s.off + ' before, ' + bytes(f.at, Math.min(f.n, N - f.at)) + (end >= N ? ' and on' : '') + ', over every byte written past the literals.' +
       (k === F.length - 1 ? ' The page holds its counters again: ' + counters.join(', ') + '.' : '') +
       (k < F.length - 1 && counters[Math.floor(f.at / 4)] === counters[Math.floor(f.at / 4) + 1] ? ' The counter ' + counters[Math.floor(f.at / 4)] + ' is there twice: it did not grow.' : '');
   }
@@ -130,7 +131,7 @@ BookAnim.define('undelta', function (ctx) {
       if (c !== EMPTY) ctx.svg('text', { x: x + (CW - 4) / 2, y: y + 19, 'text-anchor': 'middle', class: c === SPARE ? 'ud-tspare' : c === LIT ? 'ud-tlit' : '', text: hex(f.b[i]) }, gCells);
       if (i % R === 0) ctx.svg('text', { x: X0 - 8, y: y + 18, 'text-anchor': 'end', class: 'ud-key', text: (ctx.narrow ? '' : 'byte ') + i }, gText);
     }
-    if (f.kind !== 'copy') box(f.at, Math.min(f.n, N - f.at), 'ud-cur');
+    if (f.kind !== 'copy' && f.kind !== 'load') box(f.at, Math.min(f.n, N - f.at), 'ud-cur');
     else box(f.at, f.n, 'ud-copy');
     if (f.src >= 0) {
       var n = f.kind === 'match' ? Math.min(f.n, D.seqs[f.seq].off) : f.n;

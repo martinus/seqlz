@@ -14,39 +14,36 @@ which is why most lines here have a measurement behind them.
 
 A reading order that follows the call:
 
-1. [`seqlz_match_block()`](#b121), the matcher, and [its state](#b150).
-2. [One position](#b184): two candidates, one branch. The step-through there runs the real function
+1. [`seqlz_match_block()`](#b77), the matcher, and [its state](#b91).
+2. [One position](#b124): two candidates, one branch. The step-through there runs the real function
    on two pages.
-3. [A hit](#b210): [`seqlz_match_len()`](#b30) counts the match, then
-   [`encode_seq()` and insert](#b230).
-4. [`seqlz_hash5()`](#b19), the hash of the table.
-
-@intro 3
-Level 3 adds two steps to the matcher, both only where `lazy` is true. [`seqlz_lazy()`](#b82) looks one
-position further for a longer match, for matches below `SEQLZ_LAZY_LEN` bytes, and
-[the step back](#b218) extends each match backwards into its literals. Both make pages smaller and
-writes slower. The call of levels 1 and 2 passes `lazy` as the constant `false`, so their copy of the
-matcher has none of this code. `lazy` is also `encode_seq()`'s last argument, `rec`: the lazy copy is
-the one that writes the records for the deltas ([the records](#ch-encoder--records)).
+3. [A hit](#b150): [`seqlz_match_len()`](#b33) counts the match, then
+   [`encode_seq()` and insert](#b153).
+4. [`seqlz_hash5()`](#b17), the hash of the table.
 
 ## The hash
 
-@@ 1-18
+@@ 1-16
 @anchor ch-matcher--file
 A header of inline functions with two includers: `seqlz_compress.c`, where it calls the encoder, and
-`seqlz_harness.c`, where it records the sequences for `seqlz_find()`. It includes the kernel headers
+`seqlz_harness.c`, where it records the sequences for `seqlz_find()`. All levels use the same matcher
+since December 2026 ([level 3's own steps](#ch-matcher--lazy) are gone). It includes the kernel headers
 of what it calls, `<linux/string.h>` for `memset()` and `<linux/unaligned.h>` for the loads, so that it
 builds wherever an encoder is declared before it. The kernel copy, made by
 [`port.py`](book:#ch-zram-glue--what-portpy-changes-in-the-code), pastes the matcher right into
 `seqlz_compress.c`, after the encoder and before its callers; `port.py` takes what follows the last
 include and fails if the header includes a kernel header that `seqlz_compress.c` does not.
 
-@@ 19-29
+@@ 17-32
 The matcher hashes at every position it tries, so the hash has to be cheap: gcc 16.2.1 and clang 22
 at `-O2` fold `v << 24` into the constant, and it is one multiply by `0xcf1bbcdcbb << 24` and one
 shift. `v` comes from the loop, which loads the 8 bytes once per position and also takes from them
-`cur`, the 4 bytes it compares ([one position](#b184)). The top 12 bits and not the low ones,
+`cur`, the 4 bytes it compares ([one position](#b124)). The top 12 bits and not the low ones,
 because a carry only moves up: only the top bits of the product depend on all 40 input bits.
+
+The kernel has a hash of its own for 64-bit values, `hash_64()`, the same multiply and shift with
+another constant. The constant decides which positions share a slot, so which matches are found: with
+`hash_64()` every page would be stored as other bytes.
 
 5 bytes, not 4 as in `lz4`: 5% fewer cycles per page when it came, and today smaller pages at level
 2 too ([measured](#ch-matcher--five-bytes)).
@@ -137,16 +134,21 @@ A hash of 6 bytes went further the same way, fewer cycles for more memory, and w
 
 ## seqlz_match_len()
 
-@@ 30-58
-The callers know that 4 bytes agree, pass `p` and `q` 4 bytes on and add 4 ([a hit](#b210)). In the
+@@ 33-60
+The callers know that 4 bytes agree, pass `p` and `q` 4 bytes on and add 4 ([a hit](#b150)). In the
 XOR, each equal byte is 8 zero bits at the bottom, and the first byte that differs adds 0 to 7 more;
 `ctz(x) >> 3` drops those.
 
-The first round of 16 bytes settles most matches: nearly all below 20 bytes end in it, and those
-were 87% of the matches when it was measured ([measured](#ch-matcher--sixteen)). clang 22 compiles
+Whether a match ends in the first 8 bytes is hard to predict: most do, and many are longer. So the
+first round compares 16 bytes without asking which half differs, and it settles most matches: nearly
+all below 20 bytes end in it, and those were 87% of the matches when it was measured
+([measured](#ch-matcher--sixteen)). clang 22 compiles
 it as the comment says, the pick between the halves a conditional move and `x | x2` the one branch.
 gcc 16.2.1 for x86-64, at `-O2` and inlined in `compress_block()` too, keeps a branch on `x1` and
 loads the second half only when the first agrees.
+
+The comment names `__ffs()`, the kernel's function for the lowest set bit. On x86-64 it is inline
+assembly, so the compiler cannot fold it with the shift after it or choose the instruction itself.
 @more {#ch-matcher--match-len} `L` against `x` in byte 11, step by step
 `__builtin_ctzll()` is one `tzcnt` on x86-64, `rbit` and `clz` on arm64. Say `p` holds
 `ABCDEFGHIJKLMNOP` and `q` holds `ABCDEFGHIJKxMNOP`:
@@ -182,38 +184,15 @@ instead of 8 was 1% slower on the Mi 9T's little core
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
 @end
 
-@@ 59-75
+@@ 61-76
 Then 8 bytes per round, and bytes only within the last 7 of the page. The `>= 16` and `>= 8` keep
 every load inside the page, and `q` is before `p`, so it is inside whenever `p` is. A match may overlap
 its source, e.g. at offset 2 in a page of `ab` repeated: the matcher only reads, and
 [the decoder](book:#ch-decode) has to care.
 
-## Level 3's lazy step
-
-@@ 76-81
-A greedy matcher takes the first match it finds. A lazy one first looks whether the match one byte
-later is longer, and if it is, sends that byte as a literal and takes the later match ([an
-example](#ch-matcher--lazy)). A short match is the one a later match can beat by much, so level 3
-looks only below {{ch09.lazy_len}} bytes; `zlib` has the same limit, `max_lazy_match`, 16 at its
-default level 6. On 31st October 2026, on the ten samples of 20 000 pages, 16 instead of 20 made
-level 3 0.69 bytes per page larger for 0.40% fewer compress instructions, and 28 made it 0.62 bytes
-smaller for 0.47% more (gcc, x86-64, userspace); neither was kept
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-more-encoder-changes-for-level-3-a-gate-before-the-pricing-more-inserts-a-second-lazy-step-seqlz_lazy_len-the-own-tables-estimate-8192-hash-slots-none-kept)).
-
-@@ 82-120
-Is there a longer match one position later? It tries the same two candidates as
-[the loop](#b184), the repeat offset and the table's entry, with the 8 bytes and the hash the loop
-already loaded for `pos + 1`. Both are in the page before `pos + 1`, for the reasons the loop's are
-([the state](#b150)). Only a strictly longer match wins: at the same length, the match at `pos` has one
-literal fewer. The winner moves `pos` on by one and stores it in the table, as the loop would have.
-
-The repeat offset is skipped where the match at `pos` has it already: one position later, that is
-the same match one byte shorter. A branch per candidate is fine here, it runs once per short match.
-@anim lazy Level 3 on a page with three copies in it
-
 ## The matcher
 
-@@ 121-149
+@@ 77-90
 @anchor ch-matcher
 The whole matcher in a few words: a cursor `pos` walks the page from byte 1. At each position it
 makes two guesses where the next 4 bytes were seen before, the repeat offset and the hash table's
@@ -227,8 +206,8 @@ Each sequence goes to `encode_seq()` the moment it is found. In `seqlz_compress.
 of `seqlz_encoder.h`, `__always_inline`, so matching and encoding are one loop. Two passes were 6%
 slower: the encoder's branches lost the history of the matcher's, which predicted them.
 
-`lazy` is level 3's, the paragraph of the comment that begins "With lazy" ([Part IV](#b218)). Levels 1
-and 2 pass the constant `false`, so their copy of the loop has none of that code.
+The matcher does nothing with `with_rec`, it hands it on to `encode_seq()`: level 3 passes `true` for the
+records of its deltas ([the records](#ch-encoder--records)), levels 1 and 2 the constant `false`.
 @more {#ch-matcher--emit} Who calls the matcher, and what it calls
 The matcher calls `encode_seq()` on a `struct seqlz_encoder` by name, as the kernel's copy has it. In
 `seqlz_compress.c` that is the encoder of `seqlz_encoder.h`, and the compiler inlines it into the loop.
@@ -239,9 +218,9 @@ matcher took a callback, `emit_fn`, and a `void *`, constant at every call, so t
 compiler saw which function it was and inlined it too; `port.py` replaced it with the direct call for
 the kernel's copy, and `src/` has the kernel's form since.
 
-`lazy` is a constant at both calls of `seqlz_compress.c`, so each inlined copy of the loop sees a
-constant, and the one for levels 1 and 2 ([`compress_block()`](seqlz_compress.c.html#b16)) has no code
-of level 3 at all. `seqlz_find()` passes it as a variable, where speed does not matter.
+`with_rec` is a constant at both calls of `seqlz_compress.c`, so each inlined copy of the loop sees a
+constant, and the one for levels 1 and 2 ([`compress_block()`](seqlz_compress.c.html#b17)) has no code
+of level 3 at all.
 
 Two passes, the matcher into an array and the encoder over it, took 24 257 instead of 22 848 cycles
 per page, and the mispredictions went from 293 to 319 per page: the encoder's branches lost the
@@ -250,11 +229,10 @@ history of the matcher's branches, which predicted them
 x86-64, 20 000 pages of a desktop dump).
 @end
 @more {#ch-matcher--plan} Why greedy, and why two candidates
-**Greedy.** At levels 1 and 2 the matcher takes the first match it finds, counts how long it is and
-jumps over it. A **lazy** matcher checks whether a match one byte later is longer, a **hash chain**
-keeps every earlier position of a hash and searches them all. `lz4`'s fast mode is greedy the same
-way. Level 3 adds one lazy step for short matches and extends each match backwards, the paragraph of
-the comment that begins "With lazy" ([level 3](#b218)).
+**Greedy.** The matcher takes the first match it finds, counts how long it is and jumps over it. A
+**lazy** matcher checks whether a match one byte later is longer, a **hash chain** keeps every earlier
+position of a hash and searches them all. `lz4`'s fast mode is greedy the same way. Level 3 had one
+lazy step for short matches until December 2026 ([what it was, and why it went](#ch-matcher--lazy)).
 
 One lazy step at every match, taking the next position's candidate if it is longer by 2 bytes or
 more, took 24 808 instead of 20 400 compress cycles per page, 21% more, and `seqlz-1` stayed at 27.0%
@@ -264,7 +242,8 @@ of the page
 by the tables' code lengths with one or two lazy steps, stored pages 3.3% smaller than level 2 for 1.8
 times the time to write, and were not kept
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
-Today's level 3 is cheaper ([Part IV](#ch-matcher--lazy-measured)).
+Today's level 3 searches no harder than level 2 and saves its bytes in the literals
+([Part IV](book:#part-level-3)).
 
 **Two candidates.** One is the **repeat offset**, which needs no lookup and costs 0 offset bits, e.g.
 the same field of an array of structs every 16 or 24 bytes. With today's matcher about 22% of the
@@ -272,7 +251,7 @@ matches on desktop pages use it, and 32% on phone pages (20 000 pages of each du
 same-filled pages left out, measured on 14th October 2026). The other is the last position whose 5
 bytes had the same hash.
 
-**What it misses** is older places, also at level 3. A slot keeps only the newest position, so a
+**What it misses** is older places. A slot keeps only the newest position, so a
 longer match at an older place is not found. More positions per slot and a hash chain were measured,
 and each cost about as much time as it saved bytes
 ([explored-designs.md, "seqlz-fast-lit: one of 8 literal tables per page"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
@@ -294,14 +273,16 @@ commit `055e7b5`). The 3% are from boots with only `lzo-rle` next to it; in boot
 the writes gained 0.05 µs.
 @end
 
-@@ 150-183
+@@ 91-123
 Positions, not pointers: the limit is a constant, and the table stores positions in 2 bytes. `back` is
-the repeat offset as a negative index, so the load is one addressing mode.
+the repeat offset as a negative index, so the load is one addressing mode, `src + pos + back`. `next` is
+there for one compiler: with `src + pos + 1` in the loop, clang 9, which builds the Mi 9T's kernel, made
+a slower loop for levels 1 and 2 once level 3 had the same matcher (commit `a435ac0`).
 
 The table is cleared for every page, so every entry is a position of this page before `pos`, and a
 candidate's bytes load without a check. A slot never written says "position 0", a real candidate. The
 next position's bytes, hash, slot and candidate bytes are loaded one position ahead
-([one position](#b184)).
+([one position](#b124)).
 
 The first of those loads always reads 0, from the table just cleared, and the code says so. It stays a
 load: written as `cand = 0`, the same bytes came out, but clang gave the matcher other registers, and
@@ -341,7 +322,7 @@ against the 4 bytes at 0. The repeat offset is safe the same way: `last` and `po
 match `last` is at most the match's start, and `pos` only grows.
 @end
 
-@@ 184-209
+@@ 124-149
 The path taken most is a miss: two compares of 4 bytes, `pos` stored into its slot, and the values
 loaded ahead for `pos + 1` take their turn. `|` and not `||`, so that both compares are computed and
 one branch decides: with a branch per candidate the matcher mispredicted almost twice as often as
@@ -468,13 +449,12 @@ Fill `page` with your own bytes to see what the matcher makes of them.
 :::
 @end
 
-@@ 210-217
+@@ 150-152
 When both hit, the repeat offset wins, as its offset costs no bits. The match is counted from `pos`,
-4 bytes are known to agree.
+4 bytes are known to agree. `last` is the offset, and the repeat offset for the next positions.
 
-Levels 1 and 2 do not extend matches backwards. That step stood between choosing the candidate and
-counting, and taking it out made writes 1% to 7% faster, for pages at most 0.4% larger at level 2 and
-1.3% at level 1.
+A match is not extended backwards. That step stood between choosing the candidate and counting, and
+taking it out made writes 1% to 7% faster, for pages at most 0.4% larger at level 2 and 1.3% at level 1.
 @more {#ch-matcher--hit} The repeat offset first, and no step back, measured
 Which of the two candidates gives the longer match is not checked. Measured offline on 40 000 zram
 pages of a desktop, always taking the longer of the two made pages about 1 byte larger, and taking the
@@ -484,7 +464,7 @@ table's only when it is longer by more than 2 bytes saved 0.5 bytes per page, fo
 "The longer of the two candidates").
 
 A match can start before the position where it is found, because the positions inside a match are not
-in the table ([the insert](#b230)) and slots are overwritten: when a later place repeats the inside of
+in the table ([the insert](#b153)) and slots are overwritten: when a later place repeats the inside of
 an earlier match, the matcher finds it only from the one position inserted near that match's end.
 [A copy found 2 bytes late](#ch-matcher--late) shows it.
 
@@ -499,65 +479,36 @@ of 34.10 µs on the A55, reads the same
 3.7 bytes more per page. `seqlz-1` loses more, up to 15 bytes per page, 1.3%: a byte outside a match
 costs it a whole byte.
 @end
+@more {#ch-matcher--lazy} Level 3's lazy step and its step back, and why they went
+From 15th October to 22nd December 2026 level 3 searched harder than levels 1 and 2, in two ways. After a
+match of less than 20 bytes at `pos` it looked for a longer one at `pos + 1`, a **lazy step** as in
+`zlib`, and if there was one, the byte at `pos` became a literal. And it kept the step back that levels 1
+and 2 had lost. Both made matches longer and pages smaller.
 
-@@ 218-229
-Level 3 only. First the lazy step, for matches below {{ch09.lazy_len}} bytes
-([`seqlz_lazy()`](#b82)). Then the step back: while the byte before the match equals the byte before
-its source, the match starts one byte earlier. `pos` and `m` move together, so the offset stays.
-`pos > anchor` keeps it out of the sequence before, whose match ended at `anchor`, and `m > 0` keeps
-`src[m - 1]` in the page.
+What they cost is mispredicted branches. Whether the match one byte later is longer, and how far a match
+goes backwards, is close to random, and a miss costs a dozen cycles or more
+([chapter 3](#ch-cpu--branches)). In the Mi 9T's own kernel the two took about 1.7 µs per page on the
+Cortex-A76 for 1.8% of the bytes. That is 10 bytes per µs, where the step from level 2 to the greedy
+level 3 gives 26: whoever wants to spend time on smaller pages gets more for it elsewhere. Forms between
+greedy and lazy, e.g. only the step back or a lazy step only below 5, 6 or 8 bytes, gave no more than 9.9
+bytes per µs, and a lazy step without branches missed less and took more cycles
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 
-The step back is for every match, also for one of {{ch09.lazy_len}} bytes or more that skips the lazy
-step: a long copy can be found late as well as a short one. So it is not in `seqlz_lazy()`, which also
-does not know `anchor`. It comes after the count, where it costs less than before it, where levels 1
-and 2 once had it ([measured](#ch-matcher--hit)).
-@more {#ch-matcher--lazy} Two sequences become one, on an example
-A page of random bytes, as the page of [a copy found 2 bytes late](#ch-matcher--late) without its
-copies, where bytes 100 to 104 are `0x5a` and the 4 bytes at 21, and byte 199 is `0x5a` again,
-followed by a copy of bytes 21 to 51. At 199 the table finds the 5 bytes at 100. Level 2 takes them,
-then finds the rest of the copy right behind:
-
-| level | sequence | literals | match at | `ml` | offset |
-| --- | --- | --- | --- | --- | --- |
-| 2 | 0 | {{ch09.lazy.l2.0.ll}} | {{ch09.lazy.l2.0.at}} | {{ch09.lazy.l2.0.ml}} | {{ch09.lazy.l2.0.off}} |
-| 2 | 1 | {{ch09.lazy.l2.1.ll}} | {{ch09.lazy.l2.1.at}} | {{ch09.lazy.l2.1.ml}} | {{ch09.lazy.l2.1.off}} |
-| 3 | 0 | {{ch09.lazy.l3.0.ll}} | {{ch09.lazy.l3.0.at}} | {{ch09.lazy.l3.0.ml}} | {{ch09.lazy.l3.0.off}} |
-@assert ch09.lazy.l2.seqs == 3 and ch09.lazy.l3.seqs == 2 and ch09.lazy.l2[0].ml < ch09.lazy.l3[0].ml and ch09.lazy.l3[0].at == ch09.lazy.l2[0].at + 1
-
-At level 3 the 5 bytes at 199 are below {{ch09.lazy_len}}, so [`seqlz_lazy()`](#b82) looks at 200,
-where the table has position 21 for the same 5 bytes, and the match there is {{ch09.lazy.l3.0.ml}}
-bytes long. Byte 199 becomes a literal, and one sequence with one token and one offset does what two
-did. The step back finds `0x5a` before 200 but not before 21, and stops.
-
-The extension backwards is the step back that [the measurement](#ch-matcher--hit) took out of levels 1
-and 2. It cost there because it came between choosing the candidate and counting the match. At level
-3 it comes after the count, and after the lazy step, which can move a match one position on and leave
-the byte it passed over to be taken back with the new offset. On the page of
-[a copy found 2 bytes late](#ch-matcher--late) it takes the 2 literals before the match.
-
-The animation under the note of [`seqlz_lazy()`](#b82) has a made-up page where both take bytes: the
-table finds a short match at `pos`, `seqlz_lazy()` a longer one at `pos + 1`, and the step back moves
-that one back past `pos`, into the literals before it. `anim/lazy.c` builds that page and checks each
-match against what `seqlz_find()` returns at levels 2 and 3.
-@end
-@more {#ch-matcher--lazy-measured} The lazy step from 20 bytes on, the step back kept, measured
-On 20 000 pages each of a phone dump and two desktop samples, a lazy step for matches up to
-4 + n bytes saved more bytes the larger n was, and n = 16, the 20 of `SEQLZ_LAZY_LEN`, kept most of
-what a step at every match saves. Without the step back level 3 was 0.69% larger on ten dumps, and in
-userspace on the Mi 9T's Cortex-A76 it wrote 2.1% faster and read 3.5% slower. In the kernel VM the
-lazy step alone was on no hull; with the literal table of the page's own it was. Level 3 as a whole
-wrote a page in about 16 µs against 12 µs at level 2 on the A76, in the phone's own kernel, on 15th
-October 2026. It is cheaper than the levels 3 and 4 with a hash chain before it
-([why greedy](#ch-matcher--plan)): no chain, the lazy step only for matches below 20 bytes, and it came
-together with a literal table of the page's own
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)).
+So all levels have one matcher now, 91 lines shorter, and level 3 differs from level 2 only in what it
+does with the literals. The loss is on desktop pages: on the mean of the ten samples of 20 000 pages level
+3 still takes 3.2% less memory than `zstd` 3, but on two of the three desktop samples it takes more.
 @end
 
-@@ 230-252
-The new repeat offset, then the sequence goes to the encoder; `lazy` goes with it as `rec`, for level
-3's records. Of the skipped positions inside the match, one goes into the table, 2 bytes before its
-end, as `lz4`'s fast mode does: data that repeats once tends to repeat near the end of the last match.
-Every position would be a hash, a load and a store per byte.
+@@ 153-176
+The new repeat offset as the index of the loop, then the sequence goes to the encoder. Of the skipped
+positions inside the match, one goes into the table, 2 bytes before its end, as `lz4`'s fast mode does:
+data that repeats once tends to repeat near the end of the last match. Every position would be a hash,
+a load and a store per byte.
+
+The 8 bytes loaded for that position, `w`, are also the bytes at the new `pos`: shifted down by 16 bits
+they leave 6 of them in `v`. The hash needs 5 and the compares 4, so nobody misses the 2 that are 0. That
+saves a load per match, and the in-order A55 no longer waits for it: writes got 1.3% to 1.6% faster
+there, in the phone's kernel, on 21st December 2026 ([measured](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-faster-its-deltas-priced-per-record-one-load-less-after-a-match-level-3-writes-23-faster-on-the-mi-9ts-a55-kept-4-positions-from-two-loads-and-ten-more-not-kept)).
 
 After the loop the bytes from `anchor` on are the last sequence, literals only, none when a match ran
 to the end. The format has no count of sequences
@@ -591,9 +542,7 @@ copy:
 {{ch09.rnd.399.h}} even holds {{ch09.rnd.399.cand}}, a collision. Position 400 has the bytes of 126,
 the one position inserted, and hits. `seqlz_find()` returns {{ch09.rnd.seq.ll}} literals, 398 and
 399 among them, and a match of {{ch09.rnd.seq.ml}} at offset {{ch09.rnd.seq.off}}, starting at
-{{ch09.rnd.seq.at}}. The copy started 2 bytes earlier, and those 2 bytes are literals: at levels 1 and 2
-the matcher does not step back, [the note on a hit](#b210) says why. At level 3 it does, and
-`seqlz_find(&st, page, seq, 3)` returns {{ch09.rnd3.seq.ll}} literals and a match of
-{{ch09.rnd3.seq.ml}} at {{ch09.rnd3.seq.at}}, the whole copy.
-@assert ch09.rnd.seq.at == 400 and ch09.rnd.seq.ml == 12 and ch09.rnd3.seq.at == 398 and ch09.rnd3.seq.ml == 14
+{{ch09.rnd.seq.at}}. The copy started 2 bytes earlier, and those 2 bytes are literals: the matcher does
+not step back, [the note on a hit](#b150) says why.
+@assert ch09.rnd.seq.at == 400 and ch09.rnd.seq.ml == 12
 @end
