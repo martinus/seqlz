@@ -10,4 +10,6 @@ Facts for it, 22 December 2026:
   read): lz4 36.5% and 9.46, seqlz 29.1% and 9.75, 26.4% and 10.30, 25.0% and
   11.50 at levels 1 to 3, zstd level 3 25.3% and 20.09.
 - Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188 KiB.
-- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: @STRESS@.
+- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: 6 boots of 15
+  minutes, preempt=full and lazy at levels 1 to 3, 34.3 million pages swapped
+  out and 32.5 million in, none different, no report.
