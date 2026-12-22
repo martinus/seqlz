@@ -91,12 +91,17 @@ from `lz4` to `seqlz-1` at 1030 bytes per µs, to `seqlz-2` at 200, to `seqlz-3`
 On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on its little core at 48, 16 and
 9.8: there seqlz pays only if memory is dear.
 
-With the same RAM given to zram on the Mi 9T, 25 apps in turn had no cold launch in 6 runs with seqlz
-and 54 in 3 runs with `lz4`, on 5th October 2026
-([apps](explored-designs.md#apps-on-the-phone-with-the-same-ram-no-cold-launch-in-6-runs-of-seqlz-54-in-3-runs-of-lz4)).
+With about the same RAM given to zram on the Mi 9T, 25 apps in turn had 32 cold launches of 150 with
+`seqlz-2`, 132 with `lz4` and 29 with `zstd` 3, on 22nd December 2026, and `zstd` 3 took 60% more CPU time
+in `kswapd` than `seqlz-2`. `seqlz-2` had 13% more RAM than `lz4` at the end, but in one run with
+787 MiB, above `seqlz-2`'s mean of 746, `lz4` kept no more apps
+([apps](explored-designs.md#the-app-test-again-with-todays-seqlz-2-32-cold-launches-in-3-runs-against-132-of-lz4-as-many-apps-kept-as-zstd-3-for-37-less-kswapd-time)).
+On 5th October, with older apps, it was none in 6 runs with seqlz and 54 of 225 in 3 runs with `lz4`
+([October](explored-designs.md#apps-on-the-phone-with-the-same-ram-no-cold-launch-in-6-runs-of-seqlz-54-in-3-runs-of-lz4)).
 Cold launches of the same setup move by 51% to 173% between runs
 ([spread](explored-designs.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)),
-so this says that the memory shows up as apps kept, not by how much.
+and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up
+as apps kept, not by how much.
 
 <details>
 <summary>The phones as charts, the slowest pages, and how the VM times</summary>
