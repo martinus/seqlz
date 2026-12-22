@@ -738,7 +738,7 @@ TEST_CASE("seqlz: compress into a dst of any size, an error where the page does 
                 any_fit = true;
                 REQUIRE(len <= cap);
                 auto out = std::vector<unsigned char>(page_size);
-                auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+                auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
                 REQUIRE(seqlz_decompress(d.data(), len, out.data(), scratch.data()) == 0);
                 REQUIRE(out == page);
             }
@@ -1021,7 +1021,7 @@ TEST_CASE("seqlz: sequences that need more literals than the header has are reje
 TEST_CASE("seqlz: pages with coded literals come back, only with scratch, and are safe to decode") {
     auto rng = std::mt19937_64(89);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto coded_pages = 0;
     auto shortest = std::array<unsigned char, 256>{};
     for (unsigned k = 0; k < 256; ++k) {
@@ -1276,7 +1276,7 @@ std::vector<unsigned char> with_size_width(std::vector<unsigned char> const& c, 
 TEST_CASE("seqlz: the stream sizes take as many bits as the largest needs, 5 to 12") {
     auto rng = std::mt19937_64(31);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto state = std::make_unique<seqlz_state>();
     auto widths = std::set<unsigned>();
     for (int round = 0; round < 200; ++round) {
@@ -1360,7 +1360,7 @@ TEST_CASE("seqlz: a literal stream without its last byte is rejected") {
     // behind the last literal: then a stream one byte too short decoded with the next stream's bits.
     auto rng = std::mt19937_64(23);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto checked = 0;
     for (int round = 0; round < 100; ++round) {
         CAPTURE(round);
@@ -1458,7 +1458,7 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(23);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     for (int round = 0; round < 20000; ++round) {
         CAPTURE(round);
         auto c = std::vector<unsigned char>();
@@ -1506,6 +1506,18 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
     }
 }
 
+// A page of letters, some much more often than others: coded literals, at level 3 with a table of the
+// page's own.
+std::vector<unsigned char> letters_page(std::mt19937_64& rng) {
+    auto const letters = std::string_view("etaoinshrdlucmfwypvbgkqjxz");
+    auto page = std::vector<unsigned char>(page_size);
+    for (auto& b : page) {
+        auto const n = letters.size();
+        b = static_cast<unsigned char>(letters[rng() % n * (rng() % n) / n]);
+    }
+    return page;
+}
+
 // A page of bytes drawn as literal table k codes them, with a few blocks copied from earlier in the
 // page: few sequences and many literals that pay to code.
 std::vector<unsigned char> skewed_page(std::mt19937_64& rng) {
@@ -1525,7 +1537,7 @@ TEST_CASE("seqlz: the compressor with coded literals, pages come back") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(97);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto coded_pages = 0;
     for (int round = 0; round < 800; ++round) {
         CAPTURE(round);
@@ -1596,18 +1608,13 @@ TEST_CASE("seqlz: level 3 gives a page a literal table of its own where that sav
     // own codes in fewer bits than any of the fixed tables.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(61);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto out = std::vector<unsigned char>(page_size);
     auto c = std::vector<unsigned char>(2 * page_size);
-    auto const letters = std::string_view("etaoinshrdlucmfwypvbgkqjxz");
     auto own = 0;
     for (int round = 0; round < 20; ++round) {
         CAPTURE(round);
-        auto page = std::vector<unsigned char>(page_size);
-        for (unsigned k = 0; k < page_size; ++k) {
-            auto const n = letters.size();
-            page[k] = static_cast<unsigned char>(letters[rng() % n * (rng() % n) / n]);
-        }
+        auto const page = letters_page(rng);
         auto sizes = std::array<unsigned, 4>{};
         for (unsigned level = 1; level <= SEQLZ_LEVEL_MAX; ++level) {
             CAPTURE(level);
@@ -1620,7 +1627,7 @@ TEST_CASE("seqlz: level 3 gives a page a literal table of its own where that sav
             own += level == 3 && code == SEQLZ_LIT_OWN;
             REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
             CHECK(out == page);
-            // into a page at an odd address, where the decoder builds the own table at the next one
+            // into a page at an odd address: dst needs no alignment
             auto odd = std::vector<unsigned char>(page_size + 1);
             REQUIRE(seqlz_decompress(c.data(), len, odd.data() + 1, scratch.data()) == 0);
             CHECK(std::equal(page.begin(), page.end(), odd.begin() + 1));
@@ -1630,10 +1637,49 @@ TEST_CASE("seqlz: level 3 gives a page a literal table of its own where that sav
     CHECK(own == 20);
 }
 
+TEST_CASE("seqlz: the literals' decoder writes nothing into the page, and zeros behind the literals") {
+    // zram hands the decoder the page of a read with O_DIRECT, which the reader's other threads can write
+    // to: nothing the decoder needs may be in it. Letters give coded literals, at level 3 with a table of
+    // the page's own.
+    auto st = std::make_unique<seqlz_state>();
+    auto rng = std::mt19937_64(67);
+    auto c = std::vector<unsigned char>(2 * page_size);
+    for (int round = 0; round < 20; ++round) {
+        CAPTURE(round);
+        auto const page = letters_page(rng);
+        for (unsigned level = 2; level <= SEQLZ_LEVEL_MAX; ++level) {
+            CAPTURE(level);
+            auto const len = seqlz_compress_block(st.get(), page.data(), c.data(), 2 * page_size, level);
+            REQUIRE(len > 0);
+            REQUIRE(lits_coded(c));
+            REQUIRE((level == 3) == ((c[2] & SEQLZ_LIT_CODE_MASK) == SEQLZ_LIT_OWN));
+            // what an earlier page left there
+            auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS, 0xee);
+            auto out = std::vector<unsigned char>(page_size, 0xa5);
+            REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
+            CHECK(out == page);
+            // the copies of 16 bytes read behind the last literal
+            auto const behind = scratch.begin() + lits_count(c);
+            CHECK(std::all_of(behind, behind + 16, [](unsigned char b) {
+                return b == 0;
+            }));
+            // another size for the last stream: found once all literals are decoded, before the first
+            // byte of the page
+            auto& last = c[lit_header(c) - 1];
+            last = last == 0xff ? 0x7f : 0xff;
+            std::fill(out.begin(), out.end(), 0xa5);
+            REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == -EINVAL);
+            CHECK(std::all_of(out.begin(), out.end(), [](unsigned char b) {
+                return b == 0xa5;
+            }));
+        }
+    }
+}
+
 TEST_CASE("seqlz: a page without matches but with literals that code well gets them coded") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(59);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto out = std::vector<unsigned char>(page_size);
     auto c = std::vector<unsigned char>(2 * page_size);
     for (int round = 0; round < 50; ++round) {
@@ -1711,7 +1757,7 @@ std::vector<unsigned char> delta_page(std::mt19937_64& rng, unsigned kind) {
 TEST_CASE("seqlz: level 3 codes the literals as deltas to the bytes that make them cheapest, and they come back") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(71);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
     for (unsigned kind : {SEQLZ_DELTA_4, SEQLZ_DELTA_8, SEQLZ_DELTA_LAST}) {
         CAPTURE(kind);
@@ -1777,7 +1823,7 @@ TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone
     // without that room. The page comes back, and the bytes after it stay as they were.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(97);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     constexpr unsigned char canary = 0x5a;
     constexpr unsigned off = 64;
     auto deltas = 0;
@@ -1833,7 +1879,7 @@ TEST_CASE("seqlz: level 3 without room for the delta's records writes the page w
     // page, the same bytes.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(73);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     for (unsigned kind : {SEQLZ_DELTA_4, SEQLZ_DELTA_LAST}) {
         CAPTURE(kind);
         auto const page = delta_page(rng, kind);
@@ -1871,7 +1917,7 @@ TEST_CASE("seqlz: level 3 with more records than fit below the bitstream writes 
     // again without records, gets no deltas and comes back; from seqlz_encode() with the page, the same bytes.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(344);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto page = std::vector<unsigned char>(page_size);
     // 128 random bytes, then 5 of them from a random place and a byte of its own, again and again
     for (unsigned k = 0; k < 128; ++k) {
@@ -1954,7 +2000,7 @@ TEST_CASE("seqlz: level 3 keeps the plain literals raw where the deltas it picke
     auto c3 = std::vector<unsigned char>(2 * page_size);
     auto c2 = std::vector<unsigned char>(2 * page_size);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
     int raw_at_3 = 0;
     for (unsigned seed = 1; seed <= 40; ++seed) {
@@ -2001,7 +2047,7 @@ TEST_CASE("seqlz: deltas to the byte of the last offset come back for every dist
     auto rng = std::mt19937_64(240);
     auto c = std::vector<unsigned char>(2 * page_size);
     auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto dists = std::set<unsigned>();
     for (unsigned p = 1; p <= 24; ++p) {
         for (auto const& [gap, n] : {std::pair{5U, 1U}, std::pair{13U, 8U}, std::pair{20U, 14U}}) {
@@ -2037,7 +2083,7 @@ TEST_CASE("seqlz: deltas to the byte of the last offset come back for every dist
 TEST_CASE("seqlz: a delta byte other than 1 to 3, or none, is invalid") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(79);
-    auto scratch = std::vector<unsigned char>(SEQLZ_SCRATCH);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto out = std::vector<unsigned char>(page_size);
     auto const page = delta_page(rng, SEQLZ_DELTA_4);
     auto c = std::vector<unsigned char>(2 * page_size);

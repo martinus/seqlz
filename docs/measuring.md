@@ -138,10 +138,11 @@ time of one fault use `zram.zram_pmu=1` instead
 
 `tools/kernel-port/stress.sh` is the gate of Phase 5, not a benchmark: the kernel's own seqlz from
 `port.py`, built with KASAN, lockdep, `DEBUG_ATOMIC_SLEEP` and UBSan, booted in a VM with 4 CPUs. It
-writes the corpus to new zram devices and prints `mm_stat`, swaps to zram with seqlz under memory
-pressure for `MINUTES` per boot and compares every page, and runs the kernel's zram selftests. It fails
-on any report in the console. With `BUILD`, the model's memory for the same pages is printed next to
-`mm_stat`. About 17 minutes per boot with the defaults:
+writes the corpus to new zram devices, prints `mm_stat` and reads it back, also into a page that another
+process writes to, swaps to zram with seqlz under memory pressure for `MINUTES` per boot and compares
+every page, and runs the kernel's zram selftests. It fails on any report in the console. With `BUILD`, the
+model's memory for the same pages is printed next to `mm_stat`. The boots, 4 CPUs and 2 GiB each, run at
+the same time, about 17 minutes with the defaults:
 
 ```sh
 BUILD=build tools/kernel-port/stress.sh <linux tree> corpus/first stress-logs

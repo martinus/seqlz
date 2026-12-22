@@ -1,0 +1,15 @@
+lib/seqlz: add level 2, literals coded with fixed tables
+
+CHANGELOG: Martin writes it. Problem, change, measured result; short.
+Facts for it, 22 December 2026:
+
+- Problem: at level 1 the literals are stored raw.
+- Change: they are Huffman coded with one of 8 fixed tables, picked per block,
+  in 8 streams side by side, where that saves at least 1/16 of them and 35
+  bytes. Level 2 becomes the default.
+- Result, same VM and pages as level 1's: 26.4% of the page and 10.30 us per
+  page written, against 29.1% and 9.75 at level 1.
+- Decompression needs 4112 bytes of work memory now, and returns -EINVAL for a
+  block with coded literals without it.
+- The decoder writes 16 zero bytes behind the decoded literals. Its 16-byte
+  copies read up to 16 bytes there, which would be an earlier block's.

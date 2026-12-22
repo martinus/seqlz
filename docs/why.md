@@ -38,15 +38,16 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 ## 2. What it costs the kernel
 
 - **Code.** `lib/seqlz/` and a zram backend of 89 lines. The three levels go in as one patch each,
-  839, 429 and 775 lines of code on 4th November 2026 ([`58d1acc`](https://github.com/martinus/seqlz/commit/58d1acc)),
-  so that level 1 can be taken alone. With comments, the generated tables' program and the interface
-  the kernel copy is 4271 lines on 11th November 2026.
+  874, 515 and 722 lines of code on 22nd December 2026, with the program that generates the tables and
+  the interface, so that a reviewer sees what each level costs and can stop at one. With comments they
+  are 3809 lines, without the generated code lengths and the KUnit tests. The tests and the backend are
+  one patch each after them, for all three levels.
 - **A decoder for untrusted input.** zram feeds the decoder only what its own compressor wrote, but a
   decoder in `lib/` has to be safe on any input: it never reads or writes outside its buffers and
   ends in bounded time. It is fuzzed in CI and continuously (ClusterFuzzLite), with ASan, UBSan and MSan;
   two decoders written in a clean room from [format.md](format.md) alone decode 25 billion inputs the
   same as `seqlz_decompress()` ([format-check-results.md](format-check-results.md)). KUnit tests, and a
-  swap thrash of 34.9 million pages under KASAN, lockdep and UBSan without a report
+  swap thrash of 34.3 million pages at all three levels under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
   368 to 552 bytes on the four architectures CI builds, `seqlz_decode_literals()`, `code_slots()` or
   `seqlz_code_own()`; `tools/kernel-port/check.sh` fails at 1024.
@@ -127,8 +128,8 @@ decode, `lz4` 2.58 times its own, 6th October 2026
 ([worst case](explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
 
 **Work memory.** One `kmalloc()` per CPU: the matcher's hash table of 8192 bytes, and at levels 2 and
-3 a buffer of 4112 bytes the decoder decodes literals into; with one zram context per CPU the two share
-8 KiB, with split contexts they take 8 and 8 KiB. `lz4` takes 16 416 bytes from `vmalloc()`, 5 pages.
+3 the decoder's 6160 bytes, a buffer it decodes literals into and level 3's decode table of the page's
+own; with one zram context per CPU the two share 8 KiB, with split contexts they take 8 and 8 KiB. `lz4` takes 16 416 bytes from `vmalloc()`, 5 pages.
 The tables are generated when the kernel is built, constant data that all CPUs share.
 
 </details>

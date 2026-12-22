@@ -177,9 +177,8 @@ static void own_fill(u16 *lt, const u8 *scratch, const unsigned int *count)
  * The run symbols of seqlz_format.h give k <= 9, so those are at most 8.
  */
 #define OWN_STEP_MAX (SEQLZ_OWN_CODE_BITS + 8U)
-static_assert(((OWN_QUAD_NONE + 1U) * 256U <= SEQLZ_SCRATCH &&
-	       (sizeof(u16) << SEQLZ_LIT_BITS) + 1U <= SEQLZ_BLOCK_SIZE),
-	      "read_own_table(): buckets fit the scratch, the table the block");
+static_assert((OWN_QUAD_NONE + 1U) * 256U <= SEQLZ_SCRATCH,
+	      "read_own_table(): the buckets end before the table");
 
 /*
  * A block's own literal table, see SEQLZ_LIT_OWN: reads it from p and writes
@@ -284,12 +283,11 @@ static noinline const u8 *read_own_table(const struct own_table *own,
 /*
  * The header of a block's coded literals, see SEQLZ_LIT_HEADER: the width of
  * the stream sizes into *width, the delta into *delta, 0 for none, and the
- * decode table into *lt, a fixed one or the block's own, which it builds in
- * dst with scratch as its work. Returns where the stream sizes are, or NULL
- * if the header is not valid; *q gets where the streams start.
+ * decode table into *lt. Returns where the stream sizes are, or NULL if the
+ * header is not valid; *q gets where the streams start.
  */
 static __always_inline const u8 *
-read_lit_header(const u8 *s, unsigned int src_len, u8 *dst, u8 *scratch,
+read_lit_header(const u8 *s, unsigned int src_len, u8 *scratch,
 		unsigned int *width, unsigned int *delta, const u16 **lt,
 		const u8 **q)
 {
@@ -327,10 +325,13 @@ read_lit_header(const u8 *s, unsigned int src_len, u8 *dst, u8 *scratch,
 #if SEQLZ_LEVELS >= 3
 	if (code == SEQLZ_LIT_OWN) {
 		/*
-		 * the block's own table, built in the block itself, from an
-		 * even address: the caller's block may start at an odd one
+		 * The table goes behind the literals' buffer, which
+		 * read_own_table() uses for its work. Not in the block, which
+		 * would save the memory: that can be a page others write to,
+		 * see seqlz_decompress(), and the loops below trust the table's
+		 * code lengths.
 		 */
-		u16 *own = (u16 *)(dst + ((unsigned long)dst & 1U));
+		u16 *own = (u16 *)(scratch + SEQLZ_SCRATCH);
 
 		/*
 		 * The tables read_own_table() looks each step up in, as the
@@ -363,7 +364,7 @@ read_lit_header(const u8 *s, unsigned int src_len, u8 *dst, u8 *scratch,
  */
 noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 					 unsigned int n_lit, u8 *scratch,
-					 u8 *dst, unsigned int *delta)
+					 unsigned int *delta)
 {
 	const u8 *const end = s + src_len;
 	const u8 *ip[SEQLZ_LIT_STREAMS];
@@ -382,8 +383,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 */
 	if (n_lit > SEQLZ_BLOCK_SIZE)
 		return NULL;
-	sizes = read_lit_header(s, src_len, dst, scratch, &width, delta, &lt,
-				&q);
+	sizes = read_lit_header(s, src_len, scratch, &width, delta, &lt, &q);
 	if (!sizes)
 		return NULL;
 	total = lit_stream_sizes(sizes, width, q, sz, start);
@@ -469,9 +469,21 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		b[i] = lit_decode(&scratch[k + i], b[i], lt,
 				  (0U - (r > i)) & 63U);
+	/*
+	 * Zeros behind the literals: the caller's copies read up to
+	 * SEQLZ_LIT_ROOM bytes there and write them to the block, until its
+	 * next bytes overwrite them, or for good in a block that is not valid.
+	 * Without this they would be those of an earlier block, and the block
+	 * can be a page that its owner reads meanwhile, or after an error.
+	 */
+	put_unaligned_le64(0, scratch + n_lit);
+	put_unaligned_le64(0, scratch + n_lit + 8);
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		if (!lit_stream_ends(start[i], sz[i], ip[i], b[i]))
 			return NULL;
 	return q + total;
 }
+
+static_assert(SEQLZ_LIT_ROOM == 2 * sizeof(u64),
+	      "seqlz_decode_literals() writes as many zeros as are read");
 #endif /* SEQLZ_LEVELS >= 2 */

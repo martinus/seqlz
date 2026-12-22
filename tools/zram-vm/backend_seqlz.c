@@ -17,10 +17,10 @@ extern int zram_prefetch;
 extern void (*zram_warm_fn)(struct zcomp_params *params, struct zcomp_ctx *ctx, int what, const void *src,
 			    unsigned int size);
 
-/* the hash table, and the scratch for coded literals */
+/* the hash table, and the decoder's work memory */
 struct sz_ctx {
 	struct seqlz_state st;
-	unsigned char scratch[SEQLZ_SCRATCH];
+	unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
 };
 
 /*
@@ -46,7 +46,7 @@ static void sz_warm(struct zcomp_params *params, struct zcomp_ctx *ctx, int what
 		/* one byte of each cache line of 64 bytes */
 		for (k = 0; k < sizeof(seqlz_tables); k += 64)
 			sum += p[k];
-		for (k = 0; k < SEQLZ_SCRATCH; k += 64)
+		for (k = 0; k < SEQLZ_MEM_DECOMPRESS; k += 64)
 			sum += ((volatile unsigned char *)c->scratch)[k];
 		(void)sum;
 	} else if (what == 2 && warm_len) {

@@ -91,7 +91,8 @@ static void get_bufs(struct kunit *test, struct bufs *b)
 
 /*
  * Decompress len bytes from a buffer of exactly that size, so that KASAN sees
- * a read behind them
+ * a read behind them. The work memory holds other bytes before, as those of an
+ * earlier block.
  */
 static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 {
@@ -101,6 +102,7 @@ static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 	KUNIT_ASSERT_NOT_NULL(b->test, in);
 	memcpy(in, src, len);
 	memset(b->out, 0xa5, SEQLZ_BLOCK_SIZE);
+	memset(b->dmem, 0xee, SEQLZ_MEM_DECOMPRESS);
 	ret = seqlz_decompress(in, len, b->out, b->dmem);
 	kunit_kfree(b->test, in);
 	return ret;
@@ -632,6 +634,8 @@ struct maker {
 	u8 streams[SEQLZ_LIT_STREAMS][SEQLZ_BLOCK_SIZE / 8];
 	/* the bits after the last symbol of the block's own table */
 	unsigned int own_padding;
+	/* where the bitstream of coded_literals()'s block starts */
+	unsigned int sequences_at;
 };
 
 static void symbol(struct maker *m, struct bits *w, const struct code *c,
@@ -1023,6 +1027,7 @@ static unsigned int coded_literals(struct maker *m, u8 *c, unsigned int n,
 	 * ll and ml - 4 above what the token holds, class 0, so offset 1; the
 	 * last sequence, without literals, has no bits
 	 */
+	m->sequences_at = at;
 	w = (struct bits){ .p = c + at };
 	token(m, &w, SEQLZ_LL_CAP + (SEQLZ_ML_CAP << SEQLZ_LL_BITS));
 	put_len_value(m, &w, &m->ll, n - SEQLZ_LL_CAP);
@@ -1060,6 +1065,12 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 		b->want[k] = lit(min(k, n - 1), arg);
 	KUNIT_ASSERT_MEMEQ_MSG(test, b->out, b->want, SEQLZ_BLOCK_SIZE,
 			       "n %u arg %u", n, arg);
+	/*
+	 * the 16 bytes behind the literals, which the copies read too, are not
+	 * those of an earlier block
+	 */
+	KUNIT_EXPECT_NULL_MSG(test, memchr_inv(b->dmem + n, 0, 16),
+			      "n %u arg %u", n, arg);
 	for (d = DELTA_0; d < (own ? DAMAGES : OWN_OVERFULL); d++) {
 		if ((d == PADDING_BIT && !padding) ||
 		    (d == OWN_PADDING_BIT && !m->own_padding))
@@ -1068,6 +1079,14 @@ static void check_coded(struct maker *m, struct bufs *b, unsigned int n,
 		KUNIT_EXPECT_EQ_MSG(test, decompress(b, b->c, len),
 				    -EINVAL, "n %u arg %u damage %d", n, arg,
 				    d);
+		/*
+		 * All of these fail before the first byte of the block is
+		 * written. What the decoder needs may not be in the block: a
+		 * page that others write to at the same time.
+		 */
+		KUNIT_EXPECT_NULL_MSG(test,
+				      memchr_inv(b->out, 0xa5, SEQLZ_BLOCK_SIZE),
+				      "n %u arg %u damage %d", n, arg, d);
 	}
 }
 
@@ -1199,6 +1218,19 @@ static void seqlz_test_invalid(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	put_unaligned_le16(SEQLZ_LIT_CODED | (SEQLZ_BLOCK_SIZE + 1), b.c);
 	expect_invalid(&b, b.c, len);
+
+	/*
+	 * Sequences that take more literals than there are, all on the fast
+	 * path, which does not check that. The work memory behind the literals
+	 * holds those of an earlier block, 0xee here: none may reach the block,
+	 * which can be a page that its owner reads also after an error.
+	 */
+	coded_literals(m, b.c, 100, same, 0x65, false, GOOD, &padding);
+	w = (struct bits){ .p = b.c + m->sequences_at };
+	for (k = 0; k < 100; k++)
+		put_seq(m, &w, SEQLZ_LL_CAP - 1, SEQLZ_MIN_MATCH, 0, 0);
+	expect_invalid(&b, b.c, m->sequences_at + bytes(&w));
+	KUNIT_EXPECT_NULL(test, memchr(b.out, 0xee, SEQLZ_BLOCK_SIZE));
 }
 
 static struct kunit_case seqlz_test_cases[] = {

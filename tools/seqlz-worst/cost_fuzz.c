@@ -124,7 +124,7 @@ static unsigned long long instructions(void) {
 
 static unsigned char c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
 #ifndef COST_CODEC
-static unsigned char scratch[SEQLZ_SCRATCH];
+static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
 #endif
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);

@@ -1,3 +1,0 @@
-lib/seqlz: add KUnit tests
-
-CHANGELOG: Martin writes it. Problem, change, measured result; short.

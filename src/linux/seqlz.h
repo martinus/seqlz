@@ -16,17 +16,10 @@
 #define SEQLZ_COMPRESS_BOUND (2 * SEQLZ_BLOCK_SIZE)
 
 /*
- * the work memory of seqlz_compress(): the matcher's table of positions, which
- * holds the literals and the work of a block's own literal table once the
- * matcher is done
+ * the work memory of seqlz_compress(): the matcher's table of positions, and
+ * once the matcher is done, what coding the literals needs
  */
 #define SEQLZ_MEM_COMPRESS 8192
-/*
- * the work memory of seqlz_decompress(): the decoded literals of a block, 16
- * bytes more for the 16-byte copies that read past the last one, and before
- * that the buckets of a block's own literal table while it is read
- */
-#define SEQLZ_MEM_DECOMPRESS (SEQLZ_BLOCK_SIZE + 16)
 
 #ifndef SEQLZ_LEVELS
 /*
@@ -39,6 +32,21 @@
 #endif
 #if SEQLZ_LEVELS < 1 || SEQLZ_LEVELS > 3
 #error "SEQLZ_LEVELS is 1, 2 or 3"
+#endif
+
+#if SEQLZ_LEVELS >= 3
+/*
+ * the work memory of seqlz_decompress(): the decoded literals of a block, 16
+ * bytes more for the 16-byte copies that read past the last one, and the decode
+ * table of a block's own literal table, 1024 entries of 2 bytes
+ */
+#define SEQLZ_MEM_DECOMPRESS (SEQLZ_BLOCK_SIZE + 16 + 2048)
+#else
+/*
+ * the work memory of seqlz_decompress(): the decoded literals of a block, and
+ * 16 bytes more for the 16-byte copies that read past the last one
+ */
+#define SEQLZ_MEM_DECOMPRESS (SEQLZ_BLOCK_SIZE + 16)
 #endif
 
 /*
@@ -81,12 +89,20 @@ int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
  * @src: the compressed block
  * @src_len: its length
  * @dst: SEQLZ_BLOCK_SIZE bytes for the block
- * @wrkmem: SEQLZ_MEM_DECOMPRESS bytes, or NULL if every block it gets was
- *          compressed at SEQLZ_LEVEL_MIN
+ * @wrkmem: SEQLZ_MEM_DECOMPRESS bytes, aligned to 8 bytes as from kmalloc(), or
+ *          NULL if every block it gets was compressed at SEQLZ_LEVEL_MIN
  *
  * Safe for any input: it reads only the @src_len bytes at @src, @dst and
  * @wrkmem, writes only @dst and @wrkmem, and its time is bounded by the
- * block size, not by @src_len. After an error, @dst holds bytes of no meaning.
+ * block size, not by @src_len. After an error, @dst holds bytes of no meaning,
+ * but none of an earlier block that @wrkmem still has.
+ *
+ * @dst may be a page that others write to at the same time, e.g. the buffer of
+ * a read with O_DIRECT: the decoder reads back from it only the bytes that a
+ * match or a delta copies. They can then be wrong, but the return value and
+ * the memory it reads and writes stay the same. @src may be such a page too, as
+ * for a page that zram has written back compressed: then the block and the
+ * return value can be wrong.
  *
  * Context: Any context. It does not sleep and allocates nothing.
  *

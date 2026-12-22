@@ -8,14 +8,20 @@
 #
 #   gen-seqlz-lengths.py [--extern] <counts file>
 #
-# --extern writes the tables without static, for the repository's src/.
+# --extern writes the tables without static, for the repository's src/. The
+# lines #if SEQLZ_LEVELS and #endif are comments here, port.py resolves them.
 #
 # The counts file has comment lines starting with '#', then "token", "ll" and
-# "ml", each followed by the number of symbols and how often each occurred, 8
-# times "lit", each followed by 257 and the number of pages that literal table
-# codes, then how often each byte occurred as a literal on them, and "own",
-# followed by 19 and how often each symbol of the description of a block's own
-# literal table occurred. Numbers may go over several lines.
+# "ml", each followed by the number of symbols and how often each occurred.
+#if SEQLZ_LEVELS >= 2
+# Then 8 times "lit", each followed by 257 and the number of pages that literal
+# table codes, then how often each byte occurred as a literal on them.
+#endif
+#if SEQLZ_LEVELS >= 3
+# Then "own", followed by 19 and how often each symbol of the description of a
+# block's own literal table occurred.
+#endif
+# Numbers may go over several lines.
 #
 # Each table is a length-limited prefix code, built by package-merge, with
 # every count plus 1. Only the most frequent tokens get a code; the others are
@@ -30,13 +36,20 @@ import sys
 
 TOKEN_BITS = 11     # the longest code of a token
 VALUE_BITS = 8      # the longest code of a length value
-LIT_BITS = 10       # the longest code of a literal
 ESCAPE_BITS = 12    # the bits of a token after the escape
 BLOCK_BITS = 12     # log2 of the block size, 4 KiB
-LIT_SETS = 8
 TOKENS = 3072
+# a length value's symbols: 16 of their own, then one per highest bit from 4 up
+# to the block's bits minus 1, see SEQLZ_LEN_SYMBOLS
+VALUES = 12 + BLOCK_BITS
+#if SEQLZ_LEVELS >= 2
+LIT_BITS = 10       # the longest code of a literal
+LIT_SETS = 8
+#endif
+#if SEQLZ_LEVELS >= 3
 OWN_BITS = 8        # the longest code of a symbol of a block's own table
 OWN_SYMBOLS = 19
+#endif
 
 
 def code_lengths(counts, max_bits):
@@ -122,11 +135,17 @@ def read_counts(path):
         for line in f:
             if not line.startswith("#"):
                 words += line.split()
+    sizes = [("token", TOKENS), ("ll", VALUES), ("ml", VALUES)]
+#if SEQLZ_LEVELS >= 2
+    sizes += [("lit", 257)] * LIT_SETS
+#endif
+#if SEQLZ_LEVELS >= 3
+    sizes += [("own", OWN_SYMBOLS)]
+#endif
     tables, pos = [], 0
-    for name in ["token", "ll", "ml"] + ["lit"] * LIT_SETS + ["own"]:
-        if pos + 2 > len(words) or words[pos] != name:
-            sys.exit(f"{path}: expected {name}")
-        n = int(words[pos + 1])
+    for name, n in sizes:
+        if words[pos:pos + 2] != [name, str(n)]:
+            sys.exit(f"{path}: expected {name} {n}")
         values = [float(w) for w in words[pos + 2:pos + 2 + n]]
         if len(values) != n or min(values) < 0:
             sys.exit(f"{path}: {name} needs {n} numbers of 0 or more")
@@ -134,10 +153,6 @@ def read_counts(path):
         pos += 2 + n
     if pos != len(words):
         sys.exit(f"{path}: more than the tables")
-    if len(tables[0]) != TOKENS or len(tables[1]) != len(tables[2]) or \
-            any(len(t) != 257 for t in tables[3:3 + LIT_SETS]) or \
-            len(tables[-1]) != OWN_SYMBOLS:
-        sys.exit(f"{path}: the tables have the wrong sizes")
     return tables
 
 
@@ -156,11 +171,6 @@ def initializer(name, lists):
 
 def lengths_initializer(tables, storage):
     plus_one = [[c + 1.0 for c in t] for t in tables[:3]]
-    # a length value's symbols: 16 of their own, then one per highest bit
-    # from 4 up to the block's bits minus 1, 12 + BLOCK_BITS of them, see
-    # SEQLZ_LEN_SYMBOLS
-    if len(tables[1]) != 12 + BLOCK_BITS:
-        sys.exit(f"ll: {len(tables[1])} symbols, not {12 + BLOCK_BITS}")
     token = token_lengths(plus_one[0])
     ll = code_lengths(plus_one[1], VALUE_BITS)
     ml = code_lengths(plus_one[2], VALUE_BITS)
@@ -176,6 +186,7 @@ def lengths_initializer(tables, storage):
         [(".token = ", token), (".ll = ", ll), (".ml = ", ml)])
 
 
+#if SEQLZ_LEVELS >= 2
 def lit_sets_initializer(tables, storage):
     # every byte gets a code, the encoder needs one; the first number of a
     # literal table's counts is its pages, not a byte
@@ -188,6 +199,8 @@ def lit_sets_initializer(tables, storage):
         [("", s) for s in sets])
 
 
+#endif
+#if SEQLZ_LEVELS >= 3
 def own_initializer(tables, storage):
     # the code of a block's own literal table, see SEQLZ_LIT_OWN; every
     # symbol gets a code, so that the decoder's table has no gap
@@ -197,6 +210,7 @@ def own_initializer(tables, storage):
             rows(own, "\t") + "};\n")
 
 
+#endif
 def at_level(n, text):
     """text for builds of level n and up, see SEQLZ_LEVELS in src/linux/seqlz.h"""
     return f"#if SEQLZ_LEVELS >= {n}\n{text}#endif\n"
@@ -217,20 +231,21 @@ def main():
     if len(args) != 1:
         sys.exit("usage: gen-seqlz-lengths.py [--extern] <counts file>")
     tables = read_counts(args[0])
+    text = lengths_initializer(tables, storage)
+#if SEQLZ_LEVELS >= 2
+    text += "\n" + at_level(2, lit_sets_initializer(tables, storage))
+#endif
+#if SEQLZ_LEVELS >= 3
+    text += "\n" + at_level(3, own_initializer(tables, storage))
+#endif
     print(head() +
           "#ifndef _LIB_SEQLZ_SEQLZ_LENGTHS_H\n"
           "#define _LIB_SEQLZ_SEQLZ_LENGTHS_H\n\n"
           "/*\n"
-          " * The code lengths of seqlz's tables, part of its format: of\n"
-          " * the tokens and the length values, of the 8 literal tables, one\n"
-          " * chosen per block, and of the code of a block's own literal\n"
-          " * table. gen_seqlz_tables builds the codes and decode tables\n"
-          " * from them.\n"
+          " * The code lengths of seqlz's tables, part of its format.\n"
+          " * gen_seqlz_tables builds the codes and decode tables from them.\n"
           " */\n"
-          "#include \"seqlz_format.h\"\n\n" +
-          lengths_initializer(tables, storage) + "\n" +
-          at_level(2, lit_sets_initializer(tables, storage)) + "\n" +
-          at_level(3, own_initializer(tables, storage)) + "\n#endif\n", end="")
+          "#include \"seqlz_format.h\"\n\n" + text + "\n#endif\n", end="")
 
 
 if __name__ == "__main__":
