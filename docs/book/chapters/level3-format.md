@@ -2,8 +2,7 @@
 
 Level 3 adds two things to [level 2's coded literals](#ch-format2): code 8 in byte 2, a literal
 table that the page brings, and bit 7, literals stored as deltas to earlier bytes of the page. Both
-sit in the header of the coded literals; the sequences are level 1's. Level 3's lazy matcher changes
-which sequences the compressor finds, not how they are written. This chapter is the part of
+sit in the header of the coded literals; the sequences are level 1's. This chapter is the part of
 [the format](#ch-format) that level 3 adds; the code follows.
 
 ## A page's own literal table, in byte order {#ch-format--own}
@@ -183,10 +182,10 @@ literals; the subtraction replaced it the same day, before it was merged ([chapt
 [The page of 512 pointers](#ch-matcher--back) at level 3 begins with
 `{{delta.ptr.l3.head}}`: `h` says {{delta.ptr.l3.n}} coded literals, `t = {{delta.ptr.l3.t}}` is code
 {{delta.ptr.l3.code}} with `w = {{delta.ptr.l3.w}}` and `e = 1`, byte {{delta.ptr.l3.dt_at}} is
-`dt = {{delta.ptr.l3.dt}}`, so `x = 8`, and 5 bytes of sizes follow. Its first literals,
+`dt = {{delta.ptr.l3.dt}}`, so `x = 8`, and 6 bytes of sizes follow. Its first literals,
 `{{delta.ptr.plain}}`, are stored as `{{delta.ptr.deltas}}`: the first sequence is
 {{delta.ptr.rec.0.ll}} literals from byte 0, of which the first 8 have no byte 8 before them and stay as
 they are, and its last, `0x20` at byte 8, is stored minus `out[0] = 0x10`. The second sequence is 1
 literal at byte {{delta.ptr.rec.1.pos}}, the first of its sequence, and the decoded delta `0x10` is
 added to `out[8] = 0x20`, the low byte of the pointer before, which gives `0x30`.
-@assert delta.ptr.l3.w == 5 and delta.ptr.l3.dt == ch06.DELTA_8 and delta.ptr.rec[0].pos == 0 and delta.ptr.rec[1].ll == 1 and delta.ptr.rec[1].pos == 16 and delta.ptr.plain[:2] == "10" and delta.ptr.plain[24:26] == "20" and delta.ptr.deltas[24:26] == "10" and delta.ptr.plain[:23] == delta.ptr.deltas[:23] and delta.ptr.fast.before[:2] == "10" and delta.ptr.fast.ref[:2] == "20" and delta.ptr.fast.after[:2] == "30"
+@assert delta.ptr.l3.w == 6 and delta.ptr.l3.dt == ch06.DELTA_8 and delta.ptr.rec[0].pos == 0 and delta.ptr.rec[1].ll == 1 and delta.ptr.rec[1].pos == 16 and delta.ptr.plain[:2] == "10" and delta.ptr.plain[24:26] == "20" and delta.ptr.deltas[24:26] == "10" and delta.ptr.plain[:23] == delta.ptr.deltas[:23] and delta.ptr.fast.before[:2] == "10" and delta.ptr.fast.ref[:2] == "20" and delta.ptr.fast.after[:2] == "30"

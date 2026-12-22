@@ -7,19 +7,12 @@ one. `zstd` stores pages 4% smaller still, for twice the time to write and about
 read. Measured in the real kernel in a virtual machine on a Ryzen 9 7950X fixed at 4.5 GHz, on 14th
 October 2026; how the VM measures is in
 [`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys).
-Level 3, `seqlz-3`, searches a little longer and gives a page a literal table of its own where that
-pays: on the Mi 9T's Cortex-A76, in the phone's own kernel on 15th October 2026, it stored pages in
-952.0 bytes of zsmalloc memory against 951.4 for `zstd` 3, and wrote one in about 16 µs against
-`zstd` 3's 36 µs
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)).
-Since 21st October 2026 level 3 also stores each literal as its delta to an earlier byte of the page,
-the literal minus that byte, before it codes them: 869.7 instead of 915.6 bytes per page on ten samples
-of 20 000 pages, 5.0% fewer, for about 4 µs more to write a page on the Mi 9T's A76, in userspace
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept),
-[one rule](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
-With that, in the kernel VM on 22nd October 2026, the mean over four zram dumps of a phone and a
-desktop, `seqlz-3` stores 3.8% less than `zstd` 3, in 72% of its time to write a page, and its swap-ins
-take 36% less time ([chapter 6](#ch-decisions--score)).
+Level 3, `seqlz-3`, looks at a page's literals once more: it stores each one as its difference to an
+earlier byte of the page where that helps, and gives a page with many literals a literal table of its own.
+On the Mi 9T's Cortex-A76, in the phone's own kernel on 22nd December 2026, it stored a page of a phone
+session in 897.5 bytes against 951.4 for `zstd` 3, and wrote one in 13.4 µs against `zstd` 3's 36.3 µs
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)). That is one phone's session: on two of three samples of a desktop's
+zram pages level 3 takes 0.4% and 5.0% more memory than `zstd` 3 ([chapter 6](#ch-decisions--level3)).
 
 All of that is {{ch00.src_lines|grp}} lines of C in one directory, `src/`, the trained code lengths
 in a generated header among them.
@@ -78,7 +71,7 @@ produces, and collects [the design decisions](#ch-decisions) with what they were
 | [`src/seqlz_decompress_literals.c`](#f-seqlz_decompress_literals-c) | {{ch00.lines.seqlz_decompress_literals_c}} | the decoding of literals |
 | [`src/seqlz_harness.c`](#f-seqlz_harness-c) | {{ch00.lines.seqlz_harness_c}} | `seqlz_find()` and `seqlz_encode()`, for the tests and tools |
 | [`src/zram_seqlz.c`](#f-zram_seqlz-c) | {{ch00.lines.zram_seqlz_c}} | seqlz as a zram backend, for the benchmarks |
-@assert len(ch00.lines) == 31 and ch00.linux_files == 15
+@assert len(ch00.lines) == 33 and ch00.linux_files == 17
 
 How the pieces call each other, the compressor on the left and the decompressor on the right:
 

@@ -156,8 +156,8 @@ searches chains of older positions, and costs time on every write. A seqlz that 
 chain, picked the match that saves the most bits by the tables and looked one position ahead stored
 pages 3.3% smaller for about twice the time to write; it was not kept, nor a deeper one
 ([`docs/plan.md` §1.1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#11-the-score-memory-against-time-not-bars)).
-seqlz's level 3 of today looks one position ahead only for a match shorter than 20 bytes
-([the lazy step](#ch-matcher--lazy)).
+Until December 2026 level 3 looked one position ahead for a match shorter than 20 bytes; today all levels
+have the one greedy matcher ([why it went](#ch-matcher--lazy)).
 
 ## Fixed-width numbers waste bits {#ch-compression--entropy}
 

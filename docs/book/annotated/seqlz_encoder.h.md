@@ -14,10 +14,11 @@ around at the end.
 
 A reading order that follows the call:
 
-1. The layout: [the comment on both ends](#b16) and [why two pages always fit](#b61).
-2. The matcher calls [`encode_seq()`](#b167) for each sequence: the room check, the literals, then the
-   bits through [`enc_put()`](#b100) and [`enc_flush()`](#b125).
-3. [`encoder_init()`](#b264) starts a page, [`encoder_finish()`](#b274) turns the bitstream around
+1. The layout: [both ends of `dst`](#b15), [the room a sequence needs](#b37) and
+   [why two pages always fit](#b51).
+2. The matcher calls [`encode_seq()`](#b153) for each sequence: the room check, the literals, then the
+   bits through [`enc_put()`](#b89) and [`enc_flush()`](#b117).
+3. [`encoder_init()`](#b246) starts a page, [`encoder_finish()`](#b256) turns the bitstream around
    behind the literals.
 @more {#ch-encoder--example} The page of `ab`, bit by bit
 [The format chapter](#ch-format--example) takes the {{ab.len}} bytes `{{ab.hex}}` of a page of `ab`
@@ -91,12 +92,12 @@ where the sequence starts in the page, how many literals it has, and the offset 
 `seqlz_delta_literals()` reads the records once the page is matched, to pick the literals' delta
 ([the records](book:#ch-encoder--records)). The records get a third area of `dst`, from `ENC_REC_AT`
 up toward the bitstream, so the literals stay in one piece. The code for it is in four blocks:
-[the fields](#b90), [the room check's target](#b183), [the write](#b202) and
-[where the records start](#b255).
+[the fields](#b31), [the room check's target](#b168), [the write](#b187) and
+[where the records start](#b234).
 
 ## The file
 
-@@ 1-15
+@@ 1-14
 A header of `static` functions and not a `.c` file of its own, because `encode_seq()` runs once per
 sequence inside the matcher's loop, and a call into another file is not inlined without link-time
 optimization. Two files include it: `seqlz_compress.c`, and `seqlz_harness.c`, whose `seqlz_encode()`
@@ -107,19 +108,20 @@ before the matcher. The three includes are kernel headers; a userspace build get
 
 ## Both ends of dst
 
-@@ 16-60
+@@ 15-30
 @anchor ch-encoder
-The plan of the whole file in five paragraphs: the layout, the room check, why zram's two pages always
-fit, level 3's records ([where they start](#b255)) and the accumulator
-([`enc_put()`](#b100) and [`enc_flush()`](#b125)). The panels work the first three through with
-numbers.
+@anchor ch-encoder--state
+The layout, and all the encoder carries from one sequence to the next. One pass and any `dst` size: two
+passes, matcher into an array then encoder, were 6% slower ([one pass](book:#ch-encoder--layout)).
 
-Why it matters that two pages always fit: zram has no fallback for a compressor that fails. Its write
-logs `Compression failed!` and returns the error. It stores a page raw only when the page compresses
-to `huge_class_size` bytes or more, never because the compressor gave up.
+The bits of `acc` above the `cnt` that count are not cleared: they are old bits, already written, and
+the shift in [`enc_flush()`](#b117) drops them. `src_end` is the end of the page in the compressor, the
+end of the caller's literals in `seqlz_encode()`. `last` starts at 1 for each page, as in the matcher
+and the decoder ([offsets](book:#ch-format--offsets)), so a first match at offset 1, as in a page of
+zeros, is class 0 and sends no offset bits.
 
-One pass and any `dst` size: two passes, matcher into an array then encoder, were 6% slower
-([one pass](book:#ch-encoder--layout)).
+The matcher leaves the encoder no registers, so this struct lives on the stack
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
 @anim ends The buffer dst during a real page, from both ends, then turned around
 @more {#ch-encoder--layout} Both ends of `dst`, drawn, and why one pass
 <figure class="diagram">
@@ -197,7 +199,7 @@ zram gives two pages, and there it costs nothing.
 @more {#ch-encoder--room-check} The room check: 32 bytes, and a page that fails with room to spare
 Before each sequence its literals and `ENC_ROOM` bytes more must fit between `lit` and `p`; at level 3
 with records, its [record](#ch-encoder--records) and `ENC_ROOM` bytes more between the records and `p`
-([the check's target](#b183)). The literal copies write up to 16 bytes past the
+([the check's target](#b168)). The literal copies write up to 16 bytes past the
 last literal, so the literals reach at most `lit + ll + 16`. A sequence flushes at most twice; the
 first moves `p` down by at most 7 bytes, and the second stores 8 bytes below that, so the bits reach
 no lower than `p - 15`. With `p - lit >= ll + 32` the two never meet, with 1 byte spare. Until 11th
@@ -233,9 +235,27 @@ behind `ENC_REC_AT`, and a page that does not fit there is matched again without
 ([`compress_own()`](seqlz_compress.c.html#b35)).
 @end
 
-@@ 61-82
-The comment above, checked by the compiler: a change of a table or a constant that breaks its
-argument stops the build.
+@@ 31-36
+Level 3's fields. The field `rec` and the parameter `with_rec` of [`encode_seq()`](#b153) do two jobs:
+the parameter is a constant at each call and keeps the record code out of the matcher of levels 1 and 2
+at compile time; the field is the switch at run time. `compress_own()` turns it on when `dst` reaches
+`ENC_REC_AT` and `ENC_ROOM` bytes past it, and `encoder_init()` turns it off for the second pass of a
+page whose records did not fit ([when a record is written](#ch-encoder--rec-when)). `pos` counts the
+bytes of the page the sequences so far cover, literals and match; `recs` moves up from `ENC_REC_AT`,
+{{delta.rec}} bytes per record.
+
+@@ 37-50
+32 bytes, and not the exact number a sequence needs: that depends on its bits, which are only known
+once they are computed. So a page can fail although it would just have fit. The panel counts the 31
+bytes that `ENC_ROOM` has to cover.
+
+@@ 51-88
+The arguments of the comments, checked by the compiler: a change of a table or a constant that breaks
+one stops the build.
+
+Why it matters that two pages always fit: zram has no fallback for a compressor that fails. Its write
+logs `Compression failed!` and returns the error. It stores a page raw only when the page compresses
+to `huge_class_size` bytes or more, never because the compressor gave up.
 
 For 4 KiB pages `ENC_BITSTREAM_MAX` is {{ch10.bound.bytes|grp}} bytes, and two pages hold it, the u16 and
 a page of literals with {{ch10.bound.left}} bytes to spare, where `ENC_ROOM` needs {{ch10.enc_room}}.
@@ -262,41 +282,17 @@ Until 23rd October 2026 the argument was only in the comment, which had been wro
 40 bytes instead of 32 (commit `75756b7`).
 @end
 
-@@ 83-89
-@anchor ch-encoder--state
-All the encoder carries from one sequence to the next. The bits of `acc` above the `cnt` that count
-are not cleared: they are old bits, already written, and the shift in `enc_flush()` drops them.
-`src_end` is the end of the page in the compressor, the end of the caller's literals in
-`seqlz_encode()`. `last` starts at 1 for each page, as in the matcher and the decoder
-([offsets](book:#ch-format--offsets)), so a first match at offset 1, as in a page of zeros, is class 0
-and sends no offset bits.
-
-The matcher leaves the encoder no registers, so this struct lives on the stack
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
-
-@@ 90-97
-Level 3's fields. `rec` is both a field and a parameter of [`encode_seq()`](#b167), for two jobs: the
-parameter is a constant at each call and keeps the record code out of the matcher of levels 1 and 2
-at compile time; the field is the switch at run time. `compress_own()` turns it on when `dst` reaches
-`ENC_REC_AT` and `ENC_ROOM` bytes past it, and `encoder_init()` turns it off for the second pass of a
-page whose records did not fit ([when a record is written](#ch-encoder--rec-when)). `pos` counts the
-bytes of the page the sequences so far cover, literals and match; `recs` moves up from `ENC_REC_AT`,
-{{delta.rec}} bytes per record.
-
-@@ 98-99
-The struct's end.
-
 ## Bits
 
-@@ 100-107
+@@ 89-99
 Older bits move up and the new ones go in at the bottom, so the first bit put is the highest of those
-that count. [`enc_flush()`](#b125) writes from the top, so the bits leave in the order they were put,
+that count. [`enc_flush()`](#b117) writes from the top, so the bits leave in the order they were put,
 which is the order the decoder reads. Nothing here checks the bound: the flushes in `encode_seq()`
 keep `cnt` low enough ([when the flushes come](#ch-encoder--flushes)). The `& 63U` changes no value;
 it lets the compiler drop the check that `CONFIG_UBSAN_SHIFT` would add before a shift it cannot prove
 in range ([the masks](book:#ch-internal--masks)).
 
-@@ 108-124
+@@ 100-116
 The code goes above the extra bits, so the decoder reads it first and learns from its symbol how many
 extra bits follow. `extra` may have more bits than its low `n_extra`: `put_len_value()` passes the
 whole length value, whose higher bits the symbol already says, and the mask drops them. `& 31U` is for
@@ -317,7 +313,7 @@ the length value ${{ch10.ab.s1.ml4}} - 31 = {{ch10.ab.s1.mlv.v}}$: symbol {{ch10
 The top bit of 4059, the 2048, is not sent: the symbol says it.
 @end
 
-@@ 125-138
+@@ 117-129
 Always one store of 8 bytes, however many are full: no loop over the bytes and no branch on their
 number. At most 7 are full, so the store also writes bytes below the new `p`, leftovers that the next
 flush writes over. That is why the room check counts 15 bytes below `p` for a sequence's two flushes
@@ -349,62 +345,68 @@ of [chapter 5](#ch-trace)'s page; its values come from the encoder's own helpers
 
 A flush with `cnt` 0 does happen: a sequence with an `ll` value and no `ml` value flushes twice, the
 second time possibly with no bits. Before commit `66aab11` the bitstream went forwards and the flush
-swapped the bytes of each word; now the swap is in [`encoder_finish()`](#b300), once per page.
+swapped the bytes of each word; now the swap is in [`encoder_finish()`](#b282), once per page.
 @end
 
-@@ 139-149
+@@ 130-140
 One function for both kinds of length value: an `ll` value for {{ch17.ll_value_from}} literals or more,
 an `ml` value for a match of {{ch17.ml_value_from}} bytes or more, each with its own table `t`.
-[`seqlz_len_symbol()`](seqlz_format.h.html#b156) splits the value into a symbol and a count of extra
+[`seqlz_len_symbol()`](seqlz_internal.h.html#b57) splits the value into a symbol and a count of extra
 bits. The symbol is masked to the 32 entries of `enc[]` for UBSan; `v` goes in whole,
 `enc_put_code()` keeps only its extra bits.
 
-@@ 150-166
+@@ 141-152
 Why a token can lack a code: with codes of at most {{ch18.bits.token}} bits there are at most
 {{ch12.tok.entries|grp}} of them, fewer than the {{const.TOKEN_SYMBOLS|grp}} tokens, and most tokens are
-rare, so only {{ch10.tok_codes}} get one ([escape](book:#ch-format--token)). An entry of 0 can mark
-the others because every real entry has its length, at least 1, in the top bits. The escaped token
-comes back as one code, so the caller puts it like any other.
+rare, so only {{ch10.tok_codes}} get one ([escape](book:#ch-format--token)). The others have the
+escape's code and their own 12 bits as one entry, which
+[`build_token()`](seqlz_codes.c.html#b58) puts into the table. So this is one load and two
+shifts, for every token.
+
+Until 20th December 2026 the entry of a token without a code was 0, and this function tested for it and
+built the escaped code itself. Without that branch level 1 compresses with 3.5% fewer instructions on
+arm64 and level 2 with 3.1%; the table grew by 6 KiB ([measured](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
 @more {#ch-encoder--codes} Token 10, escaped, step by step
 {{ch10.tok_codes}} of the {{const.TOKEN_SYMBOLS}} tokens have a code of their own
-([an entry of 0](#ch-internal--token-table)); token 10, `ll` 10 and a match of 4 bytes at the repeat
-offset, has none:
-@assert ch10.esc10.enc == 0 and tok.len[10] == 0
+([the table's entries](#ch-internal--token-table)); token 10, `ll` 10 and a match of 4 bytes at the
+repeat offset, has none:
+@assert tok.len[10] == 0
 
 | | value |
 | --- | --- |
-| `ee = seqlz_tables.token.enc[3072]` | `{{ch10.esc.entry}}`: length {{ch10.esc.len}}, code `{{ch10.esc.codehex}}` |
-| `*len` | {{ch10.esc.len}} + 12 = {{ch10.esc10.len}} |
-| returned | <code>{{ch10.esc.codehex}} &lt;&lt; 12 &#124; 10</code> = `{{ch10.esc10.ret}}`: `{{ch10.esc10.bits}}` |
+| the escape's entry, `enc[3072]` | `{{ch10.esc.entry}}`: length {{ch10.esc.len}}, code `{{ch10.esc.codehex}}` |
+| token 10's entry, `enc[10]` | `{{ch10.esc10.enc}}`: length {{ch10.esc.len}} + 12, code <code>{{ch10.esc.codehex}} &lt;&lt; 12 &#124; 10</code> |
+| `*len` | {{ch10.esc10.len}} |
+| returned | `{{ch10.esc10.ret}}`: `{{ch10.esc10.bits}}` |
 @end
 
 ## encode_seq(), one sequence
 
-@@ 167-182
-`seqlz_match_block()` calls it for every sequence it finds, with its `lazy` flag as `rec`: `false` in
+@@ 153-167
+`seqlz_match_block()` calls it for every sequence it finds and hands its own `with_rec` on: `false` in
 `compress_block()`, `true` in level 3's `compress_own()`. The tests' `seqlz_encode()` calls it through
 `encode_all()` in `seqlz_harness.c`, with sequences a test gives. Being `__always_inline`, each place
-gets its own copy, and there `rec` is a constant that decides whether the copy has the record code.
+gets its own copy, and there `with_rec` is a constant that decides whether the copy has the record code.
 
 `top` and `need` are the two sides of the room check below: the end of what grows up from the front
 of `dst`, and how many bytes this sequence adds there. Without records that is the literals, `lit`
 and `ll`.
 
-@@ 183-191
+@@ 168-176
 With records, what grows toward the bitstream is the records, not the literals: `top` becomes `recs`
 and `need` the record, {{delta.rec}} bytes, or 0 for a sequence without literals, which gets none.
 The literals need no check of their own then. However many a page has, they end at most 16 bytes past
-a page of them, and that is where [`ENC_REC_AT`](#b255) puts the first record, so the literals never
+a page of them, and that is where [`ENC_REC_AT`](#b234) puts the first record, so the literals never
 reach the records, nor the bitstream above them.
 @more {#ch-encoder--rec-when} When a record is written
-A record needs three things: `rec`, `true` from the callers that write records, level 3's lazy matcher
-in `compress_own()` and `encode_raw()` in `seqlz_harness.c`, and `false` from the matcher of levels 1
+A record needs three things: `with_rec`, `true` from the callers that write records, level 3's
+`compress_own()` and `encode_raw()` in `seqlz_harness.c`, and `false` from the matcher of levels 1
 and 2; `e->rec`, which is false in the second pass without records; and `ll` not 0, because a sequence
-without literals has no deltas. `rec` is a constant at every call, so the matcher of levels 1 and 2 is
+without literals has no deltas. `with_rec` is a constant at every call, so the matcher of levels 1 and 2 is
 compiled without any of this, and a build of fewer levels has none of it in the source either.
 @end
 
-@@ 192-201
+@@ 177-186
 A failed check returns no error. It sets `p` to `lit`, and from then on `p - top` is 0 or negative,
 so every later sequence fails the check too, without a flag of its own to test. The matcher runs on to
 the end of the page and `encoder_finish()` returns 0. That wasted matching costs nothing with zram's
@@ -422,7 +424,7 @@ records compared unsigned, and 2 pages of a phone sample then did not decode
 the test "compress into a dst of any size" caught it.
 @end
 
-@@ 202-211
+@@ 187-196
 Level 3 only: the record, three `u16`, with where the sequence starts in the page, how many literals
 it has, and the offset before it. The deltas need those, and the raw literals alone do not have them:
 once the literals are written one after the other, where a sequence's literals start in the page is
@@ -434,7 +436,7 @@ The record is the position of the sequence's first literal, `e->pos`, the number
 `e->last`, the offset of the sequence before, which the end of `encode_seq()` sets to `off` only after
 the record is written. The records lie side by side from `ENC_REC_AT` up, {{delta.rec}} bytes apart,
 and the literals they describe lie in one piece at the front of `dst`. `pos` moves
-on by the whole sequence, literals and match, whenever `rec` is the constant `true`, also without
+on by the whole sequence, literals and match, whenever `with_rec` is the constant `true`, also without
 records, where nobody reads it. The first two records of [the page of pointers](#ch-matcher--back), as
 the bytes in `dst`:
 
@@ -448,17 +450,17 @@ bytes from 8 back, so the second starts at {{delta.ptr.rec.1.pos}} with `last` 8
 @assert delta.ptr.rec[0].pos == 0 and delta.ptr.rec[0].last == 1 and delta.ptr.rec[1].pos == delta.ptr.rec[0].ll + 7 and delta.ptr.rec[1].last == 8
 @end
 
-@@ 212-232
+@@ 197-212
 The first copy runs even for a sequence without literals, with no test of `ll`: 16 bytes past `lit`
 that nothing keeps. Most sequences have few literals (1 in the page of pointers), so that one copy is
-usually all, and no loop's exit branch can mispredict. The bytes past `ll` land in `ENC_ROOM`, and the next sequence's literals
-overwrite them, a [wild copy](book:#ch-cpu--wild-copy). `__builtin_memcpy()` with a constant 16 is always inlined, also
-with `CONFIG_FORTIFY_SOURCE` ([why the builtin](seqlz_internal.h.html#b20)).
+usually all, and no loop's exit branch can mispredict: that is why it is not the first round of the loop
+after it. The bytes past `ll` land in `ENC_ROOM`, and the next sequence's literals overwrite them, a [wild copy](book:#ch-cpu--wild-copy). `__builtin_memcpy()` with a constant 16 is always inlined, also
+with `CONFIG_FORTIFY_SOURCE` ([why the builtin](seqlz_internal.h.html#b17)).
 
 The last sequence (`ml == 0`) has only its literals and no bits. Until 11th October 2026 it had a
 token and maybe an `ll` value, about 9 bits per page ([how a page ends](book:#ch-format--end)).
 
-@@ 233-254
+@@ 213-233
 The bits of a sequence, in the order the decoder reads them: the token's code, the offset bits, the
 `ll` value if `ll` is {{ch17.ll_value_from}} or more, the `ml` value if `ml` is
 {{ch17.ml_value_from}} or more. Three helpers make the token: `seqlz_off_class()` picks the offset's
@@ -466,11 +468,11 @@ class and its number of bits, `seqlz_token()` packs `ll` and `ml`, each capped, 
 number, and `token_code()` looks up its code ([the figure](#ch-encoder--seq176) has all three for one
 sequence). The flush after an `ll` value keeps the accumulator below 64 bits
 ([when the flushes come](#ch-encoder--flushes)). `e->last` becomes `off` at the end, after
-`seqlz_off_class()` used the old one, and at level 3 [the record](#b202).
+`seqlz_off_class()` used the old one, and at level 3 [the record](#b187).
 @more {#ch-encoder--seq176} Sequence 176 of the page of task records, line by line
 The figure takes sequence 176 of [chapter 5](#ch-trace)'s page through these lines: a new offset of
 class {{ch10.slab.s176.cls}}, a token with a code of its own, and an `ll` value. The animation of
-`dst` under the note on [both ends](#b16) counts the same {{ch10.slab.s176.nbits}} bits for it;
+`dst` under the note on [both ends](#b15) counts the same {{ch10.slab.s176.nbits}} bits for it;
 `facts/ch10_12.c` reads them back from `dst` and checks them against the codes put.
 @assert ch10.slab.s176.tlen == 8 and ch10.slab.s176.raw == 12 and ch10.slab.s176.llv.len == 3 and ch10.slab.s176.llv.extra == 4 and ch10.slab.s176.escaped == 0 and ch10.slab.s176.ll >= 15 and ch10.slab.s176.mlf < 31 and ch10.slab.s176.seqbits == ch10.slab.s176.code + ch10.slab.s176.offbits + ch10.slab.s176.llv.code + ch10.slab.s176.llv.xbits
 
@@ -556,9 +558,10 @@ $7 + 31 + 20 + 20 = 78$ bits.
 
 ## Start and finish
 
-@@ 255-263
-For 4 KiB pages that is byte {{delta.rec_at|grp}} of `dst`. In zram's two pages the records and the
-bitstream share the {{delta.rec_room|grp}} bytes behind it, a little less than a page, so a page with
+@@ 234-245
+Literals and records grow up, the bitstream comes down, and one check has to keep all three apart
+([the check with records](#b168)). `ENC_REC_AT` is byte {{delta.rec_at|grp}} of `dst` for 4 KiB pages. In
+zram's two pages the records and the bitstream share the {{delta.rec_room|grp}} bytes behind it, a little less than a page, so a page with
 many short sequences can run out of room there although it fits without records; the panel says how
 often. A fixed start also hands `seqlz_delta_literals()` the records as one array, from `ENC_REC_AT`
 to `e->recs`, {{delta.rec}} bytes each.
@@ -578,7 +581,7 @@ short to reach `ENC_REC_AT` and `ENC_ROOM` bytes past it gets no records at all
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
 @end
 
-@@ 264-273
+@@ 246-255
 @anchor ch-encoder--init
 The compound literal zeroes every field it does not name: `acc` and `cnt` start at 0. `p` starts at
 the end of `dst`, `lit` behind the 2 bytes of the u16, which is written last, and `last` at 1. At level
@@ -586,9 +589,9 @@ the end of `dst`, `lit` behind the 2 bytes of the u16, which is written last, an
 `recs` after the call, and calls it once more for a page that did not fit with its records, which then
 stays without them.
 
-@@ 274-299
+@@ 256-281
 The end of a page in three steps. `p == lit` is the mark a failed room check left
-([the check](#b192)), and 0 tells the caller that `dst` was too small. Else the last byte needs no
+([the check](#b177)), and 0 tells the caller that `dst` was too small. Else the last byte needs no
 store: the last flush already wrote its bits, with zeros below them, which is the padding the format
 wants, so `p` only moves down to count it. Then the u16, the number of raw literals.
 @more {#ch-encoder--finish} The last byte, written once, and the u16 of the page of pointers
@@ -603,7 +606,7 @@ The u16 for [the page of pointers](#ch-matcher--back) is {{pointers.lits}} liter
 coded.
 @end
 
-@@ 300-325
+@@ 282-307
 The bitstream turned around into its place right after the literals. Where the two places do not
 overlap, 8 bytes per step: a little-endian load and a big-endian store reverse them, a load, a byte
 swap and a store on x86-64.
@@ -619,7 +622,7 @@ a big-endian store writes the top byte to the lowest address, so the 8 bytes com
 [the page of pointers](#ch-matcher--back) the last 8 bytes of `dst` are `{{ch10.ptr.last8}}`, read as
 `{{ch10.ptr.le64}}` and written as `{{ch10.ptr.head8}}`, the bitstream's first 8 bytes in order.
 
-The animation of `dst` under the note on [both ends](#b16) does all of this for
+The animation of `dst` under the note on [both ends](#b15) does all of this for
 [chapter 5](#ch-trace)'s page, whose smallest `dst` takes the path that overlaps.
 @assert ch10.slab.min_dst - slab.len < slab.b.bytes
 @end

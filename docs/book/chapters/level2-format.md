@@ -112,5 +112,5 @@ Widths of 3 and 4 bits are left out: few pages would use them.
 
 Why the literals are in 8 streams is a question of the decoder's speed
 ([chains of dependent steps](#ch-cpu--chains)). How the encoder picks the table, and when it codes the
-literals at all, is in [`code_sampled()`](#ch-literals-enc), at level 3 in
+literals at all, is in [`seqlz_code_literals()`](#ch-literals-enc), at level 3 in
 [`seqlz_code_own()`](#ch-literals-enc--code-own-entry).

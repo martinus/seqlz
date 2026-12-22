@@ -110,7 +110,7 @@ on arm64. What `port.py` still changes:
 - **The levels' `#if`s resolved**: `resolve_levels()` keeps the code under `#if SEQLZ_LEVELS >= n`
   for the levels the copy has, all three, and drops the `#if`, `#else` and `#endif` lines and the
   default of `SEQLZ_LEVELS`, so a reviewer reads plain C. The kernel series adds one level per patch
-  ([`SEQLZ_LEVELS`](linux-seqlz.h.html#b31)).
+  ([`SEQLZ_LEVELS`](linux-seqlz.h.html#b30)).
 
 Every textual replacement goes through `must()` or `cut()`, which assert that the text occurs exactly as
 often as expected, so a change in `src/` that moves such a text stops `port.py` instead of writing a copy
@@ -478,7 +478,7 @@ A zram dictionary is a file of sample bytes per device, set with `dict=` in `alg
 ignore it.
 @more {#ch-zram-glue--head} The three levels, and why the tables are no dictionary
 `seqlz-1` keeps the literals raw. `seqlz-2` codes them with one of 8 fixed literal tables where that
-saves enough ([Part III](#part-level-2)). `seqlz-3` adds a lazy matcher, a literal table of the
+saves enough ([Part III](#part-level-2)). `seqlz-3` adds a literal table of the
 page's own and the literals as deltas to earlier bytes of the page ([Part IV](#part-level-3),
 [the levels side by side](#ch-header--compressor)). In the kernel they are levels 1 to 3 of one
 backend, `seqlz`, with 2 the default; the harness names them as three codecs to compare them side by

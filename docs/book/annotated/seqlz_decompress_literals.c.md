@@ -12,10 +12,10 @@ which an out-of-order CPU works on at the same time ([chains](book:#ch-cpu--chai
 
 A reading order that follows the call:
 
-1. [`seqlz_decode_literals()`](#b339): the checks, the stream sizes, and the two loops over the streams.
-2. [`read_lit_header()`](#b266): byte 2, then the fixed table.
-3. The stream reader the loops use: [`lit_refill()`](#b39), [`lit_decode()`](#b56), and at the end
-   [`lit_stream_ends()`](#b103).
+1. [`seqlz_decode_literals()`](#b357): the checks, the stream sizes, and the two loops over the streams.
+2. [`read_lit_header()`](#b284): byte 2, then the fixed table.
+3. The stream reader the loops use: [`lit_refill()`](#b29), [`lit_decode()`](#b55), and at the end
+   [`lit_stream_ends()`](#b101).
 
 Level 3 adds a literal table of the page's own and literals as deltas
 ([Part IV](book:#f-seqlz_decompress_literals-c-l3)); this part skips their lines.
@@ -31,21 +31,21 @@ Level 3 adds a literal table of the page's own and literals as deltas
   `lit_stream_ends()`. The format allows exactly this
   ([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#coded-literals)). A damaged
   stream's `ip` can even move past `end`; its refills then read nothing, and the check rejects it.
-- **Writes stay in the scratch.** Every write is `out[at]` with `at < n_lit + 8`, and `n_lit` is at most
+- **Writes stay in the scratch.** Every write is `scratch[at]` with `at < n_lit + 8`, and `n_lit` is at most
   a page.
 - **The work is bounded.** No loop depends on the codes: `n_lit / 40` rounds and one tail.
 - **Level 3: a page's own table.** It is read from the input only up to its end, and the steps past it
-  read zeros ([the window](#b208)). `read_own_table()` writes its buckets at a masked index in the
+  read zeros ([the window](#b226)). `read_own_table()` writes its buckets at a masked index in the
   scratch, and its decode table only once the code is complete, exactly 1024 entries, into the page.
   Its loop depends on the codes, and ends anyway: every length fills at least 1 of the 1024 entries,
   past the input every 2 zero bits are a length of 9 bits, and every run moves the next byte value on,
-  which may not pass 256. So it takes at most 1024 + 257 steps ([the bound](#b171)).
+  which may not pass 256. So it takes at most 1024 + 257 steps ([the bound](#b184)).
 - **Level 3: the deltas read and write only the page.** `undelta_literals()` writes the `nl` literals at `d`,
   which the loop over the sequences has checked against the room left, or for the last sequence are
   the room left ([the end](#ch-decode--end)), and up to 15 bytes past them only where
   `d_end - d >= nl + 15`; it reads at least `dist` bytes
   back, never before `dst`, because the first literal it restores is at least `dist` bytes into the
-  page. `undelta_fast()` writes the 16 bytes the fast path copied, inside its room, and reads at most
+  page. `copy_undelta_fast()` writes 16 bytes, inside the fast path's room, and reads at most
   `dist` bytes back only where `d - dst` is at least `dist`; nearer the page's start it calls
   `undelta_literals()` ([both](seqlz_decompress.c.html#b271)).
 
@@ -71,15 +71,15 @@ made cold reads 0.08 to 0.22 µs slower in the kernel VM, and it was not kept
 @end
 @intro 3
 What level 3 adds to the decoder of literals: code 8, a literal table of the page's own, and the
-delta's byte. [`read_lit_header()`](#b295) checks both. For code 8 it calls
-[`read_own_table()`](#b171), which reads the table's description in the fixed code `OWN`
-([the format](book:#ch-format--own)) and, with [`own_fill()`](#b122), writes the same kind of decode
+delta's byte. [`read_lit_header()`](#b313) checks both. For code 8 it calls
+[`read_own_table()`](#b184), which reads the table's description in the fixed code `OWN`
+([the format](book:#ch-format--own)) and, with [`own_fill()`](#b120), writes the same kind of decode
 table a fixed table has. So the loops over the streams in [Part III](book:#f-seqlz_decompress_literals-c)
 do not know the difference. The decode table goes into the output page and its buckets into the
-scratch, so it costs no extra work memory ([where](#b165)).
+scratch, so it costs no extra work memory ([where](#b174)).
 
 The deltas come out of here still as deltas: the delta's byte is passed up, and the loop over the
-sequences adds the bytes back in the page ([the deltas](seqlz_decompress.c.html#b221)).
+sequences adds the bytes back in the page ([the deltas](seqlz_decompress.c.html#b220)).
 ## The stream reader
 
 @@ 1-14
@@ -89,7 +89,25 @@ and 8 bytes at any address, `linux/minmax.h` for the one `min()`, `linux/build_b
 `static_assert()`. Outside the kernel, [`src/linux/`](book:#ch-linux) has files of the
 same names that stand in for them.
 
-@@ 15-24
+@@ 15-28
+The slow, safe load, for the last refills of a page: `lit_refill()` takes it only when fewer than 8
+bytes are left before `end`. An 8-byte load there could read past the compressed page, which may be
+the end of a mapping. The zeros it makes up never pass as codes: every stream ends at `end` or
+before, so a stream that decodes them has used more than its size, and `lit_stream_ends()` rejects it.
+At level 3 `read_own_table()` uses it too, and its check of the bytes used catches the zeros there
+([the checks](#b275)).
+
+`noinline` keeps the byte loop out of the copies of `lit_refill()` in the two unrolled loops over the
+streams, and `__cold` has the compiler place it away from the loop and lay out its call as the
+unlikely branch.
+@more {#ch-literals-dec--lit_load_tail-the-last-bytes-out-of-the-loop} When the page of letters needs it
+It runs only where the sequences' bitstream after the streams is short. On the page of letters it has
+{{ch13.bitstream}} bytes, and stream 7, which starts at byte {{ch13.s7.start}} of {{ch13.n}}, has its
+last refill {{ch13.s7.before_end}} bytes before the end, through `lit_load_tail()`.
+@assert ch13.s7.tail == 1 and ch13.bitstream == letters.b.bytes and ch13.n == letters.coded.len
+@end
+
+@@ 29-54
 The trick of this file: the count of bits used is kept in the bits themselves. E.g. right after a
 refill at a byte boundary the 1 is bit 0. Codes of 8, 9 and 7 bits shift it up to bit 24, so
 `__builtin_ctzll(bits)` is 24, and the next refill moves `ip` 3 bytes on. Decoding a literal is a
@@ -101,6 +119,15 @@ and only a refill touches the pointers. zstd keeps its 4 Huffman streams the sam
 
 The comment's last sentence is why `bits` is never 0, for which `__builtin_ctzll()` is undefined: a
 refill leaves at least 56 bits above the 1, and the codes until the next refill take fewer.
+
+A refill without a counter: the sentinel's position is the bits used, `ip` moves on by the whole
+bytes of them, and `<< (used & 7U)` drops the bits of the new first byte that were used already. That
+shift also puts the new sentinel, the `| 1U`, right below the valid bits.
+
+At least 56 bits are valid after a refill, `63 - (used & 7)`, enough for 5 codes of at most 10 bits
+([why 56](seqlz_internal.h.html#b148)), so the decoder refills once per 5 literals of a stream. `end` is
+the end of the whole page, not of the stream: a refill may load bytes of the next stream, and the check
+at the end catches a stream that used them.
 @more {#ch-literals-dec--sentinel} Stream 0 of the page of letters, in three states
 [The page of letters](#ch-literals-enc--example) has {{letters.lits}} literals, 200 random letters and
 a zero byte, coded with literal table {{ch13.set}}. Stream 0 starts at byte {{ch13.s0.start}} of the
@@ -148,39 +175,11 @@ The second refill, number by number, is [under `lit_refill()`](#ch-literals-dec-
 @end
 @more What the sentinel costs, and where the pointers go
 `__builtin_ctzll(bits)` is one instruction on x86-64, two on arm64. It replaces the `count` of the
-sequences' bit reader ([the bit reader](seqlz_decompress.c.html#b152)). With the sentinel the 8 `bits`
+sequences' bit reader ([the bit reader](seqlz_decompress.c.html#b149)). With the sentinel the 8 `bits`
 stay in registers, and the 8 pointers, which only a refill needs, go to the stack
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
 zstd reads its 4 streams from the end backwards; seqlz reads forwards, as it reads the sequences.
 @end
-
-@@ 25-38
-The slow, safe load, for the last refills of a page: `lit_refill()` takes it only when fewer than 8
-bytes are left before `end`. An 8-byte load there could read past the compressed page, which may be
-the end of a mapping. The zeros it makes up never pass as codes: every stream ends at `end` or
-before, so a stream that decodes them has used more than its size, and `lit_stream_ends()` rejects it.
-At level 3 `read_own_table()` uses it too, and its check of the bytes used catches the zeros there
-([the checks](#b257)).
-
-`noinline` keeps the byte loop out of the copies of `lit_refill()` in the two unrolled loops over the
-streams, and `__cold` has the compiler place it away from the loop and lay out its call as the
-unlikely branch.
-@more {#ch-literals-dec--lit_load_tail-the-last-bytes-out-of-the-loop} When the page of letters needs it
-It runs only where the sequences' bitstream after the streams is short. On the page of letters it has
-{{ch13.bitstream}} bytes, and stream 7, which starts at byte {{ch13.s7.start}} of {{ch13.n}}, has its
-last refill {{ch13.s7.before_end}} bytes before the end, through `lit_load_tail()`.
-@assert ch13.s7.tail == 1 and ch13.bitstream == letters.b.bytes and ch13.n == letters.coded.len
-@end
-
-@@ 39-55
-A refill without a counter: the sentinel's position is the bits used, `ip` moves on by the whole
-bytes of them, and `<< (used & 7U)` drops the bits of the new first byte that were used already. That
-shift also puts the new sentinel, the `| 1U`, right below the valid bits.
-
-At least 56 bits are valid after a refill, `63 - (used & 7)`, enough for 5 codes of at most 10 bits
-([why 56](seqlz_internal.h.html#b112)), so the decoder refills once per 5 literals of a stream. `end` is
-the end of the whole page, not of the stream: a refill may load bytes of the next stream, and the check
-at the end catches a stream that used them.
 @more {#ch-literals-dec--refill} The second refill of stream 0, bit by bit
 A stream starts with `bits = 1`, so its first refill loads from its start without a shift. On
 [the page of letters](#ch-literals-dec--sentinel), stream 0's first 8 bytes end in an even byte, so
@@ -208,20 +207,20 @@ bytes on and loads that byte again. The only branch is `end - p >= 8`, which is 
 refill but the last few of a page.
 @end
 
-@@ 56-71
+@@ 55-70
 One literal is five instructions: a shift for the index, the load, a shift for the byte, the store
 and the shift of the stream ([on the A55](#ch-literals-dec--cost-read)). No code is longer than 10
 bits and the tables are complete, so each of the 1024 entries is a literal; the bits after a shorter
 code only pick which of its copies is read ([table decoding](book:#ch-compression--table-decoding)).
 
-`mask` is 63 in the loops, and 63 or 0 per stream in the last step of [the rest](#b392). The 63 also
+`mask` is 63 in the loops, and 63 or 0 per stream in the last step of [the rest](#b447). The 63 also
 tells the compiler that the shift is below 64, so `CONFIG_UBSAN_SHIFT` adds no check
-([the masks](seqlz_tables.h.html#b14)).
+([the masks](seqlz_tables.h.html#b11)).
 @anchor ch-literals-dec--decode
 
 ## Sizes and ends
 
-@@ 72-102
+@@ 71-100
 The streams lie back to back after the header, so the decoder needs every size to find where a
 stream starts: `start[k]` is `q` plus the sizes before it. The sum, `total`, lets the caller check that
 the last stream ends inside the input.
@@ -238,7 +237,7 @@ with clang
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-2s-coder-without-the-pricing-of-every-literal-the-stream-sizes-without-memcpy-half-the-coders-text-level-2-writes-13-faster-on-the-a76-the-same-in-the-vm-kept)).
 
 From `p` on, the header has `width` bytes with the 8 stream sizes, `width` bits each, lowest bit first
-([the format](#ch-format--coded)). `p` is byte 3, which [`read_lit_header()`](#b266) returns; at
+([the format](#ch-format--coded)). `p` is byte 3, which [`read_lit_header()`](#b284) returns; at
 level 3, with deltas, byte 4. A 4-byte load always holds a field: it starts at most 7 bits
 into its first byte and has at most 12 bits. The furthest load, for `k = 7` with `width = 12`, is at
 byte `84 / 8 = 10` and reads bytes 10 to 13, past the 12 bytes of sizes. [The page of
@@ -255,7 +254,7 @@ The zeros at the top of the last load are `h`'s, not bytes of the page. The stre
 {{ch13.starts}}, {{ch13.total}} bytes in all.
 @end
 
-@@ 103-121
+@@ 101-119
 zram stores no checksum, so this check and the end of the sequences' bitstream are what tell a
 damaged page from a valid one. It is exact both ways: the codes may not use a bit of the next stream,
 and the stream may not have a byte it does not need, so for given codes there is exactly one valid
@@ -291,26 +290,28 @@ nothing on the A76 (commit `acfd49b`).
 
 ## A page's own table
 
-@@ 122-150
+@@ 120-159
 Writes the decode table of a page's own literal table, from the buckets that
-[`read_own_table()`](#b171) fills: for each code length, the bytes with that length in order of their
+[`read_own_table()`](#b184) fills: for each code length, the bytes with that length in order of their
 value, which is the order of their canonical codes. So writing length 1, then 2, and so on puts each
 byte exactly at the entries its code indexes.
 
 A code of `l` bits has `1024 >> l` entries, all the same, the ones that start with the code
 ([table decoding](book:#ch-compression--table-decoding)). The multiply by `0x0001000100010001` copies
-the 2-byte entry into 4 lanes, and one 8-byte store writes 4 entries. That works down to 8 bits, 4
-entries.
+the 2-byte entry into 4 lanes, and one 8-byte store writes 4 entries. Codes of up to 7 bits have 8 entries
+or more and get two stores per step, codes of 8 bits one. Until 20th December 2026 every length up to 8
+bits took steps of one store
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#four-level-3-changes-from-arm64-instruction-counts-054-bytes-per-page-less-09-less-time-per-page-on-the-mi-9ts-a76-and-20-on-its-a55-kept)).
 
 `own_fill()` is a function of its own, split out of `read_own_table()` to keep the kernel copy's
 functions short.
 
-@@ 151-164
+@@ 160-173
 Together, the loops of `own_fill()` write the 1024 entries front to back without a gap, and `o`
 ends exactly at `lt + 1024` only because the caller checked that the code space is full: a code that overfilled it
 would write past the table. The stores go through `__builtin_memcpy()`, here and in the 8-byte loop
 above, because the table is only 2-byte aligned, from the first even address of the output page
-([why](#b309)); gcc makes each one plain store on x86-64, which allows stores at any address.
+([why](#b327)); gcc makes each one plain store on x86-64, which allows stores at any address.
 @more A loop per length, measured
 With one loop over all lengths and a branch on how many entries a byte has, level 3 read 1.5% slower
 warm than the experiment before it, in userspace on the Mi 9T's Cortex-A76; with a loop per length,
@@ -332,11 +333,11 @@ The table of [the text page](#ch-format--own), as `own_fill()` writes it:
 
 The table is built for one page and not kept: 2 KiB of stores for every read of such a page, where a
 page with a fixed table loads its 2 KiB table, which `read_lit_header()` prefetches
-([the prefetch](#b334)).
+([the prefetch](#b352)).
 @end
 
-@@ 165-170
-`OWN_STEP_MAX` is the loop's refill threshold ([the window](#b208)): with 16 bits in the window, a
+@@ 174-183
+`OWN_STEP_MAX` is the loop's refill threshold ([the window](#b226)): with 16 bits in the window, a
 step has every bit it can take.
 
 The decode table needs 2 KiB, and the buckets 3 KiB while it is built. The decode table goes into the output page,
@@ -357,11 +358,11 @@ an odd address, in a page, and the buckets, {{own.dt.bucket_bytes|grp}} bytes, i
 @assert own.dec.step_max == 16 and own.dt.bytes == 2048 and own.dt.bucket_bytes == 3072
 @end
 
-@@ 171-207
+@@ 184-225
 Reads a page's own literal table. Its description is a list of code lengths, one per byte value in
 order, with runs for byte values that have no code, in the fixed code `OWN`
 ([the format](book:#ch-format--own)). The bytes go into one bucket per code length, and
-[`own_fill()`](#b122) writes the decode table from them at the end.
+[`own_fill()`](#b120) writes the decode table from them at the end.
 
 The bound in the comment matters because this is the one loop in the file that runs until the codes
 it reads end it: the decoder has to finish any page, also a damaged one, in bounded
@@ -382,17 +383,17 @@ reads 2.9% slower on the A76 and 1.0% on the A55, for pages 0.5% smaller
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept)).
 @end
 
-@@ 208-222
+@@ 226-240
 The description is read through a 64-bit window `bits` whose top `avail` bits are the next ones,
 refilled with 8 bytes, big-endian, when fewer than 16 are left, as the
-[sequences' bit reader](seqlz_decompress.c.html#b152) does it.
+[sequences' bit reader](seqlz_decompress.c.html#b149) does it.
 
 `n` is the whole bytes that fit, 7 when `bits` is empty, and the mask clears what is below them.
 `avail + 8 * n` is at most 63, so no shift is by 64. Near the end of the input `lit_load_tail()` reads
 zeros, and `min(at, len)` keeps the pointer inside the page even when `at` has run past its end.
 @anim ownread The loop, one lookup per step, on two real pages
 
-@@ 223-241
+@@ 241-259
 `quad[top]` says what the next 8 bits hold ([quad](book:#ch-internal--own)). Bit 31 means a run that
 does not fit an entry: then `decode[top]` gives the run's symbol and code length, and its `nb - 1`
 bits follow the code. Two shifts, because `nb - 1` can be 0.
@@ -411,7 +412,7 @@ the check `b > 256` ends a description of runs alone after at most 257 of them. 
 lasted (commit `3ae2e09`).
 @end
 
-@@ 242-256
+@@ 260-274
 The usual step: up to two lengths, and the runs before them, from one lookup. Byte `b` goes into the
 bucket of its length.
 
@@ -443,12 +444,12 @@ does not fit 8 bits either. The pages `OWN` was made for have lengths of 7 to 10
 and 3 bits, where an entry such as `quad[0xd1]`, a run of 1 and the lengths 9 and 10, does three
 symbols in one lookup ([field by field](#ch-internal--own)).
 
-The animation under the note of [the window](#b208) runs these steps, the checks and `own_fill()` on
+The animation under the note of [the window](#b226) runs these steps, the checks and `own_fill()` on
 the text page, and as a choice on a page of base64 text, lines of 64 characters as a key in PEM form
 has them, where most lookups take two lengths.
 @end
 
-@@ 257-265
+@@ 275-283
 The four conditions of the `if`, in order: the code space is not exactly full, so the last length
 overfilled it; a run went past byte 255; the description needs more bytes than the input has, so some
 of its bits were zeros that `lit_load_tail()` made up; a bit after the last symbol in its byte is set.
@@ -467,17 +468,17 @@ which `fuzz/seqlz_diff_fuzz.c` checks against the reference decoder.
 
 ## The header
 
-@@ 266-280
+@@ 284-298
 Byte 2 packs three fields. E.g. `0x31` is fixed table 1, sizes of `5 + 3 = 8` bits and no deltas,
 so the header is `3 + 8 = 11` bytes and the streams start at byte 11. Inlined into its one caller.
-`block`, `bucket` and `*delta` are for level 3's deltas and table of a page's own
-([Part IV](#b295)).
+`dst`, `scratch` and `*delta` are for level 3's deltas and table of a page's own
+([Part IV](#b313)).
 @anchor ch-literals-dec--the-header-in-read_lit_header
 
-@@ 281-294
+@@ 299-312
 A page of 2 bytes has no byte 2; then the width stays at its minimum, and the length check rejects
 the page before anything reads byte 2. `deltas` is bit 7 of byte 2, which only level 3 sets; a level 2
-decoder rejects it [further down](#b302). The length check counts the delta's byte, so all header bytes
+decoder rejects it [further down](#b320). The length check counts the delta's byte, so all header bytes
 are in the page before they are read.
 @more The header's length check, in numbers
 `deltas` is bit 7 of byte 2, 0 or 1, the number of bytes that say which delta, and 0 for a page of 2
@@ -485,7 +486,7 @@ bytes too. Without `+ deltas` in the length check, a page cut right before its l
 have that byte read past its end.
 @end
 
-@@ 295-301
+@@ 313-319
 Level 3 accepts code 8, the page's own table, and the deltas, with byte 3 saying which delta. Codes 9
 to 15 are rejected, so that a later format can use them and tell its pages apart
 ([no version](book:#ch-format--version)). `*delta - 1U >= SEQLZ_DELTA_LAST` checks both ends in one
@@ -495,25 +496,25 @@ In `*delta - 1U >= SEQLZ_DELTA_LAST`, a byte of 0 wraps to $2^{32} - 1$, and eve
 least 3. Without deltas, `*delta` is 0 and the page's byte 3 is the first byte of the sizes.
 @end
 
-@@ 302-308
+@@ 320-326
 Below level 3 a page has neither a table of its own nor deltas: codes 8 to 15 and the delta bit are
 rejected. So a decoder built for level 2 takes a page with a table of its own or with deltas for
 damaged. `*q`, where the streams start, is behind byte 2 and the `w` bytes of sizes: $3 + w$
 ([the format](#ch-format--coded)); at level 3 the delta's byte adds one, and a table of the page's own
 its bytes.
 
-@@ 309-333
+@@ 327-351
 Code 8: the page's own table. It is built into the output page, from its first even address: the
 entries are `u16`, and a test decodes into a page at an odd address. The streams then start behind
 the table's description.
 
 Before the parse, the two tables that each step looks up, `own.quad` and `own.decode`, are
-prefetched, as the fixed table is [below](#b334). Each step waits for the lookup before, so on a cold
+prefetched, as the fixed table is [below](#b352). Each step waits for the lookup before, so on a cold
 read their cache misses came one after the other. With the prefetch, level 3's cold reads got 0.55 µs
 faster on the Mi 9T's A55 on 31st October 2026
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-own-literal-tables-lookup-tables-prefetched-before-its-parse-level-3s-cold-reads-055-µs-faster-on-the-a55-kept)).
 
-@@ 334-338
+@@ 352-356
 Codes 0 to 7: a fixed table. The `& (SEQLZ_LIT_SETS - 1U)` changes none of them and keeps the index
 inside the array for any value. The prefetch goes out before the sizes are read, so its cache misses
 overlap with that work.
@@ -526,15 +527,14 @@ level 3 with deltas: that is the pointer the function returns.
 
 ## seqlz_decode_literals()
 
-@@ 339-359
+@@ 357-377
 The only function here that `decode_block()` calls, once per page whose literals are coded, before
-its loop over the sequences ([the call](seqlz_decompress.c.html#b460)). `*delta` is 0 at level 2; at
+its loop over the sequences ([the call](seqlz_decompress.c.html#b503)). `*delta` is 0 at level 2; at
 level 3 it says which delta the literals are, and the loop over the
-sequences adds the bytes back ([the deltas](seqlz_decompress.c.html#b221)).
+sequences adds the bytes back ([the deltas](seqlz_decompress.c.html#b220)).
 
-The streams are arrays; after unrolling, the indices are constants, and the compiler treats each
-element like a plain variable: the 8 `b[]` stay in registers, and `ip[]`, which only a refill needs,
-can go to the stack ([the sentinel](#b15)).
+The streams are arrays wherever a loop over all 8 of them runs once per page: here at the start, for the
+rest and for the check at the end. Only [the rounds](#b396) keep them in variables.
 @anchor ch-literals-dec
 @more {#ch-literals-dec--main} Why `noinline`, measured
 The function is in another file than its one caller, `decode_block()`; `noinline` still matters for a
@@ -544,14 +544,17 @@ competed for registers with the loop over the sequences, and made pages with raw
 10th October the function was also aligned to 64 bytes; measured again, that made less than 0.02 µs
 of difference in the kernel VM, and it was removed (commit `bad6224`).
 @end
-@more The streams as arrays, measured
-Until 10th October 2026 `ip[]`, `start[]`, `sz[]` and `b[]` were 8 variables each, `i0` to `i7` and
-`b0` to `b7`. The arrays made the function 105 lines shorter and read coded pages 0.1 µs faster on the
-A55, within the noise of code placement in the kernel VM
+@more The streams as arrays, and the rounds in variables again, measured
+Until 10th October 2026 `ip[]`, `start[]`, `sz[]` and `b[]` were 8 variables each. The arrays made the
+function 105 lines shorter and read coded pages 0.1 µs faster on the A55, within the noise of code placement
+in the kernel VM
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
+On 20th December the pointers and bits of the rounds went back into variables, `p0` to `p7` and `b0` to
+`b7`: counted on arm64 with clang, level 2 then decodes a page with 1.3% fewer instructions, as the compiler
+no longer stores them after each step ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
 @end
 
-@@ 360-376
+@@ 378-395
 The repeat of the caller's check is for the compiler: this function is `noinline` and in another file
 than `decode_block()`, so the compiler does not know the caller's check here. Moving this one out, together with
 one more change, took 7% more
@@ -563,16 +566,19 @@ streams is long enough is the sequence loop's business. A stream starts with `bi
 refill loads from its start without a shift.
 @more {#ch-literals-dec--the-sizes-checked-against-the-input} The second check of `n_lit`, measured
 `n_lit` is at most a page, so the literals fit the scratch. `decode_block()` checks that already, for
-raw and coded literals alike ([its check](seqlz_decompress.c.html#b459)). Moving the check here out,
+raw and coded literals alike ([its check](seqlz_decompress.c.html#b502)). Moving the check here out,
 together with a check of the header's length before anything else, took 7% more instructions to
 decode `seqlz-2` pages, 2000 pages of a desktop dump with gcc 16.2 on x86-64, 23rd October 2026
 (commit `3ae2e09`).
 @end
 
-@@ 377-391
+@@ 396-446
 The main loop: per round, 8 refills, then 5 literals from each of the 8 streams. Stream `i` in step
 `j` holds literal `k + 8 * j + i`, so the literals land in page order, no shuffle. With constant
 bounds the compiler unrolls it into 8 refills and 40 lookups, 8 independent chains.
+
+The 8 `b` stay in registers for the whole loop; the 8 pointers, which only a refill needs, can go to the
+stack ([the sentinel](#ch-literals-dec--sentinel)). The copies out of the arrays and back cost once per page.
 @anim streams The 8 streams of a real page, a round at a time, against one stream
 @anchor ch-literals-dec--full-rounds-8-streams-5-literals-each
 @more {#ch-literals-dec--cost} 8 streams, not 4, measured
@@ -592,10 +598,11 @@ A format change for 2 to 3 bytes and no time is not worth it. That the format ha
 literal tables is a coincidence.
 @end
 
-@@ 392-420
-E.g. 21 literals left: `steps = 2`, `r = 5`. Two steps of all 8 streams take literals `k` to
+@@ 447-477
+Streams in arrays again: this runs once per page, so where they are kept matters less than in the rounds
+above. E.g. 21 literals left: `steps = 2`, `r = 5`. Two steps of all 8 streams take literals `k` to
 `k + 15`. In the last step `(0U - (r > i)) & 63U` is 63 for streams 0 to 4, which take `k + 16` to
-`k + 20`, and 0 for streams 5 to 7, which write `out[k + 21]` to `out[k + 23]`, behind the literals,
+`k + 20`, and 0 for streams 5 to 7, which write `scratch[k + 21]` to `scratch[k + 23]`, behind the literals,
 and keep their bits. One refill covers it all, as `steps + 1` is at most 5 codes.
 
 What this buys is the exact end: every stream's bits now stop right after its own last code, so
@@ -605,10 +612,10 @@ After one more refill, at most `steps + 1 <= 5` codes follow. [The page of
 letters](#ch-literals-dec--sentinel) has {{letters.lits}} literals: rounds at `k = {{ch13.rounds}}`,
 then `rest = {{ch13.rest}}`, `steps = {{ch13.steps}}`, `r = {{ch13.rest_r}}`. Stream 0 decodes literal
 {{ch13.last_lit}}, the zero byte, with mask 63, and streams 1 to 7 decode whatever their next 10 bits
-say into `out[{{ch13.extra_first}}]` to `out[{{ch13.extra_last}}]`.
+say into `scratch[{{ch13.extra_first}}]` to `scratch[{{ch13.extra_last}}]`.
 @assert ch13.rest_r == 1 and ch13.steps == 0 and ch13.last_lit_byte == 0
 
-The last step writes at most `out[n_lit + 7]`, {{ch13.max_write}}, inside the scratch
+The last step writes at most `scratch[n_lit + 7]`, {{ch13.max_write}}, inside the scratch
 of a page plus 16 bytes, {{const.SCRATCH}}. The 16 spare bytes are there for the 16-byte copies of the
 sequence loop, which may read past the last literal; a valid page never takes them as literals
 ([the decoder](#ch-decode)).

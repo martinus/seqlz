@@ -156,8 +156,7 @@ condition, and a page that does not meet it gets raw literals.
 <text x="426" y="104" font-size="10" text-anchor="start" class="mut">else</text>
 <g class="acc"><text x="10" y="274" font-size="12" font-weight="700">seqlz-3</text></g>
 <rect x="80" y="248" width="100" height="44" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="130.0" y="267.5" font-size="11" text-anchor="middle">lazy matcher,</text>
-<text x="130.0" y="280.5" font-size="11" text-anchor="middle">step back</text>
+<text x="130.0" y="274.0" font-size="11" text-anchor="middle">greedy matcher</text>
 <rect x="192" y="248" width="100" height="44" rx="4" class="fill-sheet" stroke="currentColor"/>
 <text x="242.0" y="267.5" font-size="11" text-anchor="middle">delta: none</text>
 <text x="242.0" y="280.5" font-size="11" text-anchor="middle">or one of 3</text>
@@ -181,11 +180,11 @@ condition, and a page that does not meet it gets raw literals.
 <text x="494" y="216" font-size="10" text-anchor="end" class="mut">literals as</text>
 <text x="494" y="228" font-size="10" text-anchor="end" class="mut">they are</text>
 <text x="80" y="372" font-size="10.5" text-anchor="start" class="mut">own table: from {{own.enc.min_lits}} to {{own.enc.max_lits}} literals, where it saves {{own.enc.saves_min}} bytes</text>
-<text x="80" y="388" font-size="10.5" text-anchor="start" class="mut">delta: where it prices lower than the literals as they are</text>
+<text x="80" y="388" font-size="10.5" text-anchor="start" class="mut">delta: where a sample says that it saves about {{delta.saves_bytes}} bytes</text>
 </svg>
 </div>
 <figcaption>The steps of each level, left to right, and the layouts they end in; the dashed boxes are
-the rule of <a href="#ch-literals-enc--rule"><code>code_sampled()</code></a> on whether the coded literals save enough.</figcaption>
+the rule of <a href="#ch-literals-enc--rule"><code>lit_stays_raw()</code></a> on whether the coded literals save enough.</figcaption>
 </figure>
 
 **Raw literals.** With the top bit clear, the `n` literals follow as they are, in page order, and
@@ -677,9 +676,9 @@ pages saved 0.6% on pages of that phone they were not trained on
 For the literals the first try was no better: a literal table of each page's own made writes 14% slower
 for 32 bytes less per page, 2.4% of the stored size
 ([Per page: its own literal table](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#per-page-its-own-literal-table-and-one-of-4-token-tables-measured-not-kept)).
-The one of level 3, from 15th October 2026, is built only where the page's literals promise to save
-enough, and on the Mi 9T's Cortex-A76 it got zram's pages to the size of `zstd` 3's in less than half
-its time to write a page
+The one of level 3, from 15th October 2026, is built only where the page has many literals and they promise
+to save enough, and on the Mi 9T's Cortex-A76 it got zram's pages to the size of `zstd` 3's in less than
+half its time to write a page
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)),
 [chapter 6](#ch-decisions--level3) has the numbers.
 [`seqlz_codes.c`](#ch-codes) turns the code lengths into the encoder's codes and the decoder's

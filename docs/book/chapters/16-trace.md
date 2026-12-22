@@ -11,7 +11,7 @@ like one: a small header, an array of records with a pointer, a few small intege
 stretch of English text, and zeros to the end. It compresses to {{ch16.coded.len}} bytes,
 {{ch16.coded.pct}}% of the page, and with raw literals to {{ch16.raw.len}}. Four figures of the book show
 it sequence by sequence: the matcher finding it ([`seqlz_match.h`](#stepper-match)), the encoder writing it
-([`seqlz_compress.c`](#f-seqlz_encoder-h-b16)), the cache line of each token's lookup ([chapter 3](#anim-lines)) and the
+([`seqlz_compress.c`](#f-seqlz_encoder-h-b15)), the cache line of each token's lookup ([chapter 3](#anim-lines)) and the
 decoder reading it ([`seqlz_decompress.c`](#stepper-decode)). A row of links under each one's sentence jumps the
 others to the same sequence.
 
@@ -185,10 +185,9 @@ $2 + {{ch16.lits}} + {{ch16.bytes}} = {{ch16.raw.len}}$ bytes, the page as `seql
 
 ## seqlz_code_literals(): {{ch16.coded.saved}} bytes less {#ch-trace--literals}
 
-`seqlz_code_literals()` ([`code_literals()`](#ch-literals-enc)) prices every {{ch11.sample.step}}th of the
+[`seqlz_code_literals()`](#ch-literals-enc) prices every {{ch11.sample.step}}th of the
 {{ch16.lits}} literals in all 8 tables ([the sample](#ch-literals-enc--sample)). The trace program
-prices all of them, one literal at a time, as level 3 does on a page that may get a table of its own;
-on this page both pick the same table:
+prices all of them, one literal at a time; on this page both pick the same table:
 
 @output ch16-trace 27-35
 
@@ -287,34 +286,31 @@ one, {{ch16.zs.lower}}.
 ## Level 3: {{ch16.l3.len}} bytes, without a table of its own {#ch-trace--level3}
 
 At level 3, `seqlz-3`, `seqlz_compress_block()` takes `compress_own()` instead of `compress_block()`: the
-matcher with its lazy step and the step back ([level 3](#ch-matcher--lazy)), and a record of each
-sequence's literals for the deltas, behind the literals ([the records](#ch-encoder--records)). On this page it finds
-{{ch16.l3.seqs}} sequences instead of {{ch16.l2.seqs}}, with {{ch16.l3.lits}} literals instead of
-{{ch16.lits}}; with raw literals that would be {{ch16.l3.raw_len}} bytes instead of {{ch16.raw.len}}.
+same matcher and the same {{ch16.l3.seqs}} sequences, and a record of each sequence's literals for the
+deltas, behind the literals ([the records](#ch-encoder--records)).
+@assert ch16.l3.lits == ch16.lits and ch16.l3.raw_len == ch16.raw.len
 
-Then the literals. `pick_delta()` prices them as they are and as each of the three deltas, and keeps
-them as they are: no delta prices lower on this page. The best fixed table is table {{ch16.l3.set}}
+Then the literals. `pick_delta()` prices a sample of them as they are and as each of the three deltas, and
+keeps them as they are: no delta saves enough on this page. The best fixed table is table {{ch16.l3.set}}
 again, {{ch16.l3.fixed}} bytes of streams, {{ch16.l3.fixed_total}} with the header.
 
-A literal table of the page's own would code the same literals in {{ch16.l3.own_coded}} bytes,
+That is all level 3 does here, as {{ch16.l3.lits}} literals are fewer than the {{own.enc.min_lits}} from
+which it tries a table of the page's own ([which pages may try](#ch-literals-enc--the-work-memory)). What
+would it have saved? It would code the same literals in {{ch16.l3.own_coded}} bytes,
 {{ch16.l3.own_less}} fewer, {{ch16.l3.own_less_pct}}%, as it fits this page's bytes and not those of
 many pages. But the page has to carry it: its description takes {{ch16.l3.own_desc}} bytes, and with
 the header the literals would take {{ch16.l3.own_total}} bytes, {{ch16.l3.own_more}} more than with
-table {{ch16.l3.set}}, where they would have to fit in {{ch16.l3.own_needs}}, {{own.enc.saves_min}}
-bytes less. `own_code()` does not even build that table: its estimate from the counts already says it
-cannot save enough ([the estimate](#ch-literals-enc--entropy)). The numbers here come from building it
-anyway. {{ch16.l3.lits}} literals are not many more than the {{own.enc.min_lits}} below which level 3
-does not try a table of its own: the fewer the literals, the more the description weighs.
+table {{ch16.l3.set}}. The numbers here come from building it anyway: the fewer the literals, the more the
+description weighs.
 
-So level 3 stores the page in {{ch16.l3.len}} bytes, {{ch16.l3.saved}} fewer than level 2, in class
-{{ch16.l3.zs_class}}:
+So level 3 stores this page in the {{ch16.l3.len}} bytes of level 2:
 
 | level | compressed bytes | literals | memory in zsmalloc, bytes |
 | --- | ---: | --- | ---: |
 | `seqlz-1` | {{ch16.raw.len}} | raw | {{ch16.zs.raw_cost}} |
 | `seqlz-2` | {{ch16.coded.len}} | table {{ch16.lt.set}} | {{ch16.zs.cost}} |
 | `seqlz-3` | {{ch16.l3.len}} | table {{ch16.l3.set}} | {{ch16.l3.zs_cost}} |
-@assert ch16.l3.set == ch16.lt.set and ch16.l3.len < ch16.coded.len and ch16.l3.own_more > 0
+@assert ch16.l3.set == ch16.lt.set and ch16.l3.len == ch16.coded.len and ch16.l3.own_more > 0 and ch16.l3.lits < own.enc.min_lits
 
 Where the literals have an order of their own, level 3's other two tools pay as well: the page of
 counters of [the deltas' animation](#anim-undelta) is {{counter.coded.len}} bytes at level 2 and

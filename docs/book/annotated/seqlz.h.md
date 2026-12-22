@@ -69,12 +69,12 @@ two length values'. These arrays are the format; everything else is computed fro
 
 @@ 39-41
 The 8 fixed literal tables of level 2 as code lengths, one byte for each of the 256 byte values. They
-are defined in [`seqlz_lengths.h`](seqlz_lengths.h.html), and [`build_lit_sets()`](seqlz_codes.c.html#b129)
+are defined in [`seqlz_lengths.h`](seqlz_lengths.h.html), and [`build_lit_sets()`](seqlz_codes.c.html#b136)
 makes the codes from them.
 
 @@ 42-45
 The fixed code in which a level 3 page writes its own literal table, as code lengths, one byte for each
-of its {{own.symbols}} symbols ([the code](seqlz_codes.c.html#b148)).
+of its {{own.symbols}} symbols ([the code](seqlz_codes.c.html#b155)).
 
 ## Compressing
 
@@ -88,11 +88,12 @@ page is bounded by the same count.
 The matcher alone, without the encoder, in [`seqlz_harness.c`](seqlz_harness.c.html#b39). The table
 trainer counts the symbols of exactly these sequences. The tests and a fuzzer check that
 `seqlz_encode()` of them gives the same bytes as `seqlz_compress_block()`. It does not copy the
-literals; a tool takes them from the block. Level 3 has a matcher of its own, so there the sequences
-differ ([Part IV](book:#part-level-3)).
+literals; a tool takes them from the block. `level` changes nothing since December 2026, when level 3
+gave up a matcher of its own ([why](#ch-matcher--lazy)); it stays so that a tool can pass the
+level it works on.
 
 @@ 64-94
-The encoder alone, also in [`seqlz_harness.c`](seqlz_harness.c.html#b109), for sequences from
+The encoder alone, also in [`seqlz_harness.c`](seqlz_harness.c.html#b106), for sequences from
 outside: the tests, a fuzzer, and `tools/seqlz-worst/`, which writes valid pages the matcher would
 never produce, to find the slowest ones to decode. At level 1, `st` and `block` may be `NULL`; they
 are for level 3's deltas and its own table ([Part IV](book:#part-level-3)).
@@ -106,9 +107,9 @@ It did not always check them: a match shorter than 4 bytes made `ml - 4` wrap to
 matches the sequences: a wrong one gives a page that decodes to something else.
 @end
 
-@@ 95-122
+@@ 95-121
 The compressor itself: what the harness's [zram glue](zram_seqlz.c.html#b40) calls, and the
-kernel's [`seqlz_compress()`](seqlz_compress.c.html#b104). In the kernel's copy it is `static`;
+kernel's [`seqlz_compress()`](seqlz_compress.c.html#b98). In the kernel's copy it is `static`;
 `seqlz_compress()` returns `-EINVAL` for a level that is not built, and `-E2BIG` where this returns 0.
 
 A `dst` smaller than two blocks also works, e.g. the single page of zswap, the kernel's other
@@ -122,10 +123,10 @@ literal table codes them best, and whether coding saves enough at all, follows o
 of the whole page. So the page is written once with raw literals, and the coder makes a second pass
 over them. The price is the one the comment states: the page has to fit raw.
 
-The coded literals end up where the raw ones were, so one of the two has to wait somewhere else, and
-that is `st`, free once the matcher is through. Level 2 writes its coded streams there and copies them
-over the raw literals at the end; level 3 the other way round, it copies the raw literals or their
-deltas there and writes the coded ones in place ([the coder](#ch-literals-enc--overview)). Level 3's
+The coded literals end up where the raw ones were, so the coded ones have to wait somewhere else, and
+that is `st`, free once the matcher is through. Levels 2 and 3 write their coded streams there and copy
+them over the raw literals at the end. With deltas level 3 needs `st` for the deltas too, so some of the
+streams wait in `dst`, behind the block ([the coder](#ch-literals-enc--overview)). Level 3's
 records, 6 bytes per sequence with literals ([records](#ch-encoder--records)), take room from the
 bitstream in `dst`; a page that does not fit with them is matched again without them.
 @end
