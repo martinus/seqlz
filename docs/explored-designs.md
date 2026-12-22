@@ -9074,6 +9074,11 @@ bytes of what an earlier page left in the work memory reached the page, and were
 rest of the block before the read ended. A thread racing on its own `O_DIRECT` page could see them. At
 `6f8855c` this was so on 70% and 85% of the level 2 pages of two samples. Now two stores put zeros there.
 
+A damaged block got more: its sequences could take literals up to the end of the work memory, so up to about 3
+KB of an earlier page went into the page before the read failed. The fast path now ends at the block's own
+literals and those zeros, a valid block never goes further. `fuzz/seqlz_decode_fuzz.c` decodes each input
+with two fillings of the work memory and compares the pages, also after an error.
+
 **Time.** Kernel VM, `MODE=swap`, 3 boots, 20 000 pages each, 7.4.0-rc3 `4405c18c95d2`, gcc 16.2.1, µs per
 page, mean over the boots. `main` and a control copy of the new code, as difference to the new code in the
 same boots. The clock was not fixed and boost was on, so only the differences count:

@@ -94,14 +94,15 @@ int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
  *
  * Safe for any input: it reads only the @src_len bytes at @src, @dst and
  * @wrkmem, writes only @dst and @wrkmem, and its time is bounded by the
- * block size, not by @src_len. After an error, @dst holds bytes of no meaning.
+ * block size, not by @src_len. After an error, @dst holds bytes of no meaning,
+ * but none of an earlier block that @wrkmem still has.
  *
  * @dst may be a page that others write to at the same time, e.g. the buffer of
  * a read with O_DIRECT: the decoder reads back from it only the bytes that a
  * match or a delta copies. They can then be wrong, but the return value and
  * the memory it reads and writes stay the same. @src may be such a page too, as
  * for a page that zram has written back compressed: then the block and the
- * return value can be wrong, but every access stays inside the three buffers.
+ * return value can be wrong.
  *
  * Context: Any context. It does not sleep and allocates nothing.
  *

@@ -523,7 +523,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		br = (struct seqlz_bit_reader){ .p = q, .end = s_end };
 		lit = scratch;
 		lit_end = lit + n_lit;
-		lit_bound = lit + SEQLZ_SCRATCH;
+		/*
+		 * up to the zeros behind the literals, not to the end of the
+		 * scratch, where an earlier block's literals still are
+		 */
+		lit_bound = lit_end + FAST_LIT_ROOM;
 #else
 		/* coded literals are level 2's */
 		return -EINVAL;
@@ -545,7 +549,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	 * a block shorter than that room they would point before the input.
 	 * As numbers they are then below lit and br.p, which never point
 	 * before the input's byte SEQLZ_HEADER, and the fast path is not
-	 * taken. The scratch of coded literals always has the room.
+	 * taken. With coded literals, lit_fast is lit_end.
 	 */
 	d_fast = d_end - FAST_BLOCK_ROOM;
 	lit_fast = (unsigned long)lit_bound - FAST_LIT_ROOM;
@@ -607,15 +611,14 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * No check of nl against the literals left. The 16
 			 * bytes read are inside lit_bound, so lit stays inside
 			 * it. If nl goes past lit_end, bytes after the literals
-			 * were taken as literals, of the bitstream or of the
-			 * scratch, which past the 16 bytes behind lit_end holds
-			 * what an earlier block left. The block is then
-			 * rejected, for the loop ends only at the break below,
-			 * and the slow path before it fails on lit > lit_end;
-			 * the break needs
-			 * lit_end - lit == d_end - d, and d never passes d_end.
-			 * What was copied stays in dst, which the caller does
-			 * not use after an error.
+			 * were taken as literals: the bitstream, or behind
+			 * coded literals the zeros. The block is then rejected,
+			 * for the loop ends only at the break below, and the
+			 * slow path before it fails on lit > lit_end; the break
+			 * needs lit_end - lit == d_end - d, and d never passes
+			 * d_end. What was copied stays in dst, which can be a
+			 * page that its owner reads also after an error, so
+			 * nothing of an earlier block may be in it.
 			 */
 #if SEQLZ_LEVELS >= 3
 			if (deltas)

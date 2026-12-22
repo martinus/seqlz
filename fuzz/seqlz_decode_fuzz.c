@@ -7,6 +7,9 @@
  *
  * Without a scratch only pages with raw literals are valid, and those decode the same with one: a page
  * that decodes without the scratch and not with it, or to other bytes, is a bug as well.
+ *
+ * What the scratch held before, the literals of an earlier page, may not get into the page, also not
+ * where the input is not valid: decoded once more with another scratch, the page has the same bytes.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -17,7 +20,7 @@
 #include "unwritten.h"
 
 static int set_up;
-static unsigned char *with, *without, *scratch;
+static unsigned char *with, *without, *again, *scratch;
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
@@ -32,8 +35,9 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         set_up = 1;
         with = malloc(SEQLZ_BLOCK_SIZE);
         without = malloc(SEQLZ_BLOCK_SIZE);
+        again = malloc(SEQLZ_BLOCK_SIZE);
         scratch = malloc(SEQLZ_MEM_DECOMPRESS);
-        if (!with || !without || !scratch)
+        if (!with || !without || !again || !scratch)
             abort();
     }
     src = malloc(size ? size : 1);
@@ -55,6 +59,12 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         abort();
     if (r_without == 0 && (r_with != 0 || memcmp(with, without, SEQLZ_BLOCK_SIZE) != 0))
         abort();
+#ifndef UNWRITTEN_MSAN /* after an error, bytes of the page are not written, and MSan reports the compare */
+    memset(again, 0xa5, SEQLZ_BLOCK_SIZE);
+    memset(scratch, 0xc3, SEQLZ_MEM_DECOMPRESS);
+    if (seqlz_decompress(src, (unsigned int)size, again, scratch) != r_with || memcmp(with, again, SEQLZ_BLOCK_SIZE) != 0)
+        abort();
+#endif
     free(src);
     return 0;
 }

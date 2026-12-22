@@ -634,6 +634,8 @@ struct maker {
 	u8 streams[SEQLZ_LIT_STREAMS][SEQLZ_BLOCK_SIZE / 8];
 	/* the bits after the last symbol of the block's own table */
 	unsigned int own_padding;
+	/* where the bitstream of coded_literals()'s block starts */
+	unsigned int sequences_at;
 };
 
 static void symbol(struct maker *m, struct bits *w, const struct code *c,
@@ -1025,6 +1027,7 @@ static unsigned int coded_literals(struct maker *m, u8 *c, unsigned int n,
 	 * ll and ml - 4 above what the token holds, class 0, so offset 1; the
 	 * last sequence, without literals, has no bits
 	 */
+	m->sequences_at = at;
 	w = (struct bits){ .p = c + at };
 	token(m, &w, SEQLZ_LL_CAP + (SEQLZ_ML_CAP << SEQLZ_LL_BITS));
 	put_len_value(m, &w, &m->ll, n - SEQLZ_LL_CAP);
@@ -1215,6 +1218,19 @@ static void seqlz_test_invalid(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	put_unaligned_le16(SEQLZ_LIT_CODED | (SEQLZ_BLOCK_SIZE + 1), b.c);
 	expect_invalid(&b, b.c, len);
+
+	/*
+	 * Sequences that take more literals than there are, all on the fast
+	 * path, which does not check that. The work memory behind the literals
+	 * holds those of an earlier block, 0xee here: none may reach the block,
+	 * which can be a page that its owner reads also after an error.
+	 */
+	coded_literals(m, b.c, 100, same, 0x65, false, GOOD, &padding);
+	w = (struct bits){ .p = b.c + m->sequences_at };
+	for (k = 0; k < 100; k++)
+		put_seq(m, &w, SEQLZ_LL_CAP - 1, SEQLZ_MIN_MATCH, 0, 0);
+	expect_invalid(&b, b.c, m->sequences_at + bytes(&w));
+	KUNIT_EXPECT_NULL(test, memchr(b.out, 0xee, SEQLZ_BLOCK_SIZE));
 }
 
 static struct kunit_case seqlz_test_cases[] = {

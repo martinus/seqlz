@@ -472,8 +472,9 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	/*
 	 * Zeros behind the literals: the 16-byte copies of the caller read up
 	 * to 16 bytes there and write them to the block, until its next bytes
-	 * overwrite them. Without this they would be those of an earlier block,
-	 * and the block can be a page that its owner reads meanwhile.
+	 * overwrite them, or for good in a block that is not valid. Without
+	 * this they would be those of an earlier block, and the block can be a
+	 * page that its owner reads meanwhile.
 	 */
 	put_unaligned_le64(0, scratch + n_lit);
 	put_unaligned_le64(0, scratch + n_lit + 8);

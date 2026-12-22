@@ -440,3 +440,30 @@ TEST_CASE("format rules: a block's own literal table, R8a to R8e and R7 from 8 t
         }
     }
 }
+
+TEST_CASE("seqlz: a block that takes more literals than it has gets none of an earlier block") {
+    // The decoder keeps the literals in its work memory, where those of the block before still are behind
+    // them. zram can decode into a page that its owner reads also after an error, so nothing of the work
+    // memory's old bytes may get into it.
+    auto const r = make_ref();
+    auto const literals = bytes(100, 'e');
+    for (int dt : {0, 1, 2, 3}) {
+        CAPTURE(dt);
+        auto c = coded_block(*r, literals, dt);
+        c.resize(c.size() - rest_of_block(*r, 100).size());
+        auto seq = bit_writer{};
+        // 14 literals and a match of 4 at the last offset, all on the fast path, which does not count
+        // the literals
+        for (int k = 0; k < 200; ++k) {
+            seq.token(r->tok, 14);
+        }
+        c.insert(c.end(), seq.bytes.begin(), seq.bytes.end());
+        auto decode = [&](unsigned char before) {
+            auto out = bytes(SEQLZ_BLOCK_SIZE, 0xa5);
+            auto scratch = bytes(SEQLZ_MEM_DECOMPRESS, before);
+            CHECK(seqlz_decompress(c.data(), static_cast<unsigned int>(c.size()), out.data(), scratch.data()) == -EINVAL);
+            return out;
+        };
+        CHECK(decode(0x11) == decode(0xee));
+    }
+}
