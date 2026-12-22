@@ -148,7 +148,7 @@ unsigned int seqlz_encode(struct seqlz_state *st,
 			return 0;
 		len = encode_raw(seq, n, literals, n_literals, block,
 				 st->literals, &delta, dst, dst_cap);
-		return len ? seqlz_code_own(dst, len, st, delta) : 0;
+		return len ? seqlz_code_own(dst, len, dst_cap, st, delta) : 0;
 	}
 #endif
 	len = encode_raw(seq, n, literals, n_literals, NULL, NULL, &delta, dst,

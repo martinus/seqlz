@@ -501,6 +501,30 @@ TEST_CASE("seqlz: level 3 takes a longer match at the next position instead of a
     CHECK(match_at(seq, n, 2001) == std::array<unsigned, 3>{2001, 30, 101});
 }
 
+TEST_CASE("seqlz: level 3 codes the literals the same into one page as into two") {
+    // Random bytes of 0 to 31, then a copy of them: one long run of literals and one match.
+    auto rng = std::mt19937_64(98);
+    auto st = std::make_unique<seqlz_state>();
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
+    auto d = std::vector<unsigned char>(page_size);
+    for (size_t literals : {1300U, 2048U, 3000U, 4000U}) {
+        CAPTURE(literals);
+        auto page = std::vector<unsigned char>(page_size);
+        for (size_t k = 0; k < page_size; ++k) {
+            page[k] = k < literals ? static_cast<unsigned char>(rng() & 31U) : page[k - literals];
+        }
+        auto wide = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND);
+        auto narrow = std::vector<unsigned char>(page_size);
+        auto const len = seqlz_compress(page.data(), wide.data(), SEQLZ_COMPRESS_BOUND, st.get(), 3);
+        REQUIRE(len > 0);
+        CHECK(static_cast<size_t>(len) < literals * 11 / 16 + 100);
+        REQUIRE(seqlz_compress(page.data(), narrow.data(), page_size, st.get(), 3) == len);
+        CHECK(std::equal(wide.begin(), wide.begin() + len, narrow.begin()));
+        REQUIRE(seqlz_decompress(wide.data(), static_cast<unsigned>(len), d.data(), scratch.data()) == 0);
+        CHECK(d == page);
+    }
+}
+
 TEST_CASE("seqlz: only levels 1 to 3 compress") {
     auto st = std::make_unique<seqlz_state>();
     auto const page = late_match_page();
@@ -1901,8 +1925,39 @@ TEST_CASE("seqlz: level 3 with more records than fit below the bitstream writes 
     CHECK(std::equal(d.begin(), d.begin() + len, e.begin()));
 }
 
+TEST_CASE("seqlz: level 3 codes a page of deltas in two pages of dst, its plain literals where that has no room") {
+    // Each byte is the one 4 before plus 1 to 3: no matches, and deltas of 2 bits. With two pages of dst the
+    // streams of a whole page of deltas have room behind the block, with 100 bytes more than a page not.
+    auto rng = std::mt19937_64(99);
+    auto page = std::vector<unsigned char>(page_size);
+    for (size_t k = 0; k < page_size; ++k) {
+        page[k] = static_cast<unsigned char>(k < 4 ? rng() : page[k - 4] + 1U + rng() % 3U);
+    }
+    auto st = std::make_unique<seqlz_state>();
+    auto out = std::vector<unsigned char>(page_size);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
+    auto wide = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND);
+    auto const len = seqlz_compress_block(st.get(), page.data(), wide.data(), SEQLZ_COMPRESS_BOUND, 3);
+    REQUIRE(len > 0);
+    CHECK(len < page_size / 2);
+    CHECK(lit_delta(wide) == SEQLZ_DELTA_4);
+    REQUIRE(seqlz_decompress(wide.data(), len, out.data(), scratch.data()) == 0);
+    CHECK(out == page);
+
+    auto const cap = static_cast<unsigned>(page_size) + 100U;
+    auto narrow = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND, 0xa5);
+    auto const len2 = seqlz_compress_block(st.get(), page.data(), narrow.data(), cap, 3);
+    REQUIRE(len2 > 0);
+    CHECK(lit_delta(narrow) == 0);
+    CHECK(std::all_of(narrow.begin() + cap, narrow.end(), [](unsigned char b) {
+        return b == 0xa5;
+    }));
+    REQUIRE(seqlz_decompress(narrow.data(), len2, out.data(), scratch.data()) == 0);
+    CHECK(out == page);
+}
+
 TEST_CASE("seqlz: level 3 keeps the plain literals raw where the deltas it picked stay raw") {
-    // A delta is picked by pricing every 5th literal. Where its deltas then do not code, level 3 does not
+    // A delta is picked from a sample of the literals. Where its deltas then do not code, level 3 does not
     // try the plain literals again: that coded 0.4% of the pages and saved 0.71 bytes per page, for a
     // second pricing of a quarter of them. Such a page is a near tie between the delta and the plain
     // literals: a page of records for SEQLZ_DELTA_LAST, from split on literals as table 1 codes them. On

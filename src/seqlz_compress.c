@@ -83,7 +83,7 @@ unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
 #if SEQLZ_LEVELS >= 3
 	if (level >= SEQLZ_LEVEL_OWN) {
 		len = compress_own(st, src, dst, dst_cap, &delta);
-		return len ? seqlz_code_own(dst, len, st, delta) : 0;
+		return len ? seqlz_code_own(dst, len, dst_cap, st, delta) : 0;
 	}
 #endif
 	len = compress_block(st, src, dst, dst_cap);
