@@ -288,11 +288,11 @@ def put_doc(text, name, doc):
     return text[:m.start()] + doc + text[m.start():]
 
 
-def resolve_levels(text, blank_lines=1):
+def resolve_levels(text):
     """the #if SEQLZ_LEVELS >= n parts kept for a copy of LEVELS levels and the others gone, with their #if,
     #else and #endif; also the default and the range check of SEQLZ_LEVELS in src/linux/seqlz.h, which the
     copy does not need; other #if, #ifdef and #ifndef as they are, also nested; SEQLZ_LEVELS itself the
-    number; at most blank_lines blank lines in a row"""
+    number"""
     out, stack = [], []  # per open #if: whether it is one of SEQLZ_LEVELS, and whether its part is kept
     comment = r"(?:\s*/\*.*\*/)?"
     for line in text.split("\n"):
@@ -318,14 +318,13 @@ def resolve_levels(text, blank_lines=1):
     # a condition on SEQLZ_LEVELS that the patterns above did not take, e.g. #if SEQLZ_LEVELS > 1
     left = [line for line in out if re.match(r"#\s*(if|elif)", line) and "SEQLZ_LEVELS" in line]
     assert not left, left
-    # a part that went can leave the blank lines of both sides
-    return re.sub(r"\n{%d,}" % (blank_lines + 2), "\n" * (blank_lines + 1), "\n".join(out)).replace(
-        "SEQLZ_LEVELS", str(LEVELS))
+    return "\n".join(out).replace("SEQLZ_LEVELS", str(LEVELS))
 
 
 def read_src(path):
     """a file of src/ or tools/gen-tables/ with its levels resolved"""
-    return resolve_levels(path.read_text())
+    # a part that went can leave the blank lines of both sides
+    return re.sub(r"\n{3,}", "\n\n", resolve_levels(path.read_text()))
 
 
 def port_interface():
@@ -450,7 +449,7 @@ def port_lengths_script():
     """scripts/gen-seqlz-lengths.py without what only the repository's userspace build uses"""
     t = (HERE / "gen-seqlz-lengths.py").read_text()
     t = cut(t, r"#\n# --extern writes the tables .*? port\.py resolves them\.\n")
-    t = resolve_levels(t, blank_lines=2)
+    t = resolve_levels(t)
     # the kernel's copy of the tables has no #if for a level, the script gives those it has
     t = cut(t, r"def at_level\(n, text\):\n.*?\n\n\n")
     t = re.sub(r"at_level\([23], (\w+\(tables, storage\))\)", r"\1", t)

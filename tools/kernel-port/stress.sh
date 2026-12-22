@@ -30,10 +30,12 @@ corpus=$(realpath "$2.pages")
 out=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
+runs=${RUNS:-full:3 lazy:2 full:1}
+# each boot has its own log
+[[ -z $(tr ' ' '\n' <<<"$runs" | sort | uniq -d) ]] || { echo "RUNS has a boot twice: $runs" >&2; exit 2; }
 work=$(mktemp -d)
-vms=()
 # the boots too, which would go on without the script
-trap '[[ ${#vms[@]} -eq 0 ]] || kill "${vms[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 
 git -C "$tree" archive HEAD | tar -x -C "$work" --one-top-level=src
 python3 "$here/port.py" "$work/src" >/dev/null
@@ -61,13 +63,12 @@ cp -r "$work/src/tools/testing/selftests/zram" "$work/root/selftests"
 gcc -static -O2 -Wall -o "$work/root/init" "$here/stress.c"
 (cd "$work/root" && find . | cpio -o -H newc 2>/dev/null) >"$work/initramfs.cpio"
 
-runs=${RUNS:-full:3 lazy:2 full:1}
-# each boot has its own log
-[[ -z $(tr ' ' '\n' <<<"$runs" | sort | uniq -d) ]] || { echo "RUNS has a boot twice: $runs" >&2; exit 2; }
 first=1
+logs=()
 for run in $runs; do
     preempt=${run%%:*} level=${run#*:}
     log="$out/boot-$preempt-$level.log"
+    logs+=("$log")
     echo "== boot preempt=$preempt, seqlz level $level for the swap"
     qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 2G -kernel "$work/build/arch/x86/boot/bzImage" \
         -initrd "$work/initramfs.cpio" \
@@ -76,14 +77,11 @@ for run in $runs; do
 seqlz.corpus=$corpus seqlz.mmstat=$first seqlz.level=$level seqlz.minutes=${MINUTES:-10} \
 seqlz.selftests=1" \
         -nographic -no-reboot >"$log" 2>&1 </dev/null &
-    vms+=($!)
     first=0
 done
 wait
-vms=()
 status=0
-for run in $runs; do
-    log="$out/boot-${run%%:*}-${run#*:}.log"
+for log in "${logs[@]}"; do
     echo "== ${log##*/}"
     grep -a '^RESULT\|# seqlz: \|selftest: .*\(PASS\|FAIL\)' "$log" || true
     bad=$(grep -a -c -E 'BUG:|WARNING:|UBSAN:|Oops|general protection|possible (circular|recursive) locking|inconsistent lock state|sleeping function called from invalid context|Kernel panic|RESULT FAIL' "$log" || true)

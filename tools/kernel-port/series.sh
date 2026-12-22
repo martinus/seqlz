@@ -82,29 +82,23 @@ without lib/seqlz/Makefile "$kunit_line"
 # The library's files with the first levels only, one copy per level, over those of all three: a file that
 # a level brings is not there before its patch. The copy with all three has to be what is there already.
 library=(include/linux/seqlz.h lib/seqlz scripts/gen-seqlz-lengths.py)
+pids=()
 for n in 1 2 3; do
     mkdir "$work/level$n"
-    python3 "$here/port.py" --levels $n "$work/level$n" >/dev/null
+    python3 "$here/port.py" --levels $n "$work/level$n" >/dev/null &
+    pids+=($!)
 done
+for p in "${pids[@]}"; do wait "$p"; done
 for f in $(cd "$work/level3" && find "${library[@]}" -type f); do
     cmp "$work/level3/$f" "$src/$f"
+    rm "$src/$f"
 done
-level() {
-    (cd "$work/level3" && find "${library[@]}" -type f) | (cd "$src" && xargs rm -f)
-    cp -r "$work/level$1/." "$src/"
-}
-level 1
-git -C "$src" add -A
-git -C "$src" reset -q -- "${zram[@]}" "${kunit[@]}"
-commit 2-level1.txt
-level 2
-git -C "$src" add -A -- "${library[@]}"
-git -C "$src" reset -q -- "${kunit[@]}"
-commit 3-level2.txt
-level 3
-git -C "$src" add -A -- "${library[@]}"
-git -C "$src" reset -q -- "${kunit[@]}"
-commit 4-level3.txt
+for n in 1 2 3; do
+    cp -r "$work/level$n/." "$src/"
+    git -C "$src" add -A
+    git -C "$src" reset -q -- "${zram[@]}" "${kunit[@]}"
+    commit $((n + 1))-level$n.txt
+done
 restore lib/seqlz/Makefile
 git -C "$src" add -A -- "${kunit[@]}" lib/seqlz/Makefile
 commit 5-kunit.txt
