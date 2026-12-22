@@ -496,7 +496,7 @@ A library in `lib/` that is defined by `PAGE_SIZE` and builds only with 4 KiB pa
 first review comment, and today the kernel copy is that: `seqlz_compress()` takes "the page, PAGE_SIZE bytes", and `port.py` adds an
 `#error` for any other `PAGE_SHIFT`. The library takes blocks of 4096 bytes instead, whatever the page
 size, and builds on every configuration; the zram backend depends on 4 KiB pages in the first series.
-For 16 KiB pages there are two ways: the 16 KiB tables as a second block size of the format, or the
+For 16 KiB pages there are two ways: 16 KiB as a second block size of the format, or the
 backend cutting a page into four blocks of 4 KiB, which needs no second format but gives up matches
 across the blocks. On the 16 KiB pages of the Android 17 emulator that costs 7.7%, 8.6% and 7.0% more
 memory at levels 1 to 3, level 3 then stores 2.4% more than `zstd` 3 instead of 4.3% less, and
@@ -504,15 +504,15 @@ compresses with 8% more instructions; its work memory, 16 instead of 48 KiB per 
 only with 32 CPUs and 64 MiB in zram
 ([explored-designs.md](explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
 No phone with 16 KiB pages was measured yet. Since 1st November 2026 `src/` has blocks of 4 KiB
-only; the 16 KiB tables of the first way are in git history, last in `9ce7148`.
-The first way needs no tables of its own. The 4 KiB tables with their ll and ml tables widened to 26
+only; the first way, with tables of its own, is in git history, last in `9ce7148`.
+The first way does not need these tables. The 4 KiB tables with their ll and ml tables widened to 26
 symbols, for lengths up to 16 KiB, cost 0.03 bytes per 4 KiB page; on 16 KiB blocks they take 0.5%
 to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks.
 So one table set serves every block size, and the block size only sets class 3's raw bits and the
 decoder's bounds
 ([explored-designs.md](explored-designs.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 The 8 fixed literal tables stay at 16 KiB too: level 3 with only tables of the block's own stores
-0.9% more
+1.2% more, or 0.4% with 4096 bytes more work memory per CPU, so that every block may have one
 ([explored-designs.md](explored-designs.md#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built)).
 
 The same argument holds for multi-page compression in zram, e.g. whole large folios (mTHP) compressed

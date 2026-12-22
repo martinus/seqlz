@@ -198,8 +198,10 @@ takes blocks of 4 KiB with any page size. On the 16 KiB pages of the Android 17 
 of 4 KiB take 7.0% to 8.6% more memory than one block of 16 KiB with tables of its own, and `seqlz-3`
 then stores 2.4% more than `zstd` 3 instead of 4.3% less
 ([16 KiB](explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured),
-[plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). Times on 16 KiB pages: not measured. A
-phone with 16 KiB pages: not measured.
+[plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). Blocks of 16 KiB would not need tables of
+their own: with the 4 KiB tables they take 0.5% to 2.2% more on the same pages
+([4 KiB tables on 16 KiB blocks](explored-designs.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+Times on 16 KiB pages: not measured. A phone with 16 KiB pages: not measured.
 
 **"Just run `zstd` at a lower level."** The negative levels store more than `seqlz-2` and are still
 slower, see section 4: no level from -5 to 22 stores less than `seqlz-2` in less time.

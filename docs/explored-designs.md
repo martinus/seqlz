@@ -419,8 +419,8 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **16 KiB pages**
 
-- 2026-11-29 **measurement** [16 KiB blocks with the 4 KiB tables](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured): `9ce7148` with `SEQLZ_PAGE_BITS=14`, tables from `bench/seqlz_counts.txt` with ll and ml padded to 26 symbols (token, literal and own tables as today; +0.03 bytes per 4 KiB page). Zsmalloc cost against the 16 KiB tables, levels 1 to 3: emu-a17-16k-b +0.54% / +2.18% / +0.74%, resident-16k +0.46% / +0.77% / +0.51% (four blocks of 4 KiB: 7.0% to 8.6%). Token and length tables 0.4% to 0.6% on both; literal tables 1.6% at level 2 on the emulator they were trained on, 0.3% on the desktop. One table set is enough for 16 KiB blocks; the format's only table change is 26 length symbols. Code: not committed. Now: current. Untried: times; a phone or Pi 5 with 16 KiB pages; 8 KiB blocks; tables trained on 4 and 16 KiB pages together.
-- 2026-11-29 **not built** [16 KiB blocks with only an own literal table](#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built): emu-a17-16k-b, `9ce7148` at 16 KiB: level 3 without the fixed tables +0.9% (2618.2 against 2595.7), +2.1% compress, +1.1% decode instructions; 46% of its blocks take a fixed table (1611 literals on average, own 3251), raw literals 31% to 42%. Level 2 with an own table too -2.0% (2757.6 against 2814.3) for +14% / +8% instructions, only an own table -1.3%. The fixed tables stay. Code: `OWN_ONLY`, `L2OWN` in a copy of `9ce7148`, not committed. Now: current. Untried: times; 4 fixed tables; another 16 KiB population.
+- 2026-11-29 **measurement** [16 KiB blocks with the 4 KiB tables](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured): `9ce7148` with `SEQLZ_PAGE_BITS=14`, tables from its `bench/seqlz_counts_4k.txt` with ll and ml padded to 26 symbols (token, literal and own tables as today; +0.03 bytes per 4 KiB page). Zsmalloc cost against the 16 KiB tables, levels 1 to 3: emu-a17-16k-b +0.54% / +2.18% / +0.76%, resident-16k +0.46% / +0.77% / +0.51%, 97% of it training pages of the 4 KiB tables (four blocks of 4 KiB: 7.0% to 8.6%). Token and length tables 0.4% to 0.6% on both; literal tables 1.6% at level 2 on the emulator the 16 KiB ones were trained on, 0.3% on the desktop pages the 4 KiB ones were trained on. One table set is enough for 16 KiB blocks; the format's only table change is 26 length symbols. Code: not committed, program in the entry. Now: current; corrected 22 Dec. Untried: times; a phone or Pi 5 with 16 KiB pages; 8 KiB blocks; tables trained on 4 and 16 KiB pages together.
+- 2026-11-29 **not built** [16 KiB blocks with only an own literal table](#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built): emu-a17-16k-b, `9ce7148` at 16 KiB: level 3 without the fixed tables +1.2% (2617.5 against 2587.6; +0.4% with 4096 bytes more state, so that blocks above 12 288 literals may have an own table), +2.1% compress, +1.1% decode instructions; 46% of its blocks take a fixed table (1611 literals on average, own 3251), raw literals 31% to 43%. Level 2 with an own table too -2.0% (2756.7 against 2813.4) for +14% / +8% instructions, only an own table -1.3%. The fixed tables stay. Code: `OWN_ONLY`, `L2OWN` in a copy of `9ce7148`, not committed. Now: corrected 22 Dec, it said +0.9%. Untried: times; 4 fixed tables; another 16 KiB population.
 - 2026-10-23 **measurement** [16 KiB pages as four blocks of 4 KiB](#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured): emu-a17-16k-b, zsmalloc cost with 16 KiB pages: four blocks with the 4 KiB tables 7.7%, 8.6%, 7.0% more than one block with the 16 KiB tables at levels 1 to 3; level 3 2775 against 2593 bytes, `zstd` 3 2710; x86-64 kernel flags, compress +4.8% / +3.2% / +8.0% instructions, decompress +3.6% / -1.4% / -4.0%; work memory 16 against 48 KiB per CPU, four blocks smaller in all only at 32 CPUs and 64 MiB. Code: not committed. Now: one block with the 4 KiB tables 29 Nov: 0.5% to 2.2% more than with the 16 KiB tables. Untried: times; a phone with 16 KiB pages; lz4 and zstd as four blocks.
 - 2026-10-07 **kept** [Android 17 emulator: 16 KiB tables retrained](#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller): Android 17 emulator zram dumps: 16 KiB token, length and literal tables trained on the first dump make seqlz-2 2.6% smaller on the second (2924.5 to 2849.4 bytes per page). 4 KiB tables within 0.6% of emulator-trained ones, unchanged. Code: src/seqlz_default_tables_16k.inc, src/seqlz_lit_sets_16k.inc, tools/android-emu/. Now: 16 KiB blocks and their tables removed from `src/` 1 Nov 2026, last in `9ce7148`; 16 KiB tables retrained 11 Oct on emu-a17-16k-a-train ("The tables trained again without the last sequences"); offset classes changed 14 Oct ("Offset 2 in 1 bit"); work memory priced since #203; Android 13 and 15 emulators 16 Oct: tables of their own 1.4% and 2.0% smaller at level 2 ([five new populations](#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)); the 4 KiB tables on 16 KiB blocks 29 Nov: 0.5% to 2.2% more. Untried: A phone with 16 KiB pages; kernel times at 16 KiB; work memory at 16 KiB (twice lz4's).
 - 2026-09-30 **not kept** [16 KiB: decode literals into the output page](#16-kib-pages-tuned-c5-does-not-hold-the-literals-in-the-page-would-fix-it-not-kept): 16 KiB pages: seqlz-2 needs 32 816 bytes per CPU, twice lz4's 16 440. Literals decoded into the output page: 16 384, but 4 KiB cold reads 0.08 to 0.22 us slower in the kernel VM. Other 16 KiB tuning: no gain. Code: branch feat/codec-ideas, bfb8e19 (reverted). Now: C5 no longer a hard limit since #203, priced in the score: "Work memory per CPU in the score" (14 Oct). zram's own buffer idea in "Not evaluated yet". Untried: Into the page only for 16 KiB builds; any 16 KiB kernel measurement; why the kernel reads slower.
@@ -12103,20 +12103,21 @@ them; the instruction counts with the same files built with the kernel's flags.
 
 ## 16 KiB blocks with the 4 KiB tables: 0.5% to 2.2% more memory than tables trained for them, measured
 
-Status: measurement, 2026-11-29. Now: current.
+Status: measurement, 2026-11-29. Now: current; corrected 22 Dec 2026: level 3 on the emulator with two pages of room for the block, most pages of `resident-16k` are training pages of the 4 KiB tables, the commands.
 
 *Can 16 KiB blocks come back without tables of their own, so that one table set serves every block
 size? The format depends on the block size in four places: class 3's raw bits, the 12 + P symbols of
 the ll and ml tables, the escape's longest code and the decoder's bounds. Only the length symbols
 are in a table. Today's 4 KiB counts with ll and ml widened to 26 symbols give the same token,
 literal and own tables as today, and length tables with two more symbols, which cost 0.03 bytes per
-4 KiB page. On the Android 17 emulator's 16 KiB pages these tables take 0.5%, 2.2% and 0.7% more
-zsmalloc memory at levels 1 to 3 than the 16 KiB tables trained on that emulator, on the desktop's
-16 KiB groups 0.5%, 0.8% and 0.5%. Four blocks of 4 KiB took 7.0% to 8.6%. The token and length
-tables lose 0.4% to 0.6% on both sets. The literal tables lose 1.6% at level 2 on the emulator,
-where the 16 KiB ones were trained, and 0.3% on the desktop. So 16 KiB blocks need no tables of
-their own; whether they come back at all is not decided here.* Code: not committed; `src/` and
-`tools/kernel-port/gen-seqlz-lengths.py` of `9ce7148`, the program below.
+4 KiB page. On the Android 17 emulator's 16 KiB pages these tables take 0.5%, 2.2% and 0.8% more
+zsmalloc memory at levels 1 to 3 than the 16 KiB tables trained on that emulator. Four blocks of
+4 KiB took 7.0% to 8.6%. On the desktop's 16 KiB groups it is 0.5%, 0.8% and 0.5%, but the 4 KiB
+tables were trained on 97% of those pages. The token and length tables lose 0.4% to 0.6% on both
+sets. The literal tables lose 1.6% at level 2 on the emulator, where the 16 KiB ones were trained. So
+16 KiB blocks need no tables of their own; whether they come back at all is not decided here.*
+Code: not committed; `src/` and `tools/kernel-port/gen-seqlz-lengths.py` of `9ce7148`, the program
+below.
 
 **What depends on the block size**, P = 12 for 4 KiB and 14 for 16 KiB, in `src/seqlz_format.h` of
 `9ce7148`:
@@ -12136,33 +12137,47 @@ P is not in the block: the caller knows its page size, as it knows the 4 KiB tod
 **Setup.** `src/` of `9ce7148`, the last with 16 KiB blocks, built with `-DSEQLZ_PAGE_BITS=14`, gcc
 16.2.1 `-O2`, x86-64 user space. The 16 KiB tables are its `src/seqlz_lengths_16k.h`, trained on
 `emu-a17-16k-a-train` (11 Oct). The 4 KiB tables come from `gen-seqlz-lengths.py` of `9ce7148` on
-`bench/seqlz_counts.txt` (`train-mix-1012`, the counts of today's tables, the same file as in
-`9ce7148`), with `ll 24` and `ml 24` padded with two counts of 0 to 26. The generator adds 1 to
+its `bench/seqlz_counts_4k.txt` (`train-mix-1012`, the same counts as in today's
+`bench/seqlz_counts.txt`), with `ll 24` and `ml 24` padded with two counts of 0 to 26. The generator adds 1 to
 every count, so the two new symbols get 8-bit codes. Every block compressed at levels 1 to 3,
-decoded back and compared; same-filled pages left out. Memory is the zsmalloc cost of
-`bench/zsmalloc_cost.cpp` with `page_size = 16384`. `emu-a17-16k-b`: 38 391 pages; `resident-16k`:
+decoded back and compared. The compressor gets two pages of room for the block, as zram gives it, and
+pages of one repeated 8-byte word are left out, as zram does. Memory is the zsmalloc cost of
+`bench/zsmalloc_cost.cpp` with `page_size = 16384`. `emu-a17-16k-b`: 38 388 pages; `resident-16k`:
 2052 pages.
 
 | | level 1 | level 2 | level 3 |
 | --- | ---: | ---: | ---: |
-| `emu-a17-16k-b`, 16 KiB tables | 2998.8 | 2814.3 | 2595.7 |
-| `emu-a17-16k-b`, 4 KiB tables | 3015.1, +0.54% | 2875.7, +2.18% | 2615.0, +0.74% |
+| `emu-a17-16k-b`, 16 KiB tables | 2999.0 | 2813.4 | 2587.6 |
+| `emu-a17-16k-b`, 4 KiB tables | 3015.3, +0.54% | 2874.8, +2.18% | 2607.3, +0.76% |
 | `resident-16k`, 16 KiB tables | 4109.5 | 3899.8 | 3751.3 |
 | `resident-16k`, 4 KiB tables | 4128.4, +0.46% | 3929.8, +0.77% | 3770.5, +0.51% |
+
+`resident-16k` is no independent second set. Of its 8047 parts of 4 KiB that are not same-filled, 7789
+(97%) are in the training pages of the 4 KiB tables, so its rows are too good for them. The 16 KiB
+tables never saw these pages. The conclusion rests on the emulator, and there the 16 KiB tables have
+the advantage: they were trained on another dump of the same image.
+
+**Corrected 22 Dec 2026.** The first run gave the compressor 16 384 bytes of room, one page, and left out
+only pages of one repeated byte, 38 391 pages. At level 3 the encoder writes 6 bytes per sequence
+into this room to pick the literals' delta, see `LIT_REC`, and a block that does not fit with them is
+compressed without deltas. So level 3 was 8 bytes too large on the emulator: 2595.7 and 2615.0, +0.74%.
+The other emulator numbers move by less than 1 byte (2998.8 and 3015.1 at level 1, 2814.3 and 2875.7
+at level 2), `resident-16k` is the same with both.
 
 **Where it goes.** The two parts swapped one at a time, the other from the 16 KiB tables, bytes per
 page against the 16 KiB tables:
 
 | | level 1 | level 2 | level 3 |
 | --- | ---: | ---: | ---: |
-| `emu-a17-16k-b`, 4 KiB token and length tables | +16.3 (0.54%) | +16.5 (0.59%) | +14.2 (0.55%) |
-| `emu-a17-16k-b`, 4 KiB literal tables | 0 | +45.1 (1.60%) | +5.2 (0.20%) |
+| `emu-a17-16k-b`, 4 KiB token and length tables | +16.3 (0.54%) | +16.5 (0.59%) | +14.1 (0.54%) |
+| `emu-a17-16k-b`, 4 KiB literal tables | 0 | +45.0 (1.60%) | +5.7 (0.22%) |
 | `resident-16k`, 4 KiB token and length tables | +18.9 (0.46%) | +19.3 (0.49%) | +14.3 (0.38%) |
 | `resident-16k`, 4 KiB literal tables | 0 | +10.8 (0.28%) | +5.2 (0.14%) |
 
 The token and length tables lose the same on both sets, so that part comes with the block size,
 likely from the far offsets of class 3 that a 16 KiB block has more of (not counted). The literal
-tables lose 1.6% only on the emulator the 16 KiB ones were trained on: tables of their own were 1.4%
+tables lose 1.6% on the emulator the 16 KiB ones were trained on, and 0.3% on the desktop pages the
+4 KiB ones were trained on, so each number favours one side. Tables of their own were 1.4%
 and 2.0% smaller at level 2 on the Android 13 and 15 emulators with 4 KiB pages too ([five new
 populations](#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 At level 3 a block takes its own table where a fixed one fits badly.
@@ -12172,32 +12187,68 @@ At level 3 a block takes its own table where a fixed one fits badly.
 the samples.
 
 Not measured: times, in user space or the kernel; a phone or a Raspberry Pi 5 with 16 KiB pages; 8
-KiB blocks (P = 13); one table set trained on a mix of 4 and 16 KiB pages; whether the pages of
-`resident-16k` are in `train-mix-1012`.
+KiB blocks (P = 13); one table set trained on a mix of 4 and 16 KiB pages; a 16 KiB population that
+neither table set was trained on.
 
 ```sh
-tools/gen-tables/gen-tables.sh t16.c -DSEQLZ_PAGE_BITS=14    # in a copy of 9ce7148
-# counts4k-as16.txt: bench/seqlz_counts.txt with ll and ml padded to 26
-python3 gen-seqlz-lengths.py --extern counts4k-as16.txt > src/seqlz_lengths_16k.h
-gcc -std=gnu11 -O2 -DSEQLZ_PAGE_BITS=14 -Isrc -o own16 own16.c t16.c src/seqlz_*.c
-# seqlz_compress_block(), seqlz_decompress(), memcmp() per page; the lengths to zsmalloc_cost.cpp
-own16 emu-a17-16k-b.pages <level> <lengths out>
+# in a copy of 9ce7148; without sed and gen-seqlz-lengths.py it has the 16 KiB tables
+sed 's/^\(ll\|ml\) 24 \(.*\)/\1 26 \2 0 0/' bench/seqlz_counts_4k.txt > counts4k-as16.txt
+python3 tools/kernel-port/gen-seqlz-lengths.py --extern counts4k-as16.txt > src/seqlz_lengths_16k.h
+# after the lengths: the tables are built from them
+tools/gen-tables/gen-tables.sh t16.c -DSEQLZ_PAGE_BITS=14
+gcc -std=gnu11 -O2 -DSEQLZ_PAGE_BITS=14 -Isrc -c t16.c src/seqlz_*.c
+g++ -std=c++20 -O2 -DSEQLZ_PAGE_BITS=14 -Isrc -I. -o own16 own16.cpp bench/zsmalloc_cost.cpp *.o
+./own16 emu-a17-16k-b.pages <level>
+```
+
+`own16.cpp`:
+
+```cpp
+#include "bench/zsmalloc_cost.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+extern "C" {
+#include "src/seqlz.h"
+}
+
+int main(int argc, char** argv) {
+    static unsigned char page[SEQLZ_BLOCK_SIZE], c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
+    static seqlz_state st;
+    auto model = bench::zsmalloc_model({.page_size = SEQLZ_BLOCK_SIZE});
+    auto* f = argc == 3 ? std::fopen(argv[1], "rb") : nullptr;
+    if (!f) return 2;
+    double cost = 0;
+    long n = 0;
+    while (std::fread(page, sizeof(page), 1, f) == 1) {
+        if (!std::memcmp(page, page + 8, sizeof(page) - 8)) continue; // same-filled
+        unsigned const len = seqlz_compress_block(&st, page, c, sizeof(c), std::atoi(argv[2]));
+        if (!len || seqlz_decompress(c, len, out, scratch) || std::memcmp(page, out, sizeof(page))) return 1;
+        cost += model.cost(len);
+        n++;
+    }
+    std::printf("%ld pages, %.1f bytes per page\n", n, cost / n);
+}
 ```
 
 ## 16 KiB blocks with only a literal table of their own: 0.9% more memory at level 3, the fixed tables stay, not built
 
-Status: not built, 2026-11-29. Now: current.
+Status: not built, 2026-11-29. Now: corrected 22 Dec 2026: 1.2% more, not 0.9%, and most of it is a limit of the encoder: where every block may take a table of its own it is 0.4%.
 
 *A 16 KiB block has 4 times the literals of a 4 KiB one, so the description of its own table, about
 60 bytes, costs a quarter as much per literal. Can 16 KiB blocks do without the 8 fixed literal
 tables? No: level 3 with only a table of its own, from 64 literals and priced against raw literals
-instead of the best fixed table, stores 0.9% more, 2618.2 against 2595.7 bytes per page on
-`emu-a17-16k-b`, with 2.1% more compress and 1.1% more decode instructions. 46% of level 3's blocks
-take a fixed table, with 1611 literals on average, the blocks with their own 3251. Without the fixed
-tables the blocks with raw literals go from 31% to 42%. Level 2 with a table of its own next to the
-fixed ones stores 2.0% less, 2757.6 against 2814.3, for 14% more compress and 8% more decode
-instructions; at 4 KiB the same step, greedy with fixed tables to greedy with an own table, was 3.0%
-for 10% more compress instructions ([levels between 2 and
+instead of the best fixed table, stores 1.2% more, 2617.5 against 2587.6 bytes per page on
+`emu-a17-16k-b`, with 2.1% more compress and 1.1% more decode instructions. Most of that are the few
+blocks with more than 12 288 literals, which the encoder has no room to give a table of their own:
+with 4096 bytes more work memory it is 0.4%. 46% of level 3's blocks take a fixed table, with 1611
+literals on average, the blocks with their own 3251. Without the fixed tables the blocks with raw literals go from 31% to 43%. Level 2 with a table of its own next to the
+fixed ones stores 2.0% less, 2756.7 against 2813.4, for 14% more compress and 8% more decode
+instructions; at 4 KiB the nearest step measured, greedy with fixed tables to greedy with an own
+table, was 3.0% for 10% more compress instructions, with the deltas on both sides, which level 2 here
+does not have ([levels between 2 and
 3](#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built)).
 Not built: `src/` has no 16 KiB blocks.* Code: not committed; in a copy of `9ce7148`, `OWN_ONLY` in
 `code_literals()` (`src/seqlz_compress_literals.c`): no fixed table at level 3, `OWN_LITERALS_MIN`
@@ -12212,14 +12263,34 @@ first; the clock of the machine was not fixed, so no times.
 
 | | zsmalloc bytes per page | blocks: raw / fixed / own | compress | decode and compare |
 | --- | ---: | --- | ---: | ---: |
-| level 2 | 2814.3 | 47% / 53% / 0 | 216 359 | 82 161 |
-| level 2, an own table too | 2757.6, -2.0% | 35% / 44% / 21% | 246 934, +14% | 89 000, +8% |
-| level 2, only an own table | 2776.7, -1.3% | 48% / 0 / 52% | | |
-| level 3 | 2595.7 | 31% / 46% / 23% | 326 729 | 105 805 |
-| level 3, only an own table | 2618.2, +0.9% | 42% / 0 / 57% | 333 641, +2.1% | 107 018, +1.1% |
+| level 2 | 2813.4 | 47% / 53% / 0 | 216 359 | 82 161 |
+| level 2, an own table too | 2756.7, -2.0% | 35% / 44% / 21% | 246 934, +14% | 89 000, +8% |
+| level 2, only an own table | 2776.9, -1.3% | 48% / 0 / 52% | | |
+| level 3 | 2587.6 | 31% / 46% / 23% | 326 729 | 105 805 |
+| level 3, only an own table | 2617.5, +1.2% | 43% / 0 / 57% | 333 641, +2.1% | 107 018, +1.1% |
 
-Not measured: times; 4 fixed tables instead of 8; the read-only data of the 8 tables in the kernel;
-another 16 KiB population; the fixed 16 KiB tables were trained on the same emulator, which favours
+**The limit of 12 288 literals.** The encoder builds a block's own table in the matcher's state, behind the
+copy of the literals, and needs 4096 of its 16 384 bytes for it. So a block with more than 12 288
+literals, `OWN_LITERALS_MAX`, gets none (at 4 KiB every block fits). With the fixed tables 128 of the
+38 388 blocks at level 3 are above it and take a fixed one, without them such blocks are stored with
+raw literals. With 4096 bytes more state, 20 480 per CPU, every block may have its own:
+
+| `emu-a17-16k-b`, 4096 bytes more state | zsmalloc bytes per page | against the same with the fixed tables |
+| --- | ---: | ---: |
+| level 2, an own table too | 2748.4 | |
+| level 2, only an own table | 2763.7 | +0.6% |
+| level 3 | 2580.2 | |
+| level 3, only an own table | 2591.5 | +0.4% |
+
+On `resident-16k` no block is above the limit, and level 3 with only an own table stores 0.3% more,
+3762.1 against 3751.3.
+
+**Corrected 22 Dec 2026.** The first run had one page of room for the compressed block instead of zram's
+two, see the entry above, and gave 2595.7 and 2618.2 at level 3, +0.9%, and 2814.3, 2757.6 and 2776.7 at
+level 2. The instructions and the literals per block are still from that run.
+
+Not measured: times; the instructions with the larger state; 4 fixed tables instead of 8; the
+read-only data of the 8 tables in the kernel; another 16 KiB population; the fixed 16 KiB tables were trained on the same emulator, which favours
 them.
 
 ## Android 17 in the emulator: the 4 KiB tables fit, the 16 KiB ones trained again, 2.6% smaller
