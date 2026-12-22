@@ -62,27 +62,32 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 
 ![Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3 in the kernel VM](plots/levels-vm.svg)
 
-Memory as % of the page, time per page written in µs, write + 0.73 × cold read, 1st November 2026:
+Memory as % of the page, time per page written in µs, write + 0.73 × cold read, the Mi 9T of 22nd
+December 2026, the others of 1st November:
 
 | codec | kernel VM, x86-64 | Mi 9T in its own kernel, A76 / A55 | Pixel 9a userspace, X4 / A720 / A520 |
 | --- | --- | --- | --- |
-| `lz4` | 36.5%, 8.73 | 33.3%, 14.59 / 43.01 | 33.3%, 5.60 / 6.21 / 14.70 |
+| `lz4` | 36.5%, 8.73 | 33.3%, 14.80 / 43.71 | 33.3%, 5.60 / 6.21 / 14.70 |
 | `lzo-rle` | 34.9%, 8.84 | not in its kernel | 32.0%, 5.43 / 6.03 / 14.69 |
-| `seqlz-1` | 29.1%, 9.21 | 26.1%, 15.53 / 48.98 | 26.1%, 5.57 / 6.81 / 21.65 |
-| `seqlz-2` | 26.4%, 9.88 | 24.3%, 17.41 / 53.84 | 24.3%, 6.23 / 7.71 / 24.69 |
-| `seqlz-3` | 24.2%, 13.43 | 21.3%, 25.67 / 75.84 | 21.3%, 10.29 / 12.65 / 40.56 |
-| `zstd` 3 | 25.3%, 19.30 | 23.2%, 51.05 / 165.30 | 23.2%, 17.00 / 19.09 / 65.23 |
+| `seqlz-1` | 29.1%, 9.21 | 26.1%, 15.68 / 49.83 | 26.1%, 5.57 / 6.81 / 21.65 |
+| `seqlz-2` | 26.4%, 9.88 | 24.3%, 16.81 / 54.70 | 24.3%, 6.23 / 7.71 / 24.69 |
+| `seqlz-3` | 24.2%, 13.43 | 21.9%, 20.36 / 64.59 | 21.3%, 10.29 / 12.65 / 40.56 |
+| `zstd` 3 | 25.3%, 19.30 | 23.2%, 52.20 / 165.10 | 23.2%, 17.00 / 19.09 / 65.23 |
 
 The VM is the mean over four zram dumps, two of a phone and two of a desktop, 20 000 pages each, 3
 boots. The Mi 9T (Linux 4.14, NDK r21e's clang 9) and the Pixel 9a (no root, clocks not fixed, the codec
-in a harness, not zram) use 19 775 pages of one phone session. All three are in
-[one entry](explored-designs.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts).
+in a harness, not zram) use 19 775 pages of one phone session. `seqlz-3` changed since 1st November: it is
+faster and stores a bit more, on the ten samples 2.1% more by the last change alone, so its numbers of the
+VM and the Pixel 9a are of the older one. On two of three desktop dumps it now takes more memory than
+`zstd` 3, 0.4% and 5.0%, on the mean of ten samples 3.2% less. The runs:
+[1st November](explored-designs.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts),
+[22nd December](explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept).
 
 Which codec is best depends on what a µs per page is worth to you in bytes per page. In the VM `lz4`,
 `seqlz-1`, `seqlz-2` and `seqlz-3` each have the lowest memory plus time for some such exchange rate:
 from `lz4` to `seqlz-1` at 624 bytes per µs, to `seqlz-2` at 165, to `seqlz-3` at 26. `lzo-rle` and
-`zstd` 3 have it for none. On the Mi 9T's big core the steps are at 311, 41 and 15 bytes per µs, on
-its little core at 49, 16 and 5.6: there seqlz pays only if memory is dear.
+`zstd` 3 have it for none. On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on
+its little core at 48, 16 and 9.8: there seqlz pays only if memory is dear.
 
 With the same RAM given to zram on the Mi 9T, 25 apps in turn had no cold launch in 6 runs with seqlz
 and 54 in 3 runs with `lz4`, on 5th October 2026

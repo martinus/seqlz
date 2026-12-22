@@ -479,9 +479,9 @@ with lz4 or zstd. For reference, `seqlz_compress()` writes:
 - the escape only for a token without a code;
 - at levels 2 and 3 coded literals only when `m + d + s[0] + ... + s[7] < n - n div 16`, `m` 35 at
   level 2 and 19 at level 3, with the literal table that codes them in the fewest bits, counted on
-  every 7th literal at level 2 and on every 11th at level 3, which also says early where they clearly
-  stay raw, and the smallest `w` that holds every `s[j]`, at least 5. `m` is not the size of the header; with it, a block has to
-  save enough to be worth decoding its literals;
+  every 7th literal at level 2 and on every 11th at level 3, which also says early where they
+  clearly stay raw, and the smallest `w` that holds every `s[j]`, at least 5. `m` is not the size of
+  the header; with it, a block has to save enough to be worth decoding its literals;
 - at level 3, for blocks with 1280 literals or more, a table of the block's own where that and its
   description take at least 32 bytes less than the best fixed table, tried only where an estimate from
   the literals' entropy says it saves 80 bytes. Its code lengths are close to a Huffman code's, at
