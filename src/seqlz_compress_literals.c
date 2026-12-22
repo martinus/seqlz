@@ -416,13 +416,12 @@ unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots)
  */
 #define DELTA_STEP 29U
 /*
- * A delta's byte in the header is 8 bits, scaled to a sample's bits as the
- * sums are: 8 / DELTA_STEP rounds down to 0, so a delta pays 1 bit, the least
- * a sum counts. The static_assert below keeps that true.
+ * A policy knob: the bits a delta has to save in the sample, about 58 bytes of
+ * the block. That pays for its byte in the header, and for the time to write
+ * the deltas and to undo them; and a smaller saving is often only the sample's
+ * error.
  */
-#define DELTA_HDR_BITS 1U
-static_assert(8U / DELTA_STEP <= DELTA_HDR_BITS,
-	      "a delta's header byte costs DELTA_HDR_BITS or less");
+#define DELTA_SAVES_BITS 16U
 /* the choices pick_delta() prices: no delta, and SEQLZ_DELTA_4 to _LAST */
 #define DELTA_CHOICES (SEQLZ_DELTA_LAST + 1U)
 
@@ -527,9 +526,9 @@ static __always_inline void delta_sums(const u8 *recs, const u8 *end,
  * for none.
  *
  * Each delta is priced with the code lengths of seqlz_tables.lit_cost on every
- * DELTA_STEP-th literal, see delta_sums(), and pays for its byte in the
- * header, DELTA_HDR_BITS. The fixed tables' bits also tell which delta suits a
- * table of the block's own.
+ * DELTA_STEP-th literal, see delta_sums(), and has to save DELTA_SAVES_BITS.
+ * The fixed tables' bits also tell which delta suits a table of the block's
+ * own.
  */
 static unsigned int pick_delta(const u8 *recs, const u8 *end, const u8 *block)
 {
@@ -544,7 +543,7 @@ static unsigned int pick_delta(const u8 *recs, const u8 *end, const u8 *block)
 		unsigned int b;
 
 		lit_best_set(even[x], odd[x], &b);
-		b += x ? DELTA_HDR_BITS : 0U;
+		b += x ? DELTA_SAVES_BITS : 0U;
 		if (b < best) {
 			best = b;
 			pick = x;
