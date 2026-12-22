@@ -657,6 +657,9 @@ def main():
           "\t  Documentation/dev-tools/kunit/.\n\n"
           "\t  If unsure, say N.\n\n"
           "config PRANDOM_KUNIT_TEST\n", "config SEQLZ_KUNIT_TEST\n")
+    # the configuration of kunit.py --alltests: the test depends on the library, which nothing selects there
+    patch(tree / "tools/testing/kunit/configs/all_tests.config", "CONFIG_PRIME_NUMBERS=y\n",
+          "CONFIG_PRIME_NUMBERS=y\n\nCONFIG_SEQLZ=y\n", "CONFIG_SEQLZ=y\n")
     patch(tree / "Documentation/staging/index.rst", "   rpmsg\n   speculation\n",
           "   rpmsg\n   seqlz\n   speculation\n", "   seqlz\n")
     patch(tree / "lib/Makefile", "obj-$(CONFIG_LZ4_DECOMPRESS) += lz4/\n",

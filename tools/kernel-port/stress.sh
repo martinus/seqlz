@@ -24,14 +24,16 @@
 # zsmalloc's pages, only past a kmalloc() buffer: the KUnit tests, with buffers of the exact size, are
 # what finds those.
 set -euo pipefail
-[[ $# -eq 3 ]] || { sed -n '4,24p' "$0" >&2; exit 2; }
+[[ $# -eq 3 ]] || { sed -n '4,/^set /{/^#/p}' "$0" >&2; exit 2; }
 tree=$1
 corpus=$(realpath "$2.pages")
 out=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+vms=()
+# the boots too, which would go on without the script
+trap '[[ ${#vms[@]} -eq 0 ]] || kill "${vms[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 git -C "$tree" archive HEAD | tar -x -C "$work" --one-top-level=src
 python3 "$here/port.py" "$work/src" >/dev/null
@@ -60,6 +62,8 @@ gcc -static -O2 -Wall -o "$work/root/init" "$here/stress.c"
 (cd "$work/root" && find . | cpio -o -H newc 2>/dev/null) >"$work/initramfs.cpio"
 
 runs=${RUNS:-full:3 lazy:2 full:1}
+# each boot has its own log
+[[ -z $(tr ' ' '\n' <<<"$runs" | sort | uniq -d) ]] || { echo "RUNS has a boot twice: $runs" >&2; exit 2; }
 first=1
 for run in $runs; do
     preempt=${run%%:*} level=${run#*:}
@@ -72,9 +76,11 @@ for run in $runs; do
 seqlz.corpus=$corpus seqlz.mmstat=$first seqlz.level=$level seqlz.minutes=${MINUTES:-10} \
 seqlz.selftests=1" \
         -nographic -no-reboot >"$log" 2>&1 </dev/null &
+    vms+=($!)
     first=0
 done
 wait
+vms=()
 status=0
 for run in $runs; do
     log="$out/boot-${run%%:*}-${run#*:}.log"

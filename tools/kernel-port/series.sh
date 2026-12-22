@@ -11,18 +11,18 @@
 #   3  level 2 in lib/seqlz/, the header and the script; series/3-level2.txt
 #   4  level 3 there; series/4-level3.txt
 #   5  the KUnit tests: lib/seqlz/tests/, .kunitconfig, their lines in lib/seqlz/Makefile and
-#      lib/Kconfig.debug; series/5-kunit.txt
+#      lib/Kconfig.debug, and the library in kunit.py's all_tests.config; series/5-kunit.txt
 #   6  zram's backend: drivers/block/zram/, zram.rst and its line in the MAINTAINERS entry;
 #      series/6-zram.txt
 # A changelog file is the subject line, a blank line and the body; Signed-off-by comes from git config.
 # Every commit is built by itself with W=1, x86-64 defconfig with zram, the backend, the library and the
 # KUnit tests as modules, and each C file the commit adds has to give an object; its patch is checked with
 # checkpatch --strict alone. Prints per patch its lines, the build and checkpatch's findings, and fails on a
-# build error or warning, or on a changelog still marked CHANGELOG.
+# build error or warning, or on a changelog still marked CHANGELOG or with a placeholder as @STRESS@.
 # check.sh and kunit.sh stay the checks of the whole; this is about each patch on its own.
 # Needs about 4 GB in $TMPDIR, for the checkout and the build.
 set -euo pipefail
-[[ $# -eq 2 ]] || { sed -n '4,25p' "$0" >&2; exit 2; }
+[[ $# -eq 2 ]] || { sed -n '4,/^set /{/^#/p}' "$0" >&2; exit 2; }
 tree=$(cd "$1" && pwd)
 out=$(realpath -m "$2")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -45,7 +45,7 @@ unwritten=()
 commit() {
     local msg=$here/series/$1
     [[ -f $msg ]] || { echo "series/$1 is missing" >&2; exit 1; }
-    ! grep -q '^CHANGELOG' "$msg" || unwritten+=("$1")
+    ! grep -qE '^CHANGELOG|@[A-Z]+@' "$msg" || unwritten+=("$1")
     git -C "$src" commit -q -s -F "$msg"
 }
 
@@ -56,7 +56,7 @@ else
 fi
 python3 "$here/port.py" "$src" >/dev/null
 zram=(drivers/block/zram Documentation/admin-guide/blockdev/zram.rst)
-kunit=(lib/seqlz/tests lib/seqlz/.kunitconfig lib/Kconfig.debug)
+kunit=(lib/seqlz/tests lib/seqlz/.kunitconfig lib/Kconfig.debug tools/testing/kunit/configs/all_tests.config)
 # A file that two patches change is staged first without the later patch's lines: the MAINTAINERS
 # entry's line for the backend goes with the backend, lib/seqlz/Makefile's line for the tests with them.
 backend_line=$'F:\tdrivers/block/zram/backend_seqlz.*'
