@@ -22,7 +22,7 @@ seqlz gives you most of both. For every GiB of swapped-out memory `lz4` needs 37
 `seqlz-2` needs 270 MiB. That is 100 MiB more for your apps, without new hardware. This is what it does
 when memory is short:
 
-<img src="docs/plots/short-of-memory.svg" alt="Three bar charts per codec, shorter is better. Kernel build with 1280 MiB: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7. Cold launches of 50 on the phone: lzo 41.4, lz4 43.7, seqlz-1 23.6, seqlz-2 16.0, seqlz-3 7.8, zstd 3 16.3, with the single runs as dots.">
+<img src="docs/plots/short-of-memory.svg" alt="Bar charts per codec, shorter is better. On the phone, a Xiaomi Mi 9T, cold launches of 50: lzo 41.4, lz4 43.7, seqlz-1 23.6, seqlz-2 16.0, seqlz-3 7.8, zstd 3 16.3, with the single runs as dots. On the PC, a kernel build in a VM with 1280 MiB: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2 s, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7.">
 
 - **Your apps stay open.** I launched 25 apps in turn on a Xiaomi Mi 9T. With `lz4` 44 of 50
   launches had to start the app from scratch, because Android had closed it. With `seqlz-3` it was
@@ -54,21 +54,21 @@ There is one format and one decoder, and the compressor has three levels:
 
 ## All numbers
 
-| | memory per page | time per page | kernel build | cold app launches | work memory per CPU |
+| | memory per page | time per page | cold app launches | kernel build | work memory per CPU |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `lz4` | 36.5% | 9.46 µs | 203.3 s | 43.7 of 50 | 20 KiB |
-| `lzo-rle` | 34.9% | 9.58 µs | 195.8 s | 41.4 (`lzo`) | 16 KiB |
-| `seqlz-1` | 29.1% | 9.75 µs | 179.4 s | 23.6 | 8 KiB |
-| `seqlz-2` | 26.4% | 10.30 µs | 177.5 s | 16.0 | 16 KiB |
-| `seqlz-3` | 25.0% | 11.50 µs | 179.5 s | 7.8 | 16 KiB |
-| `zstd` 3 | 25.3% | 20.09 µs | 207.8 s | 16.3 | 188 KiB |
+| `lz4` | 36.5% | 9.46 µs | 43.7 of 50 | 203.3 s | 20 KiB |
+| `lzo-rle` | 34.9% | 9.58 µs | 41.4 (`lzo`) | 195.8 s | 16 KiB |
+| `seqlz-1` | 29.1% | 9.75 µs | 23.6 | 179.4 s | 8 KiB |
+| `seqlz-2` | 26.4% | 10.30 µs | 16.0 | 177.5 s | 16 KiB |
+| `seqlz-3` | 25.0% | 11.50 µs | 7.8 | 179.5 s | 16 KiB |
+| `zstd` 3 | 25.3% | 20.09 µs | 16.3 | 207.8 s | 188 KiB |
 
 The first two columns are zram as swap in a Linux VM on a Ryzen 9 7950X at 4.5 GHz, the mean over
 four zram dumps of a phone and a desktop. The time is one swap-out plus 0.73 swap-ins, the mix of a
 phone in daily use ([the
 run](docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
-The kernel build is with 1280 MiB, on 16 CPUs at 3.6 GHz. The app launches are the mean of 10 runs
-on the Mi 9T, with 1.5 GiB of its RAM locked. All of it is from 22nd and 23rd December 2026.
+The app launches are the mean of 10 runs on the Mi 9T, with 1.5 GiB of its RAM locked. The kernel
+build is with 1280 MiB, on 16 CPUs of the same Ryzen at 3.6 GHz. All of it is from 22nd and 23rd December 2026.
 
 <img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 to seqlz-3 lie between lz4 and zstd 3 in time; seqlz-3 stores less than zstd 3, in less time. A dashed line joins lz4 and the three levels, the codecs with the lowest score for some exchange rate of bytes against time.">
 
