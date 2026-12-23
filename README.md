@@ -18,6 +18,14 @@ swaps in slower than `lz4`, most on a phone's little core, so the case for seqlz
 in time. The numbers on the VM, a Mi 9T in its own kernel and a Pixel 9a, the alternatives and what
 is still open are in [Why a new codec](docs/why.md).
 
+When memory is short, the smaller pages are worth more than the time they cost. In a VM with 1280 MiB of RAM a
+kernel build takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 207.8 s with `zstd` 3
+([kernel build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+On the Mi 9T, with 25 apps launched in turn and 1.5 GiB of its RAM locked, 7.8 of 50 launches are cold with `seqlz-3`, 16.0
+with `seqlz-2`, 16.3 with `zstd` 3 and 43.7 with `lz4`, the mean of 10 runs
+([app test](docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-500-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+With enough RAM there is no such gain: with 2 GiB the same build takes the same time with every codec, within 2%.
+
 ## How it works
 
 Like `lz4` and `zstd`, seqlz cuts a page into sequences: some literals, bytes stored as they are, then

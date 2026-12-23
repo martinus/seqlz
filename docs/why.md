@@ -91,6 +91,12 @@ from `lz4` to `seqlz-1` at 1030 bytes per µs, to `seqlz-2` at 200, to `seqlz-3`
 On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on its little core at 48, 16 and
 9.8: there seqlz pays only if memory is dear.
 
+A kernel build in a VM with zram as its only swap shows what this means for a whole job. On 16 CPUs of a Ryzen 9 7950X at 3.6 GHz,
+with 1280 MiB of RAM, it takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 207.8 s with `zstd` 3, the mean of 6 runs. With
+1 GiB it is 263.7 s against 331.7 s with `zstd` 3, and with `lz4` it runs out of memory in 3 of 3 runs. With 2 GiB all codecs are within 2%
+([kernel build](explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+The three levels are within 1.6% of each other there, so it does not tell which level to use.
+
 With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 50 launches per run and 10 runs per codec, on
 22nd and 23rd December 2026. `lz4` had 43.7 cold launches per run, the phone's own `lzo` 41.4, `seqlz-1` 23.6, `seqlz-2` 16.0,
 `seqlz-3` 7.8 and `zstd` 3 16.3. The mean launch took 1320, 1266, 952, 820, 716 and 1011 ms, and `zstd` 3 needed 1.6 times the CPU time of `seqlz-3` in
