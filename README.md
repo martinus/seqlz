@@ -2,92 +2,152 @@
 
 [![CI](https://github.com/martinus/seqlz/actions/workflows/ci.yml/badge.svg)](https://github.com/martinus/seqlz/actions/workflows/ci.yml)
 
-A compression codec for Linux zram, the compressed swap in RAM that Android phones and many desktops
-use. The codec is `seqlz`: one format, one decoder, three levels of the compressor. The goal is `lz4`'s
-speed and the size of `zstd` at level 3, zram's default level for it.
+**More room in the RAM you already have.** seqlz is a compression codec for Linux zram. Swapped-out
+memory takes 28% less RAM than with `lz4`, for 9% more time per page.
+
+## Why you want this
+
+You probably use zram already. Nearly every Android phone has it, and so do many Linux desktops,
+e.g. Fedora. When the RAM gets full, zram takes the memory that was not used for a while, compresses
+it, and keeps it in RAM instead of writing it to a slow disk.
+
+How well that works depends on the compressor, and so far you had to choose:
+
+- `lz4` and `lzo-rle` are fast, but the compressed memory stays large. The phone runs out of RAM
+  earlier and closes your apps.
+- `zstd` makes it small, but takes twice the time or more. The CPU works for the swap instead of for
+  you.
+
+seqlz gives you most of both. For every GiB of swapped-out memory `lz4` needs 374 MiB of RAM, and
+`seqlz-2` needs 270 MiB. That is 100 MiB more for your apps, without new hardware.
+
+### On a phone: your apps stay open
+
+I launched 25 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `lz4` 44 of 48 launches had to
+start the app from scratch, because Android had closed it. With `seqlz-3` it was 8, and with `zstd` 16. That
+also makes the average launch faster: 0.7 s with `seqlz-3`, 1.3 s with `lz4` and 1.0 s with `zstd`
+([app test](docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+
+<img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 25 apps launched in turn, shorter is better, with a dot per run. Cold launches of 48: lzo 41.4, lz4 43.7, seqlz-1 23.6, seqlz-2 16.0, seqlz-3 7.8, zstd 3 16.3. Mean time of all launches: lzo 1266 ms, lz4 1319, seqlz-1 952, seqlz-2 820, seqlz-3 716, zstd 3 1011.">
+
+### On a PC: heavy work finishes earlier
+
+A kernel build in a VM with 1280 MiB of RAM takes 178 s with `seqlz-2`, 203 s with `lz4` and 208 s with `zstd`.
+With 1 GiB it runs out of memory with `lz4`, in 3 of 3 runs, and with seqlz it finishes. With 2 GiB there is
+enough RAM, and it takes the same time with every codec, within 2%
+([kernel build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+
+<img src="docs/plots/kernel-build.svg" alt="Two bar charts per codec for a kernel build in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. With 1280 MiB of RAM: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2 s, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7.">
+
+Both tests are set up so that memory is really tight, so they show the best case for a smaller codec.
+It is also one phone, with one set of apps.
+
+seqlz is not in Linux yet, I'm preparing it for upstream. You can already [try it](#try-it).
+
+## Which level
+
+There is one format and one decoder, and the compressor has three levels:
+
+- **`seqlz-2`** is the default, and right for most. It takes 9% more time per page than `lz4`.
+- **`seqlz-3`** is for when memory is really tight, or if you use `zstd` today: about the same size,
+  in 57% of the time.
+- **`seqlz-1`** is for slow CPUs, e.g. with only little cores. It takes 3% more time than `lz4` for
+  20% less memory.
+
+## All numbers
+
+| | memory per page | time per page | cold app launches | kernel build | work memory per CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lz4` | 36.5% | 9.46 µs | 43.7 of 48 | 203.3 s | 20 KiB |
+| `lzo-rle` | 34.9% | 9.58 µs | 41.4 (`lzo`) | 195.8 s | 16 KiB |
+| `seqlz-1` | 29.1% | 9.75 µs | 23.6 | 179.4 s | 8 KiB |
+| `seqlz-2` | 26.4% | 10.30 µs | 16.0 | 177.5 s | 16 KiB |
+| `seqlz-3` | 25.0% | 11.50 µs | 7.8 | 179.5 s | 16 KiB |
+| `zstd` 3 | 25.3% | 20.09 µs | 16.3 | 207.8 s | 188 KiB |
+
+The first two columns are zram as swap in a Linux VM on a Ryzen 9 7950X at 4.5 GHz, the mean over
+four zram dumps of a phone and a desktop. The time is one swap-out plus 0.73 swap-ins, the mix of a
+phone in daily use ([the
+run](docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+The app launches are the mean of 10 runs on the Mi 9T, with 1.5 GiB of its RAM locked. The kernel
+build is with 1280 MiB, on 16 CPUs of the same Ryzen at 3.6 GHz. All of it is from 22nd and 23rd December 2026.
 
 <img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 to seqlz-3 lie between lz4 and zstd 3 in time; seqlz-3 stores less than zstd 3, in less time. A dashed line joins lz4 and the three levels, the codecs with the lowest score for some exchange rate of bytes against time.">
 
-zram as swap in a Linux VM on a Ryzen 9 7950X, the means over four zram dumps of a phone and a
-desktop, 22nd December 2026: `seqlz-2`, zram's default level, stores a page in 28% less memory than
-`lz4` for 9% more time per page written, and `seqlz-3` stores 1.3% less than `zstd` 3 in 57% of its
-time. On the desktop's two dumps alone `seqlz-3` takes a bit more memory than `zstd` 3, 0.3% and 2.3%. In
-the kernel of a Mi 9T, the same day, on the pages of one phone session, it stores 5.7% less than `zstd` 3
-in 39% of its time. Every level
-swaps in slower than `lz4`, most on a phone's little core, so the case for seqlz is memory at a cost
-in time. The numbers on the VM, a Mi 9T in its own kernel and a Pixel 9a, the alternatives and what
-is still open are in [Why a new codec](docs/why.md).
+More of them, on the Mi 9T's own kernel and on a Pixel 9a, are in [Why a new codec](docs/why.md),
+with the alternatives and the objections.
 
-When memory is short, the smaller pages are worth more than the time they cost. In a VM with 1280 MiB of RAM a
-kernel build takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 207.8 s with `zstd` 3
-([kernel build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
-On the Mi 9T, with 25 apps launched in turn and 1.5 GiB of its RAM locked, 7.8 of 48 launches are cold with `seqlz-3`, 16.0
-with `seqlz-2`, 16.3 with `zstd` 3 and 43.7 with `lz4`, the mean of 10 runs
-([app test](docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
-With enough RAM there is no such gain: with 2 GiB the same build takes the same time with every codec, within 2%.
+### What it is worse at
+
+- **It is slower than `lz4`, most on small cores.** Per page `seqlz-2` takes 9% more time in the VM,
+  14% more on the Mi 9T's big core and 25% more on its little core. A cold swap-in, which is what an
+  app waits for, takes 3.89 µs with `seqlz-2` and 3.36 µs with `lz4` in the VM. On the little core
+  it is 33.90 against 25.02 µs.
+- **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps alone it takes 0.3% and
+  2.3% less memory than `seqlz-3`, on phone pages it takes more.
+- **16 KiB pages have no format of their own.** They are stored as four blocks of 4 KiB, which takes
+  [7.0% to 8.6% more
+  memory](docs/explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)
+  than one block of 16 KiB would.
+- **The tables are trained on my own machines**, one phone and one desktop. On [five kinds of pages
+  they never
+  saw](docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)
+  tables of their own would gain 1.2% on average at level 2, and 0.7% at level 3.
 
 ## How it works
 
-Like `lz4` and `zstd`, seqlz cuts a page into sequences: some literals, bytes stored as they are, then
-a match, a copy of earlier bytes of the page. The differences are in how a sequence is written down
-([compression from zero](https://martin.ankerl.com/seqlz/#ch-compression)):
+Like `lz4` and `zstd`, seqlz cuts a page into sequences: some literals, bytes stored as they are,
+then a match, a copy of earlier bytes of the page. The differences are in how a sequence is written
+down ([compression from zero](https://martin.ankerl.com/seqlz/#ch-compression)):
 
 - **One token per sequence.** The literal count, the match length and the offset's class are one
   symbol with a Huffman code from a fixed table, so a frequent sequence takes a few bits and the
-  decoder needs one table lookup per sequence ([the token](https://martin.ankerl.com/seqlz/#ch-format--token)).
+  decoder needs one table lookup per sequence ([the
+  token](https://martin.ankerl.com/seqlz/#ch-format--token)).
 - **Offset classes.** The repeat offset costs no bits, and two classes store offsets that are
-  multiples of 8, which pointers and fields of 8 bytes make common
-  ([offset classes](https://martin.ankerl.com/seqlz/#ch-format--offsets)).
+  multiples of 8, which pointers and fields of 8 bytes make common ([offset
+  classes](https://martin.ankerl.com/seqlz/#ch-format--offsets)).
 - **Fixed tables.** All codes are trained once and are part of the format: a page carries no table
-  at levels 1 and 2, and the decoder builds nothing from it
-  ([where the code lengths come from](https://martin.ankerl.com/seqlz/#ch-codes--lengths)).
+  at levels 1 and 2, and the decoder builds nothing from it ([where the code lengths come
+  from](https://martin.ankerl.com/seqlz/#ch-codes--lengths)).
 - **The page.** A small header, all literals in one block, then the sequences as one bitstream. The
   encoder writes it in one pass, the literals from the front of zram's buffer and the bits from its
   back ([the encoder](https://martin.ankerl.com/seqlz/#ch-encoder)).
 
-The three levels write the same format, and one decoder reads all of them:
+What the levels do:
 
 - **`seqlz-1`**: a greedy matcher, the literals as they are.
-- **`seqlz-2`**: the same, and the literals coded with the best of 8 fixed literal tables for the page,
-  in 8 streams that the decoder decodes side by side
-  ([coding the literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)).
+- **`seqlz-2`**: the same, and the literals coded with the best of 8 fixed literal tables for the
+  page, in 8 streams that the decoder decodes side by side ([coding the
+  literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)).
 - **`seqlz-3`**: the same matcher, a page gets a literal table of its own where that saves 32 bytes,
-  and the literals are stored as deltas to the byte 4 or 8 before, or to the byte at the last match's offset, where that codes them in fewer bits
-  ([the deltas](https://martin.ankerl.com/seqlz/#ch-header--deltas)).
+  and the literals are stored as deltas to the byte 4 or 8 before, or to the byte at the last
+  match's offset, where that codes them in fewer bits ([the
+  deltas](https://martin.ankerl.com/seqlz/#ch-header--deltas)).
 
-Why each choice, with what it was measured at: the book's chapter
-[Why seqlz is shaped this way](https://martin.ankerl.com/seqlz/#ch-decisions).
+Why each choice, with what it was measured at: the book's chapter [Why seqlz is shaped this
+way](https://martin.ankerl.com/seqlz/#ch-decisions).
 
 ## Where it stands
 
-As of 1st November 2026. The details, and what comes next, are in [the plan,
+The codec and the kernel port are done and measured. The zram maintainers [asked
+for](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/) a library in `lib/`, as the
+other compression libraries are, and that is what [`tools/kernel-port/`](tools/kernel-port) writes
+into a Linux tree: `lib/seqlz/` with its KUnit tests, and a zram backend. The next step is to send
+the series to Andrew Morton. After that come 16 KiB pages. The details are in [the plan,
 §9](docs/plan.md#9-where-the-project-stands-and-the-next-actions).
 
-- [x] Benchmark harness, page collectors, zram dumps of a desktop and of a phone
-- [x] The codec, three levels of [`seqlz`](#how-it-works), and every alternative that was measured
-- [x] [The format](docs/format.md), two reference decoders written from it, fuzzing, the worst case measured
-- [x] Measured in a kernel: a VM on x86-64, and the Mi 9T's own kernel on arm64
-- [x] The tables on pages they were not trained on, Chrome, Firefox, Android 13 and 15, the phone 12
-  days later: tables of their own would gain 1.2% at `seqlz-2` and 0.7% at `seqlz-3`
-  ([explored-designs.md](docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are))
-- [x] Ask the zram maintainers whether they want a new backend at all, and in which form:
-  [asked](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/),
-  [answered](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/): as a library in `lib/`, as the other
-  compression libraries are
-- [x] The library on blocks of 4 KiB instead of `PAGE_SIZE`, its tables generated when the kernel is
-  built
-- [ ] The series to Andrew Morton
-- [ ] 16 KiB pages: a format for them, and a phone with 16 KiB pages. Until 1st November 2026 seqlz had
-  one, with tables trained on the pages of the Android 17 emulator
-- [x] The kernel port: `lib/` and a zram backend, swap thrash under KASAN, the zram selftests
+The decoder never reads or writes outside its buffers, whatever the input is. It is fuzzed with
+ASan, UBSan and MSan, and compared with two decoders that were written from [the format's
+description](docs/format.md) alone.
 
 > [!WARNING]
-> Nobody uses seqlz yet, and the format can still change. Don't store pages with it that have to
-> decode in a later version.
+> The format can still change. Don't store pages with it that have to decode in a later version.
 
-## Build and test
+## Try it
 
-You need CMake 3.25, Ninja, and a C and C++20 compiler. doctest is fetched by CMake.
+**The codec and its tests.** You need CMake 3.25, Ninja, and a C and C++20 compiler. CMake fetches
+doctest.
 
 ```sh
 cmake -S . -B build -G Ninja -DSEQLZ_WERROR=ON
@@ -95,9 +155,25 @@ cmake --build build
 ./build/seqlz_test
 ```
 
-That builds the codec, the tests and the tools that need no kernel. The benchmarks against zram's own
-codecs need a Linux source tree, see [Measuring](docs/measuring.md). How to change something is in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+**In a kernel.** This adds seqlz to a Linux tree. Then enable `CONFIG_ZRAM_BACKEND_SEQLZ`, and pick
+the codec before zram gets its size:
+
+```sh
+python3 tools/kernel-port/port.py <linux tree>
+echo seqlz > /sys/block/zram0/comp_algorithm
+echo "algo=seqlz level=3" > /sys/block/zram0/algorithm_params    # level 2 without this
+```
+
+**The kernel build from above.** It needs QEMU with KVM, and no page dump. 6 rounds of 6 codecs take
+about 2 hours:
+
+```sh
+MEM=1280M tools/zram-build/run.sh <linux tree> out
+```
+
+**On your own pages.** [`tools/your-dump.sh`](docs/why.md#8-on-a-dump-of-your-own) takes a dump of
+your zram and prints memory and time for each codec. How to measure everything else is in
+[Measuring](docs/measuring.md), and how to change something in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What is where
 
@@ -125,10 +201,10 @@ codecs need a Linux source tree, see [Measuring](docs/measuring.md). How to chan
 
 ## License
 
-seqlz is dual licensed under **`MIT OR GPL-2.0-only`**, at your option:
-[LICENSE-MIT](LICENSE-MIT), [LICENSE-GPL-2.0](LICENSE-GPL-2.0). The GPL-2.0-only option is there so
-the codec can go into the Linux kernel, the MIT option so that userspace and non-GPL projects can use
-it too. zstd does the same.
+seqlz is dual licensed under **`MIT OR GPL-2.0-only`**, at your option: [LICENSE-MIT](LICENSE-MIT),
+[LICENSE-GPL-2.0](LICENSE-GPL-2.0). The GPL-2.0-only option is there so the codec can go into the
+Linux kernel, the MIT option so that userspace and non-GPL projects can use it too. zstd does the
+same.
 
 The `seqlz-bench-*` binaries are an exception: they link GPL-2.0-only kernel code, so they are
 GPL-2.0 works. They are for measuring and not for distribution.
