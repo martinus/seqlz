@@ -40,6 +40,12 @@ while [ $r -le $rounds ]; do
     am start -W -n $comp > $out/am.txt 2>&1 &
     k=0; while kill -0 $! 2>/dev/null && [ $k -lt 300 ]; do sleep 0.1; k=$((k + 1)); done
     if kill -0 $! 2>/dev/null; then
+      # what hung: the window in front, the threads that sleep in the kernel, the logs. It can name accounts
+      # and files of the phone, so it stays out of the repository
+      { date; dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; dumpsys activity activities | grep -E "ResumedActivity|topResumed" | head -5
+        ps -A -T -o PID,TID,S,WCHAN,CMD,NAME | awk '$3=="D" || /youtube|apps.maps/' | head -150
+        for p in $(pidof $a); do echo "pid $p"; cat /proc/$p/stack /proc/$p/status; done
+        dmesg | grep -vi audit | tail -80; logcat -d -t 1500 -v time ActivityTaskManager:V ActivityManager:V WindowManager:V AndroidRuntime:E '*:S'; } > $out/hang-$r-$a.txt 2>&1
       kill -9 $!; echo "$r $a hung" >> $out/limit.txt; input keyevent 4; sleep 1; input keyevent 3; sleep 1
     fi
     res=$(cat $out/am.txt)

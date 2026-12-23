@@ -91,17 +91,14 @@ from `lz4` to `seqlz-1` at 1030 bytes per µs, to `seqlz-2` at 200, to `seqlz-3`
 On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on its little core at 48, 16 and
 9.8: there seqlz pays only if memory is dear.
 
-With about the same RAM given to zram on the Mi 9T, 25 apps in turn had 32 cold launches of 150 with
-`seqlz-2`, 132 with `lz4` and 29 with `zstd` 3, on 22nd December 2026, and `zstd` 3 took 60% more CPU time
-in `kswapd` than `seqlz-2`. `seqlz-2` had 13% more RAM than `lz4` at the end, but in one run with
-787 MiB, above `seqlz-2`'s mean of 746, `lz4` kept no more apps
-([apps](explored-designs.md#the-app-test-again-with-todays-seqlz-2-32-cold-launches-in-3-runs-against-132-of-lz4-as-many-apps-kept-as-zstd-3-for-37-less-kswapd-time)).
-On 5th October, with older apps, it was none in 6 runs with seqlz and 54 of 225 in 3 runs with `lz4`
-([October](explored-designs.md#apps-on-the-phone-with-the-same-ram-no-cold-launch-in-6-runs-of-seqlz-54-in-3-runs-of-lz4)).
-Cold launches of the same setup move by 51% to 173% between runs
-([spread](explored-designs.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)),
-and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up
-as apps kept, not by how much.
+With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 50 launches per run and 10 runs per codec, on
+22nd and 23rd December 2026. `lz4` had 43.7 cold launches per run, the phone's own `lzo` 41.4, `seqlz-1` 23.6, `seqlz-2` 16.0,
+`seqlz-3` 7.8 and `zstd` 3 16.3. The mean launch took 1320, 1266, 952, 820, 716 and 1011 ms, and `zstd` 3 needed 1.6 times the CPU time of `seqlz-3` in
+`kswapd` ([10 runs](explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-500-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+The runs of one codec spread a lot, e.g. 1 to 22 cold launches with `seqlz-3` and 0 to 39 with `zstd` 3, so for the cold launches alone
+the lead of `seqlz-3` over `zstd` 3 is weak (p = 0.11), for the launch time it is not (p = 0.010). `seqlz-2` and `zstd` 3 keep the same number of apps. It is one
+phone, and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up as apps
+kept, not by how much on another phone.
 
 <details>
 <summary>The phones as charts, the slowest pages, and how the VM times</summary>
