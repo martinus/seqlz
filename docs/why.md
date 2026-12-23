@@ -97,10 +97,10 @@ with 1280 MiB of RAM, it takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 20
 ([kernel build](explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
 The three levels are within 1.6% of each other there, so it does not tell which level to use.
 
-With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 50 launches per run and 10 runs per codec, on
+With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 48 counted launches per run and 10 runs per codec, on
 22nd and 23rd December 2026. `lz4` had 43.7 cold launches per run, the phone's own `lzo` 41.4, `seqlz-1` 23.6, `seqlz-2` 16.0,
 `seqlz-3` 7.8 and `zstd` 3 16.3. The mean launch took 1320, 1266, 952, 820, 716 and 1011 ms, and `zstd` 3 needed 1.6 times the CPU time of `seqlz-3` in
-`kswapd` ([10 runs](explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-500-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+`kswapd` ([10 runs](explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
 The runs of one codec spread a lot, e.g. 1 to 22 cold launches with `seqlz-3` and 0 to 39 with `zstd` 3, so for the cold launches alone
 the lead of `seqlz-3` over `zstd` 3 is weak (p = 0.11), for the launch time it is not (p = 0.010). `seqlz-2` and `zstd` 3 keep the same number of apps. It is one
 phone, and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up as apps
