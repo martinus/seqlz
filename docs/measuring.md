@@ -93,6 +93,16 @@ KARGS=zram.zram_prefetch=8 MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
     tools/zram-vm/run.sh <linux tree> corpus/first >swap.log
 ```
 
+`tools/zram-build/run.sh` measures a whole job: a VM with too little memory builds the kernel with zram as
+its only swap, on each codec in turns. It needs no page dump. `MEM` decides what it shows, with 2 GiB the
+codecs do not differ, with 1 GiB `lz4` runs out of memory. A build takes 1.5 to 15 minutes, 6 rounds of 6
+codecs with 1280 MiB take 2 hours:
+
+```sh
+cputune lock 3600MHz -c all    # or any other way to fix the clock of all cores
+MEM=1280M tools/zram-build/run.sh <linux tree> out    # out/log.txt, and a table
+```
+
 On pages of your own, `tools/your-dump.sh` does the comparison of [why.md](why.md#8-on-a-dump-of-your-own)
 in one command: it imports a zram dump, draws a sample of 20 000 pages, warns if the clock is not
 fixed, runs `run.sh` with `MODE=swap`, `BOOTS=3` and zram's prefetch on `lz4`, `lzo-rle`, `zstd` 3 and
