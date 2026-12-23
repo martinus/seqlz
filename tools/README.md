@@ -36,7 +36,7 @@ their own, scripts are at the top. The commands are in [docs/measuring.md](../do
 | [`plot-cores.py`](plot-cores.py) | memory against the time to write and to read cold, one panel per core and direction, from the log of `phone-cores.sh` |
 | [`plot-readme.py`](plot-readme.py) | the README's chart: the three levels against `lz4`, `lzo-rle` and `zstd` 3 and the hull of them, the mean over several `seqlz-score` outputs of `zram-vm/run.sh` logs |
 | [`plot-zstd-levels.py`](plot-zstd-levels.py) | `seqlz-2` against `zstd` at each level, from `zram-vm/run.sh` logs with `MODE=swap` and `zstd:<level>` codecs |
-| [`plot-short-of-memory.py`](plot-short-of-memory.py) | the README's chart of the two tests short of memory: the kernel build from `zram-build/run.sh`'s logs, the cold app launches from `phone-apps/run.sh`'s results, the mean as a bar and a dot per run |
+| [`plot-short-of-memory.py`](plot-short-of-memory.py) | the README's two charts of the tests short of memory: the app launches from `phone-apps/run.sh`'s results, or the kernel build from `zram-build/run.sh`'s logs, the mean as a bar and a dot per run |
 | [`plot-levels.py`](plot-levels.py) | the levels against `lz4` and `zstd` 3 on the Mi 9T, one panel per core, from `zram-phone/run.sh` and the sizes of `seqlz-bench-interleaved --no-timing` |
 | [`plot-devices.py`](plot-devices.py) | memory against time on several CPUs, one row per CPU |
 | [`plot-speed.py`](plot-speed.py) | a chart of [docs/why.md](../docs/why.md#3-what-it-buys): cycles in a hot loop, and write, cold read and memory in the kernel VM |

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""The README's first chart: the app launches of a phone short of memory on the left, a kernel build in a
-VM short of memory on the right, a bar per codec for the mean and a dot per run.
+"""The README's charts of the two tests short of memory, a panel per number, a bar per codec for the mean and
+a dot per run: the app launches of a phone, or a kernel build in a VM.
 
-    tools/plot-short-of-memory.py --note "..." --out docs/plots/short-of-memory.svg \\
-        --build "1280 MiB=kb-1280/log.txt" --build "1 GiB=kb-1g/log.txt" --apps results
+    tools/plot-short-of-memory.py --apps results --note "..." --out docs/plots/apps-phone.svg
+    tools/plot-short-of-memory.py --build "1280 MiB=kb-1280/log.txt" --build "1 GiB=kb-1g/log.txt" \\
+        --note "..." --out docs/plots/kernel-build.svg
 
---build is a log of tools/zram-build/run.sh with the VM's memory as the title, --apps the results
-directory of tools/phone-apps/run.sh, without its spoiled runs. A codec whose builds all failed gets
-no bar but says so. Needs matplotlib and the Noto Sans font.
+--apps is the results directory of tools/phone-apps/run.sh, its spoiled runs are left out, --build a log of
+tools/zram-build/run.sh with the VM's memory as the title. A codec whose builds all failed gets no bar but
+says so. Needs matplotlib and the Noto Sans font.
 """
 
 import argparse
@@ -47,18 +48,21 @@ def builds(log):
     return ok, n
 
 
-def cold(results):
-    """codec: the cold launches after round 1, per run"""
-    runs = {}
+def launches(results):
+    """codec: the cold launches after round 1 of each run, their mean time in ms, warm and hot ones included, and
+    how many launches of a run report their state; one without a time is not in the mean, as in analyze.py"""
+    cold, time, counted = {}, {}, set()
     for d in sorted(Path(results).iterdir()):
         m = re.fullmatch(r"(\d+)-(.+)", d.name)
         if m and not d.name.endswith("-spoiled"):
-            w = [line.split() for line in open(d / "launches.txt")]
-            runs.setdefault(name_of(m[2]), []).append(sum(x[2] == "COLD" and int(x[0]) > 1 for x in w if len(x) > 2))
-    return runs, {}
+            w = [x for x in map(str.split, open(d / "launches.txt")) if len(x) > 3 and int(x[0]) > 1]
+            counted.add(sum(x[2] in ("COLD", "WARM", "HOT") for x in w))
+            cold.setdefault(name_of(m[2]), []).append(sum(x[2] == "COLD" for x in w))
+            time.setdefault(name_of(m[2]), []).append(statistics.mean(int(x[3]) for x in w if int(x[3]) > 0))
+    return cold, time, "-".join(map(str, sorted({min(counted), max(counted)})))
 
 
-def panel(ax, runs, n):
+def panel(ax, title, what, runs, n, digits):
     top = max(max(v) for v in runs.values())
     for y, codec in enumerate(ROWS):
         color = plot_readme.CODECS[codec][1]
@@ -70,7 +74,7 @@ def panel(ax, runs, n):
         ax.barh(y, mean, height=0.5, color=color, zorder=2)
         # the runs below the bar, so that they show where they lie inside its length
         ax.scatter(v, [y + 0.36] * len(v), s=9, color="#555555", linewidths=0, alpha=0.7, zorder=3)
-        ax.text(mean + top * 0.02, y, f"{mean:.1f}", va="center", fontsize=9, color="#333333")
+        ax.text(mean + top * 0.02, y, f"{mean:.{digits}f}", va="center", fontsize=9, color="#333333")
     ax.set_xlim(0, top * 1.14)
     ax.set_ylim(len(ROWS) - 0.4, -0.6)
     ax.grid(axis="x", color="#eeeeee", zorder=0)
@@ -78,42 +82,43 @@ def panel(ax, runs, n):
     for side in ("top", "right", "bottom"):
         ax.spines[side].set_visible(False)
     ax.spines["left"].set_color("#bbbbbb")
+    ax.set_title(title, fontsize=10.5, loc="left", color="#333333")
+    ax.set_xlabel(what)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--build", action="append", required=True, metavar="MEMORY=LOG")
-    ap.add_argument("--apps", required=True, metavar="RESULTS")
-    ap.add_argument("--phone", default="Phone: Xiaomi Mi 9T", help="the heading of the left panel")
-    ap.add_argument("--pc", default="PC: Linux VM on a Ryzen 9 7950X", help="the heading of the others")
-    ap.add_argument("--note", default="", help="the line below the chart: hardware and date")
+    what = ap.add_mutually_exclusive_group(required=True)
+    what.add_argument("--apps", metavar="RESULTS")
+    what.add_argument("--build", action="append", metavar="MEMORY=LOG")
+    ap.add_argument("--title", help="the chart's title, default the device of the README's chart")
+    ap.add_argument("--note", default="", help="the line below the chart: runs, setup and date")
     ap.add_argument("--out", action="append", required=True, help=".svg or .png, more than once for both")
     args = ap.parse_args()
 
+    labels = dict(LABEL)
+    if args.apps:
+        title = args.title or "Phone: Xiaomi Mi 9T, 25 apps launched in turn"
+        labels["lzo-rle"] = "lzo"
+        cold, time, counted = launches(args.apps)
+        panels = [("starts from scratch, the app was closed", f"cold launches of {counted} per run", cold, {}, 1),
+                  ("average launch", "mean time of all launches, ms", time, {}, 0)]
+    else:
+        title = args.title or "PC: kernel build in a Linux VM on a Ryzen 9 7950X"
+        panels = []
+        for build in args.build:
+            memory, _, log = build.partition("=")
+            panels.append((f"with {memory} of RAM", "build time, s", *builds(log), 1))
+
     plt.rcParams["font.family"] = ["Noto Sans", "DejaVu Sans"]
-    n = len(args.build)
-    fig = plt.figure(figsize=(11, 4.3))
-    # the phone and the PC as two groups with a gap, each with its own heading and codec names
-    phone_grid = fig.add_gridspec(1, 1, left=0.075, right=0.345, top=0.80, bottom=0.20)
-    pc_grid = fig.add_gridspec(1, n, left=0.475, right=0.985, top=0.80, bottom=0.20, wspace=0.12)
-    phone = fig.add_subplot(phone_grid[0])
-    pcs = [fig.add_subplot(pc_grid[k]) for k in range(n)]
-    panel(phone, *cold(args.apps))
-    phone.set_title("25 apps in turn, starts from scratch", fontsize=10, loc="left", color="#333333")
-    phone.set_xlabel("cold launches of 50 per run")
-    phone.set_yticks(range(len(ROWS)), ["lzo" if c == "lzo-rle" else LABEL.get(c, c) for c in ROWS])
-    for ax, build in zip(pcs, args.build):
-        memory, _, log = build.partition("=")
-        panel(ax, *builds(log))
-        ax.set_title(f"kernel build with {memory} of RAM", fontsize=10, loc="left", color="#333333")
-        ax.set_xlabel("build time, s")
-        ax.set_yticks(range(len(ROWS)), [LABEL.get(c, c) for c in ROWS] if ax is pcs[0] else [])
-    for ax in (phone, pcs[0]):
-        ax.set_ylabel("codec")
-    for x0, x1, title in ((0.012, 0.345, args.phone), (0.40, 0.985, args.pc)):
-        fig.text(x0, 0.935, title, fontsize=13, fontweight="bold", color="#222222")
-        fig.add_artist(plt.Line2D([x0, x1], [0.905, 0.905], color="#bbbbbb", lw=0.8))
+    fig, axes = plt.subplots(1, len(panels), figsize=(9.5, 4.1), sharey=True, squeeze=False)
+    for ax, p in zip(axes[0], panels):
+        panel(ax, *p)
+    axes[0][0].set_yticks(range(len(ROWS)), [labels.get(c, c) for c in ROWS])
+    axes[0][0].set_ylabel("codec")
+    fig.suptitle(title, x=0.012, ha="left", fontsize=13, fontweight="bold", color="#222222")
     fig.text(0.5, 0.02, args.note, ha="center", fontsize=8, color="#555555")
+    fig.tight_layout(rect=(0, 0.05, 1, 0.98), w_pad=2)
     for o in args.out:
         fig.savefig(o)
 

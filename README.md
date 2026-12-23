@@ -19,26 +19,28 @@ How well that works depends on the compressor, and so far you had to choose:
   you.
 
 seqlz gives you most of both. For every GiB of swapped-out memory `lz4` needs 374 MiB of RAM, and
-`seqlz-2` needs 270 MiB. That is 100 MiB more for your apps, without new hardware. This is what it does
-when memory is short:
+`seqlz-2` needs 270 MiB. That is 100 MiB more for your apps, without new hardware.
 
-<img src="docs/plots/short-of-memory.svg" alt="Bar charts per codec, shorter is better. On the phone, a Xiaomi Mi 9T, cold launches of 50: lzo 41.4, lz4 43.7, seqlz-1 23.6, seqlz-2 16.0, seqlz-3 7.8, zstd 3 16.3, with the single runs as dots. On the PC, a kernel build in a VM with 1280 MiB: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2 s, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7.">
+### On a phone: your apps stay open
 
-- **Your apps stay open.** I launched 25 apps in turn on a Xiaomi Mi 9T. With `lz4` 44 of 50
-  launches had to start the app from scratch, because Android had closed it. With `seqlz-3` it was
-  8, and with `zstd` 16. The average launch took 0.7 s instead of 1.3 s with `lz4` and 1.0 s with
-  `zstd` ([app
-  test](docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-500-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
-- **Heavy work finishes earlier.** A kernel build with 1280 MiB of RAM takes 178 s with `seqlz-2`,
-  203 s with `lz4` and 208 s with `zstd` ([kernel
-  build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
-- **It works where `lz4` gives up.** With 1 GiB the same build runs out of memory with `lz4`, in 3
-  of 3 runs. With seqlz it finishes.
-- **With enough RAM it makes no difference.** With 2 GiB the build takes the same time with every
-  codec, within 2%.
+I launched 25 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `lz4` 44 of 48 launches had to
+start the app from scratch, because Android had closed it. With `seqlz-3` it was 8, and with `zstd` 16. That
+also makes the average launch faster: 0.7 s with `seqlz-3`, 1.3 s with `lz4` and 1.0 s with `zstd`
+([app test](docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
 
-Both tests are set up so that memory is really tight, so they show the best case for a smaller
-codec. The phone is one phone with one set of apps.
+<img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 25 apps launched in turn, shorter is better, with a dot per run. Cold launches of 48: lzo 41.4, lz4 43.7, seqlz-1 23.6, seqlz-2 16.0, seqlz-3 7.8, zstd 3 16.3. Mean time of all launches: lzo 1266 ms, lz4 1319, seqlz-1 952, seqlz-2 820, seqlz-3 716, zstd 3 1011.">
+
+### On a PC: heavy work finishes earlier
+
+A kernel build in a VM with 1280 MiB of RAM takes 178 s with `seqlz-2`, 203 s with `lz4` and 208 s with `zstd`.
+With 1 GiB it runs out of memory with `lz4`, in 3 of 3 runs, and with seqlz it finishes. With 2 GiB there is
+enough RAM, and it takes the same time with every codec, within 2%
+([kernel build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+
+<img src="docs/plots/kernel-build.svg" alt="Two bar charts per codec for a kernel build in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. With 1280 MiB of RAM: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2 s, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7.">
+
+Both tests are set up so that memory is really tight, so they show the best case for a smaller codec.
+It is also one phone, with one set of apps.
 
 seqlz is not in Linux yet, I'm preparing it for upstream. You can already [try it](#try-it).
 
@@ -56,7 +58,7 @@ There is one format and one decoder, and the compressor has three levels:
 
 | | memory per page | time per page | cold app launches | kernel build | work memory per CPU |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `lz4` | 36.5% | 9.46 µs | 43.7 of 50 | 203.3 s | 20 KiB |
+| `lz4` | 36.5% | 9.46 µs | 43.7 of 48 | 203.3 s | 20 KiB |
 | `lzo-rle` | 34.9% | 9.58 µs | 41.4 (`lzo`) | 195.8 s | 16 KiB |
 | `seqlz-1` | 29.1% | 9.75 µs | 23.6 | 179.4 s | 8 KiB |
 | `seqlz-2` | 26.4% | 10.30 µs | 16.0 | 177.5 s | 16 KiB |
