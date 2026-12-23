@@ -256,6 +256,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **The score**
 
+- 2026-12-23 **measurement** [What a microsecond and a byte cost a kernel build](#what-a-microsecond-and-a-byte-cost-a-kernel-build-1-µs-of-write-time-as-much-as-60-bytes-per-page-at-1280-mib-a-read-07-of-a-write): zram-build at 1280 MiB, seqlz-2 with 2 / 4 us added to a write, 6 us to a read, 100 / 200 bytes to a page: +5.6 / +11.4, +11.8, +4.7 / +9.4 s on 181.0 s. 1 us of write = 60 bytes per page (55 to 67), a read 0.70 of a write (0.64 to 0.76) at 0.34 reads per write, so the score's r = 0.73 fits. Code: not in the tree. Now: current. Untried: 1.5 GiB and 1 GiB, a phone.
 - 2026-12-23 **measurement** [A kernel build in a VM short of memory](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish): v7.4-rc3 defconfig, 16 vCPUs at 3.6 GHz, -j24, zram the only swap, build in s at 1.5 GiB / 1280 MiB / 1 GiB: lzo-rle 146.4 / 195.8 / 362.2, lz4 149.9 / 203.3 / failed 3 of 3, zstd 3 154.7 / 207.8 / 331.7, seqlz-1 140.6 / 179.4 / 267.9, seqlz-2 139.9 / 177.5 / 263.7, seqlz-3 140.5 / 179.5 / 267.9; 6 / 6 / 3 runs. 2 GiB: all within 2%. The levels of seqlz do not differ in it. Code: tools/zram-build/. Now: current. Untried: another machine, clang's kernel, zswap, other jobs than compilers.
 - 2026-12-23 **measurement** [The VM's numbers twice, gcc and clang, and on five unseen dumps](#the-vms-numbers-with-the-kernel-copy-two-series-gcc-and-clang-and-on-five-dumps-the-tables-never-saw-the-same-order-seqlz-3-05-below-zstd-3-in-56-of-its-time): kernel VM MODE=swap PORT=1, 6 boots, two series within 1.1%. Four dumps, memory and us per page written: lz4 36.5% 8.68, lzo-rle 34.9% 8.80, seqlz-1 29.1% 8.95, seqlz-2 26.4% 9.51, seqlz-3 25.0% 10.71, zstd 3 25.3% 19.09. Five dumps from after the training: lz4 35.5% 8.82, seqlz-2 25.1% 9.59, seqlz-3 24.3% 10.64, zstd 3 24.4% 19.17; seqlz-3 takes 4.2% more than zstd 3 on zram0-2026-10-22. zstd 1, -1, -3, -5: more memory and more time than seqlz-3. Code: tools/zram-vm/run.sh. Now: current. Untried: p99, an Intel CPU, the tree of the series.
 - 2026-12-22 **measurement** [The numbers again on 22 December, VM and Pixel 9a](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time): Kernel VM `MODE=swap`, 3 boots, mean of p3/p5/zram0/zram0-2026-09-24: lz4 36.5% 9.46 µs, lzo-rle 34.9% 9.58, seqlz-1 29.1% 9.75, seqlz-2 26.4% 10.30, seqlz-3 25.0% 11.50, zstd 3 25.3% 20.09; hull 1030, 200, 49 B/µs; seqlz-3 0.3% and 2.3% above zstd 3 on the two desktop dumps. Pixel 9a, userspace, X4/A720/A520 per page written: seqlz-3 7.37/9.01/27.18 at 897.5 B, zstd 3 16.86/19.12/64.91 at 951.4. Code: `8e08cb6`; the README's chart. Now: current; again on 23 Dec ([again](#the-vms-numbers-with-the-kernel-copy-two-series-gcc-and-clang-and-on-five-dumps-the-tables-never-saw-the-same-order-seqlz-3-05-below-zstd-3-in-56-of-its-time)). Untried: read mode.
@@ -4829,6 +4830,47 @@ for m in 1536M:6 1280M:6 1024M:3; do
     MEM=${m%:*} ROUNDS=${m#*:} tools/zram-build/run.sh <linux tree> out-${m%:*}
 done
 ```
+
+## What a microsecond and a byte cost a kernel build: 1 µs of write time as much as 60 bytes per page at 1280 MiB, a read 0.7 of a write
+
+Status: measurement, 2026-12-23. Now: current.
+
+*The [score](#the-designs-by-the-score) has an open number, lambda, how many bytes per page a microsecond is worth. Can a whole job tell it?
+Yes, for that job: `seqlz-2` made slower or larger on purpose, in the [kernel build](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)
+with 1280 MiB. 1 µs more per page written costs the build 2.9 s, 1 µs more per page read 2.0 s, 100 bytes
+more per page 4.8 s. So 1 µs of write time is worth 60 bytes per page (95% interval 55 to 67), and a read
+counts 0.70 of a write (0.64 to 0.76), what the score has with `r = 0.73`. At 60 bytes per µs the step
+from `seqlz-1` to `seqlz-2`, about 200, pays, the one to `seqlz-3`, 49, does not quite.* Code: not in the tree, below.
+
+**Setup.** As the kernel build's, 1280 MiB, all cores at 3.6 GHz, `seqlz:2` only. Its zram backend got three
+boot parameters: `ndelay()` after a compression, `ndelay()` before a decompression, and bytes added to the
+compressed length, which the decompression takes off again. 5 rounds, the variants in turns. The very first
+run, of the unchanged backend, took 187.9 s and all later ones 180.4 to 182.0, the PC was probably in use then.
+So round 1 is left out for all variants, decided after 15 of the 30 runs. Mean and range of rounds 2 to 5:
+
+| variant | build | against unchanged | CPU time in the kernel | bytes per page in zram | swapped out / in |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| unchanged | 181.0 s (180.4 to 182.0) | | 1219 s | 764 | 41.1 / 13.8 M |
+| write 2 µs longer | 186.6 s (185.6 to 188.5) | +5.6 s | 1306 s | 762 | 41.1 / 13.8 M |
+| write 4 µs longer | 192.4 s (191.3 to 194.0) | +11.4 s | 1397 s | 756 | 40.8 / 13.7 M |
+| read 6 µs longer | 192.8 s (192.2 to 193.5) | +11.8 s | 1405 s | 754 | 43.8 / 15.0 M |
+| 100 bytes more | 185.7 s (184.4 to 186.6) | +4.7 s | 1279 s | 861 | 42.8 / 14.7 M |
+| 200 bytes more | 190.4 s (189.2 to 191.0) | +9.4 s | 1342 s | 958 | 45.1 / 15.8 M |
+
+Both time and bytes cost in proportion, twice as much for twice as much. With round 1 it is 64 bytes per µs (57 to
+74) and 0.68 for a read. The interval is from a bootstrap over the runs. A linear fit, build time against write time, read
+time and bytes.
+
+**A read costs twice what its count says.** There are only 0.34 reads per write in this build. With slower reads
+7% more pages are swapped out too. Why was not looked into; a compiler that waits for a page keeps its other pages in
+memory for longer, that would fit.
+
+**It tells the other codecs' times roughly.** With these three numbers and the VM's times per page, scaled from 4.5
+to 3.6 GHz, `zstd` 3 should take 33 s more than `seqlz-2` and took 30, `lz4` 20 and took 26, `seqlz-3` 4 and took 2.
+
+Not measured: another amount of memory. From the codecs alone, with less certainty as only `zstd` 3 is much slower than the
+rest, it was 82 bytes per µs at 1.5 GiB, 64 at 1280 MiB and 30 at 1 GiB, so the shorter the memory, the more a byte
+is worth. Nor another job, a phone, or a delay longer than 6 µs.
 
 ## The VM's numbers with the kernel copy, two series, gcc and clang, and on five dumps the tables never saw: the same order, `seqlz-3` 0.5% below `zstd` 3 in 56% of its time
 
