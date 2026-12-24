@@ -173,7 +173,43 @@ static int same_filled(const char* p) {
 
 static volatile char sink;
 
-static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos) {
+/* 0 to n - 1 in a random order */
+static void shuffle(size_t* v, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        v[i] = i;
+    for (size_t i = n - 1; i > 0; i--) {
+        size_t j = (size_t)rand() % (i + 1), x = v[i];
+        v[i] = v[j];
+        v[j] = x;
+    }
+}
+
+/* zram device a with an algorithm, 512 MiB and the header of a swap area */
+static void make_swap(int a, const char* algo) {
+    char path[128];
+    static union {
+        char page[4096];
+        struct {
+            char bootbits[1024];
+            unsigned int version, last_page, nr_badpages;
+        } info;
+    } hdr;
+
+    set_algo(a, algo);
+    snprintf(path, sizeof path, "/sys/block/zram%d/disksize", a);
+    put(path, "512M");
+    memset(&hdr, 0, sizeof hdr);
+    hdr.info.version = 1;
+    hdr.info.last_page = 512 * 256 - 1;
+    memcpy(hdr.page + 4096 - 10, "SWAPSPACE2", 10);
+    snprintf(path, sizeof path, "/dev/zram%d", a);
+    int fd = open(path, O_WRONLY);
+    if (fd < 0 || pwrite(fd, hdr.page, 4096, 0) != 4096)
+        printf("RESULT cannot write the swap header of %s\n", path);
+    close(fd);
+}
+
+static int swap_main(const char* pages, size_t n_corpus, char algos[][32], int n_algos) {
     size_t n = n_corpus + N_SAME;
     char* src = malloc((size_t)n * 4096);
     size_t *perm = malloc(sizeof(size_t) * n), *codec = malloc(sizeof(size_t) * n), *same = malloc(sizeof(size_t) * n);
@@ -191,39 +227,13 @@ static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos
             codec[n_codec++] = i;
     printf("RESULT swap: %zu pages, %zu of them same-filled (%d added)\n", n, n_same, N_SAME);
     srand(1);
-    for (size_t i = 0; i < n; i++)
-        perm[i] = i;
-    for (size_t i = n - 1; i > 0; i--) {
-        size_t j = (size_t)rand() % (i + 1), x = perm[i];
-        perm[i] = perm[j];
-        perm[j] = x;
-    }
+    shuffle(perm, n);
 
     for (int a = 0; a < n_algos; a++) {
-        char path[128], dev[64];
-        static union {
-            char page[4096];
-            struct {
-                char bootbits[1024];
-                unsigned int version, last_page, nr_badpages;
-            } info;
-        } hdr;
-
         for (int c = 0; c < 3; c++)
             t[a][c] = malloc(sizeof(long long) * n * REPS);
         fresh[a] = malloc(sizeof(long long) * N_FRESH * REPS);
-        set_algo(a, algos[a]);
-        snprintf(path, sizeof path, "/sys/block/zram%d/disksize", a);
-        put(path, "512M");
-        memset(&hdr, 0, sizeof hdr);
-        hdr.info.version = 1;
-        hdr.info.last_page = 512 * 256 - 1;
-        memcpy(hdr.page + 4096 - 10, "SWAPSPACE2", 10);
-        snprintf(dev, sizeof dev, "/dev/zram%d", a);
-        int fd = open(dev, O_WRONLY);
-        if (fd < 0 || pwrite(fd, hdr.page, 4096, 0) != 4096)
-            printf("RESULT cannot write the swap header of %s\n", dev);
-        close(fd);
+        make_swap(a, algos[a]);
     }
 
     /* per algorithm and run, the swap-in of pass 2: same-filled, the others, zcomp_decompress() alone */
@@ -409,12 +419,11 @@ static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos
 #define FOLIO_RUNS 3
 #define FOLIO_OTHER (2 << 20)
 
-static const char* const folio_dirs[] = {"16", "64"};
-
-static unsigned long folio_stat(const char* kib, const char* what) {
+/* folios of this order swapped in so far; order 0 has no such file */
+static unsigned long folio_swpin(int order) {
     char path[160];
-    snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%skB/stats/%s", kib, what);
-    return read_ulong(path);
+    snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%dkB/stats/swpin", 4 << order);
+    return order ? read_ulong(path) : 0;
 }
 
 /* the time of one swap-out of [p, p + size), then again whatever stayed */
@@ -448,8 +457,8 @@ static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos
                 {4, 0, 0}, {4, 0, 1}, {4, 32, 0}, {4, 4, 0}, {4, 36, 0}, {4, 48, 0}};
     enum { N_CONF = sizeof conf / sizeof conf[0] };
     size_t n_reg = n / FOLIO_REGION;
-    size_t* perm = malloc(sizeof(size_t) * n_reg);
-    int n_jobs = n_algos * N_CONF * 3, *jobs = malloc(sizeof(int) * (size_t)n_jobs);
+    size_t n_jobs = (size_t)n_algos * N_CONF * 3;
+    size_t *perm = malloc(sizeof(size_t) * n_reg), *jobs = malloc(sizeof(size_t) * n_jobs);
     char *other = malloc(FOLIO_OTHER), *map, *m;
 
     n = n_reg * FOLIO_REGION;
@@ -460,52 +469,24 @@ static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos
     /* no collapse behind the measurement's back */
     put("/sys/kernel/mm/transparent_hugepage/khugepaged/scan_sleep_millisecs", "4000000000");
     srand(time(NULL) ^ (unsigned)now());
-    for (int a = 0; a < n_algos; a++) {
-        char path[128];
-        static union {
-            char page[4096];
-            struct {
-                char bootbits[1024];
-                unsigned int version, last_page, nr_badpages;
-            } info;
-        } hdr;
-        set_algo(a, algos[a]);
-        snprintf(path, sizeof path, "/sys/block/zram%d/disksize", a);
-        put(path, "512M");
-        memset(&hdr, 0, sizeof hdr);
-        hdr.info.version = 1;
-        hdr.info.last_page = 512 * 256 - 1;
-        memcpy(hdr.page + 4096 - 10, "SWAPSPACE2", 10);
-        snprintf(path, sizeof path, "/dev/zram%d", a);
-        int fd = open(path, O_WRONLY);
-        if (fd < 0 || pwrite(fd, hdr.page, 4096, 0) != 4096)
-            printf("RESULT cannot write the swap header of %s\n", path);
-        close(fd);
-    }
+    for (int a = 0; a < n_algos; a++)
+        make_swap(a, algos[a]);
     for (int r = 0; r < FOLIO_RUNS; r++) {
-        for (int j = 0; j < n_jobs; j++)
-            jobs[j] = j;
-        for (int j = n_jobs - 1; j > 0; j--) {
-            int k = rand() % (j + 1), x = jobs[j];
-            jobs[j] = jobs[k];
-            jobs[k] = x;
-        }
-        for (int j = 0; j < n_jobs; j++) {
-            int a = jobs[j] / (N_CONF * 3), c = jobs[j] / 3 % N_CONF, state = jobs[j] % 3, cold = state > 0, order = conf[c].order;
+        shuffle(jobs, n_jobs);
+        for (size_t j = 0; j < n_jobs; j++) {
+            int job = (int)jobs[j], a = job / (N_CONF * 3), c = job / 3 % N_CONF, state = job % 3, cold = state > 0, order = conf[c].order;
             char dev[64], stat[64], v[16];
-            long long t_out = 0, t_first = 0, t_all = 0, max_all = 0;
+            long long t_out = 0, t_first = 0, t_all = 0;
 
-            for (size_t i = 0; i < n_reg; i++)
-                perm[i] = i;
-            for (size_t i = n_reg - 1; cold && i > 0; i--) {
-                size_t k = (size_t)rand() % (i + 1), x = perm[i];
-                perm[i] = perm[k];
-                perm[k] = x;
-            }
-            for (int k = 0; k < 2; k++) {
+            if (cold)
+                shuffle(perm, n_reg);
+            else
+                for (size_t i = 0; i < n_reg; i++)
+                    perm[i] = i;
+            for (int o = 2; o <= 4; o += 2) {
                 char path[128];
-                snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%skB/enabled", folio_dirs[k]);
-                put(path, order == 2 * k + 2 ? "always" : "never");
+                snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%dkB/enabled", 4 << o);
+                put(path, o == order ? "always" : "never");
             }
             snprintf(v, sizeof v, "%d", conf[c].prefetch);
             put("/sys/module/zram/parameters/zram_prefetch", v);
@@ -518,9 +499,7 @@ static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos
             if (mmap(m, n * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != m)
                 printf("RESULT folio: mmap failed\n");
             memcpy(m, pages, n * 4096);
-            unsigned long io0 = read_ulong(stat), in0 = 0, in1 = 0;
-            if (order)
-                in0 = folio_stat(folio_dirs[order / 2 - 1], "swpin");
+            unsigned long io0 = read_ulong(stat), in0 = folio_swpin(order);
             size_t chunk = cold ? n_reg : 1;
             for (size_t b = 0; b < n_reg; b += chunk) {
                 size_t end = b + chunk < n_reg ? b + chunk : n_reg;
@@ -540,16 +519,13 @@ static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos
                     t2 = now();
                     t_first += t1 - t0;
                     t_all += t2 - t0;
-                    if (t2 - t0 > max_all)
-                        max_all = t2 - t0;
                 }
             }
-            if (order)
-                in1 = folio_stat(folio_dirs[order / 2 - 1], "swpin");
+            unsigned long in1 = folio_swpin(order);
             if (memcmp(m, pages, n * 4096) != 0)
                 printf("RESULT folio: %s order %d prefetch %d: the pages came back different\n", algos[a], order, conf[c].prefetch);
             /* the first field of stat: reads completed, one per folio */
-            printf("RESULT RAW %s order %d prefetch %d control %d %s run %d out %lld first %lld page %lld max %lld reads %lu large %lu of %zu\n",
+            printf("RESULT RAW %s order %d prefetch %d control %d %s run %d out %lld first %lld page %lld reads %lu large %lu of %zu\n",
                    algos[a],
                    order,
                    conf[c].prefetch,
@@ -559,7 +535,6 @@ static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos
                    t_out / (long long)n,
                    t_first / (long long)n_reg,
                    t_all / (long long)n,
-                   max_all,
                    read_ulong(stat) - io0,
                    in1 - in0,
                    n >> order);
@@ -608,14 +583,8 @@ int main(void) {
     char* pages;
     posix_memalign((void**)&pages, 4096, (size_t)size);
     pread(pf, pages, (size_t)size, 0);
-    if (folio) {
-        folio_main(pages, n, algos, n_algos);
-        fflush(stdout);
-        reboot(RB_POWER_OFF);
-        return 0;
-    }
-    if (swap) {
-        swap_main(pages, n, algos, n_algos);
+    if (folio || swap) {
+        (folio ? folio_main : swap_main)(pages, n, algos, n_algos);
         fflush(stdout);
         reboot(RB_POWER_OFF);
         return 0;

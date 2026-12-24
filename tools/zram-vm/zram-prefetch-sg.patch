@@ -38,7 +38,7 @@
 +int zram_prefetch; /* 1 the destination, 2 the source, 3 both, 8 the source in the backend, see also below */
 +module_param(zram_prefetch, int, 0644);
 +/*
-+ * EXPERIMENT: whole objects, also those across two pages, through zram_prefetch_slot(): 32 the page
++ * EXPERIMENT: whole objects, also those across two pages, through zram_prefetch_sg(): 32 the page
 + * that is read now, 4 the next page of the same bio, i.e. of a large folio, 16 the next index of the
 + * device whether the bio has it or not, a guess that the reads are sequential.
 + */

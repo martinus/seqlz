@@ -5,15 +5,19 @@ swap together, for blocks with every page in swap before the launch and at least
 is until am returned, phase 2 until the app was left; "app" is the app launched, "rest" everything else. The
 last lines are the runs one by one, phase 1."""
 import glob
+import os
 import sys
 from collections import Counter, defaultdict
+
+from runs import counted
 
 whole = defaultdict(Counter)  # (phase, who, kind, KiB) -> used pages -> blocks
 part = defaultdict(Counter)  # the same for blocks that were in swap in part
 runs = defaultdict(Counter)  # (run, who, KiB)
 states = Counter()
 for name in sorted(glob.glob(sys.argv[1] + "/*/nbr.txt")):
-    if "spoiled" in name:
+    if not counted(os.path.dirname(name)):
+        print("not counted:", name.split("/")[-2])
         continue
     run = name.split("/")[-2]
     lines = []

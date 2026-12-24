@@ -8,9 +8,19 @@ import sys
 
 d = collections.defaultdict(list)
 cpu = None
+FIXED = {"7": "2208000", "2": "1804800"}  # phone.sh's clocks
+lines, run = [], []
 for line in open(sys.argv[1]):
     if line.startswith("RUN"):
-        cpu = line.split()[4]
+        w = line.split()
+        cpu, clock, run = w[4], w[7], []
+    elif line.startswith("END"):  # a run counts if its core had the fixed clock before and after
+        if {clock, line.split()[2]} == {FIXED[cpu]}:
+            lines += run
+        else:
+            print(f"cpu {cpu}: a run dropped, its core was not at its clock")
+    run.append((cpu, line))
+for cpu, line in lines:
     m = re.match(r"RESULT (\S+)\s+(cold|warm)\s+(\d+) KiB (.*?)\s+([\d.]+) us\s+(\S+) %", line)
     if m:
         d[cpu, m[2], m[3], m[4], m[1]].append((float(m[5]), float(m[6])))

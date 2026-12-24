@@ -42,7 +42,8 @@ end=$([ -n "${END:-}" ] && date -d "$END" +%s || echo 0)
 for rep in ${REPS:-1 2 3}; do for k in $(seq 0 $((n - 1))); do
   algo=${algos[$(( (k + (rep - 1) * (n + 1) / 2) % n ))]}
   disk=$(tr ' ' '\n' <<< "${DISKS:-}" | awk -F: -v a="$algo" '$1==a {print $2}')
-  run="$OUT/$rep-$algo"
+  # a name of its own with NBR, so that no table mixes its launch times with a normal run's
+  run="$OUT/$rep-$algo${NBR:+-nbr}"
   for try in 1 2; do
     if [ "$end" -gt 0 ] && [ $(( $(date +%s) + 25 * 60 )) -gt "$end" ]; then
       echo "=== END reached $(date +%T), not starting rep $rep $algo"; break 3

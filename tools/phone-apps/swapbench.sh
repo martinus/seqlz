@@ -33,8 +33,6 @@ while [ $r -le $rounds ]; do
     # Android's cached process limit, which a flag sync after boot sets back to 32
     [ "$(device_config get activity_manager max_cached_processes)" = 96 ] || { device_config put activity_manager max_cached_processes 96; echo "$r $a limit reset" >> $out/limit.txt; }
     comp=$(cmd package resolve-activity --brief $a | tail -1)
-    # the pages swapped in and the major faults while the launch runs, columns 5 and 6
-    v0=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     # which pages are in swap now, and which came back when am returns and again when the app is left
     np=
     if [ -n "$NBR" ] && [ $r -gt 1 ]; then
@@ -42,6 +40,8 @@ while [ $r -le $rounds ]; do
       ./nbr $out/nbr.txt $(stat -c %u /data/data/$a) & np=$!
       k=0; while [ ! -f $out/nbr.txt.ready ] && kill -0 $np 2>/dev/null && [ $k -lt 300 ]; do sleep 0.1; k=$((k + 1)); done
     fi
+    # the pages swapped in and the major faults while the launch runs, columns 5 and 6
+    v0=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     # am's output to a file and not to a pipe: system_server holds the output open while the launch
     # waits, so a launch stuck on a dialog (a Google sign-in) blocked a pipe for good, timeout or not
     am start -W -n $comp > $out/am.txt 2>&1 &

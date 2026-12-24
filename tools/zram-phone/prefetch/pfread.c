@@ -24,11 +24,11 @@ static const struct {
 	int kib, pf;
 	const char *what;
 } cfg[] = {
-	{ 4, 0, "off" },	{ 4, 0, "off again" },	{ 4, 1, "this" },
-	{ 4, 16, "next" },	{ 4, 17, "this+next" }, { 4, 80, "next L2" },
-	{ 16, 0, "off" },	{ 16, 4, "next" },	{ 64, 0, "off" },
-	{ 64, 0, "off again" }, { 64, 1, "this" },	{ 64, 4, "next" },
-	{ 64, 5, "this+next" }, { 64, 68, "next L2" },
+	{ 4, 0, "off" },	 { 4, 0, "off again" },	 { 4, 32, "this" },
+	{ 4, 16, "next" },	 { 4, 48, "this+next" }, { 4, 80, "next L2" },
+	{ 16, 0, "off" },	 { 16, 4, "next" },	 { 64, 0, "off" },
+	{ 64, 0, "off again" },	 { 64, 32, "this" },	 { 64, 4, "next" },
+	{ 64, 36, "this+next" }, { 64, 68, "next L2" },
 };
 #define N (sizeof cfg / sizeof cfg[0])
 
@@ -145,7 +145,7 @@ int main(int argc, char **argv)
 				}
 			}
 		double mean[N];
-		for (size_t c = 0; c < N; c++) {
+		for (size_t c = 0, base = 0; c < N; c++) {
 			double sum = 0, d = 0, dd = 0;
 			for (size_t i = 0; i < regions; i++) {
 				double *x = t + (i * N + c) * MAX_PASSES;
@@ -154,9 +154,8 @@ int main(int argc, char **argv)
 				sum += x[passes / 2];
 			}
 			mean[c] = sum / (double)regions;
-			size_t base = cfg[c].kib == 4  ? 0 :
-				      cfg[c].kib == 16 ? 6 :
-							 8;
+			if (!c || cfg[c].kib != cfg[c - 1].kib)
+				base = c; /* the first of its size is "off" */
 			for (size_t i = 0; i < regions; i++) {
 				double x = med[i * N + c] - med[i * N + base];
 				d += x;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""The table of `MODE=folio tools/zram-vm/run.sh ... | tee log`: folio.py <log>...
+"""The table of `MODE=folio tools/zram-vm/run.sh ... | tee log`: folio.py [<log>...], default stdin
 
 Per codec, state, folio size and prefetch: the mean time per 4 KiB page when all 16 pages of a 64 KiB
 region are used, and of the first touch of a region, in us. Per boot the median of its runs, then the
@@ -17,13 +17,13 @@ PF = {0: "none", 32: "this page", 4: "next page", 36: "both", 16: "next index", 
 rows = defaultdict(lambda: defaultdict(list))  # (algo, state, order, pf name) -> boot -> [(out, first, page)]
 boot = 0
 bad = []
-for name in sys.argv[1:]:
+for name in sys.argv[1:] or ["/dev/stdin"]:
     boot += 1
     for line in open(name, errors="replace"):
         if line.startswith("BOOT ") and not line.startswith("BOOT 1 "):
             boot += 1
         m = re.search(r"RAW (\S+) order (\d) prefetch (\d+) control (\d) (\S+) run \d+ out (\d+) first (\d+) page (\d+) "
-                      r"max \d+ reads (\d+) large (\d+) of (\d+)", line)
+                      r"(?:max \d+ )?reads (\d+) large (\d+) of (\d+)", line)
         if m:
             algo, order, pf, control, state, out, first, page, reads, large, want = m.groups()
             if reads != want or (order != "0" and large != want):

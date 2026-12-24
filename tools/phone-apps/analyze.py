@@ -6,6 +6,8 @@ import statistics
 import sys
 from pathlib import Path
 
+from runs import counted
+
 R = Path(sys.argv[1])
 
 def stats(path):
@@ -43,12 +45,6 @@ for d in sorted(R.iterdir()):
     cold = sum(x[2] == 'COLD' for x in later)
     warmhot = [int(x[3]) for x in later if x[2] in ('WARM', 'HOT') and int(x[3]) > 0]
     hot = [int(x[3]) for x in later if x[2] == 'HOT' and int(x[3]) > 0]
-    # A run is not counted where Android's limit on cached processes was set back to 32 after round 1,
-    # which kills by count, or where a launch hung: both gave cold launches that had nothing to do with
-    # the codec. swapbench.sh writes both to limit.txt.
-    events = [l.split() for l in (d / 'limit.txt').read_text().splitlines()] if (d / 'limit.txt').exists() else []
-    late = sum(e[-1] == 'reset' and int(e[0]) > 1 for e in events)
-    hung = sum(e[-1] == 'hung' for e in events)
     s = stats(d / 'stats.txt')
     a, b = s['start'], s['end']
     mm = b['mm_stat']
@@ -64,7 +60,7 @@ for d in sorted(R.iterdir()):
                      'kswapd': (b.get('kswapd', 0) - a.get('kswapd', 0)) / 100,
                      'kills': int((d / 'kills.txt').read_text().split()[0]),
                      'temp': b.get('temp', 0) / 10, 'minutes': (b['t'] - a['t']) / 60,
-                     'ok': 'no' if late or hung else 'yes'})
+                     'ok': 'yes' if counted(d) else 'no'})
 # zram's memory and the pages swapped in first: they spread least between the runs of one algorithm, see
 # the spread below
 hdr = ['algo', 'rep', 'used', 'pswpin', 'kswapd', 'cold', 'kills', 'warmhot', 'wh_med', 'wh_mean', 'hot_med', 'all_mean',
