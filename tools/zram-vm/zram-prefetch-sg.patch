@@ -1,10 +1,11 @@
---- a/drivers/block/zram/zram_drv.c	2026-10-08 20:50:51.042496181 +0200
-+++ b/drivers/block/zram/zram_drv.c	2026-10-08 20:51:05.450329370 +0200
-@@ -15,7 +15,11 @@
+--- a/drivers/block/zram/zram_drv.c	2026-12-24 05:21:11.551876019 +0100
++++ b/drivers/block/zram/zram_drv.c	2026-12-24 05:24:30.420742906 +0100
+@@ -15,7 +15,12 @@
  #define pr_fmt(fmt) "zram: " fmt
  
  #include <linux/module.h>
 +#include <linux/prefetch.h>
++#include <linux/memory_hotplug.h>
 +#include <linux/perf_event.h>
 +#include <asm/cacheflush.h>
  #include <linux/kernel.h>
@@ -12,13 +13,97 @@
  #include <linux/bio.h>
  #include <linux/bitops.h>
  #include <linux/blkdev.h>
-@@ -2111,6 +2115,88 @@
+@@ -2091,6 +2096,8 @@
+ 	return 0;
+ }
+ 
++static void zram_prefetch_slots(struct zram *zram, unsigned long index, struct scatterlist *sg);
++
+ static int read_incompressible_page(struct zram *zram, struct page *page,
+ 				    unsigned long index)
+ {
+@@ -2100,6 +2107,7 @@
+ 
+ 	handle = get_slot_handle(zram, index);
+ 	zs_obj_read_sg_begin(zram->mem_pool, handle, sg, PAGE_SIZE);
++	zram_prefetch_slots(zram, index, sg);
+ 	/* an incompressible object never spans two pages */
+ 	src = kmap_local_page(sg_page(sg));
+ 	dst = kmap_local_page(page);
+@@ -2111,6 +2119,155 @@
  	return 0;
  }
  
 +/* EXPERIMENT: switch the prefetch before decompression on and off at run time */
-+int zram_prefetch; /* 1 the destination, 2 the source, 3 both, 8 the source in the backend */
++int zram_prefetch; /* 1 the destination, 2 the source, 3 both, 8 the source in the backend, see also below */
 +module_param(zram_prefetch, int, 0644);
++/*
++ * EXPERIMENT: whole objects, also those across two pages, through zram_prefetch_slot(): 32 the page
++ * that is read now, 4 the next page of the same bio, i.e. of a large folio, 16 the next index of the
++ * device whether the bio has it or not, a guess that the reads are sequential.
++ */
++#define ZRAM_PF_NEXT_BIO	4
++#define ZRAM_PF_NEXT_INDEX	16
++#define ZRAM_PF_SLOT		32
++static bool zram_bio_more; /* the bio has a page after this one; the VM has one CPU */
++
++static void zram_prefetch_sg(struct scatterlist *sg)
++{
++	for (; sg; sg = sg_next(sg)) {
++		void *page = kmap_local_page(sg_page(sg));
++		char *p = PTR_ALIGN_DOWN((char *)page + sg->offset, L1_CACHE_BYTES);
++
++		for (; p < (char *)page + sg->offset + sg->length; p += L1_CACHE_BYTES)
++			asm("prefetcht0 %0" : : "m"(*p));
++		kunmap_local(page);
++	}
++}
++
++static void zram_prefetch_slot(struct zram *zram, unsigned long index)
++{
++	struct scatterlist sg[2];
++	unsigned long handle;
++
++	if (index >= zram->disksize >> PAGE_SHIFT || !slot_trylock(zram, index))
++		return;
++	handle = get_slot_handle(zram, index);
++	if (handle && !test_slot_flag(zram, index, ZRAM_SAME) && !test_slot_flag(zram, index, ZRAM_WB)) {
++		zs_obj_read_sg_begin(zram->mem_pool, handle, sg, get_slot_size(zram, index));
++		zram_prefetch_sg(sg);
++		zs_obj_read_sg_end(zram->mem_pool, handle);
++	}
++	slot_unlock(zram, index);
++}
++
++/* right before page index is decompressed or copied, its compressed data in sg */
++static void zram_prefetch_slots(struct zram *zram, unsigned long index, struct scatterlist *sg)
++{
++	int what = READ_ONCE(zram_prefetch);
++
++	if (what & ZRAM_PF_SLOT)
++		zram_prefetch_sg(sg);
++	if ((what & ZRAM_PF_NEXT_INDEX) || ((what & ZRAM_PF_NEXT_BIO) && zram_bio_more))
++		zram_prefetch_slot(zram, index + 1);
++}
++
++/* EXPERIMENT: any write flushes all RAM from the caches, but for reserved pages, e.g. the kernel's code */
++static int zram_flush_ram_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned long pfn;
++
++	for (pfn = 0; pfn < max_pfn; pfn++) {
++		struct page *page = pfn_to_online_page(pfn);
++
++		if (page && !PageReserved(page))
++			clflush_cache_range(page_address(page), PAGE_SIZE);
++		if (!(pfn % 1024))
++			cond_resched();
++	}
++	return 0;
++}
++
++static const struct kernel_param_ops zram_flush_ram_ops = { .set = zram_flush_ram_set };
++module_param_cb(zram_flush_ram, &zram_flush_ram_ops, NULL, 0200);
 +/* EXPERIMENT: flush the compressed data first, as if it had not been read for a long time */
 +static bool zram_flush_src;
 +module_param(zram_flush_src, bool, 0644);
@@ -101,7 +186,7 @@
  static int read_compressed_page(struct zram *zram, struct page *page,
  				unsigned long index)
  {
-@@ -2128,7 +2214,56 @@
+@@ -2128,7 +2285,57 @@
  	zstrm = zcomp_stream_get(zram->comps[prio]);
  	zs_obj_read_sg_begin(zram->mem_pool, handle, sg, size);
  	dst = kmap_local_page(page);
@@ -139,6 +224,7 @@
 +				asm("prefetcht0 %0" : : "m"(*p));
 +		kunmap_local(page_src);
 +	}
++	zram_prefetch_slots(zram, index, sg);
 +	if (READ_ONCE(zram_time_decomp)) {
 +		u64 t0 = ktime_get_ns(), c0[ZRAM_PMU_N], c1[ZRAM_PMU_N];
 +		int k;
@@ -159,7 +245,15 @@
  	kunmap_local(dst);
  	zs_obj_read_sg_end(zram->mem_pool, handle);
  	zcomp_stream_put(zstrm);
-@@ -3278,6 +3413,9 @@
+@@ -2747,6 +2954,7 @@
+ 		struct bio_vec bv = bio_iter_iovec(bio, iter);
+ 
+ 		bv.bv_len = min_t(u32, bv.bv_len, PAGE_SIZE - offset);
++		zram_bio_more = iter.bi_size > bv.bv_len;
+ 
+ 		if (zram_bvec_read(zram, &bv, index, offset, bio) < 0) {
+ 			atomic64_inc(&zram->stats.failed_reads);
+@@ -3278,6 +3486,9 @@
  	struct zram_table_entry zram_te;
  	int ret;
  

@@ -7,7 +7,9 @@
 # through a scatterlist, mm-unstable of October 2026), and an initramfs whose /init (init.c) writes the pages of a
 # corpus to /dev/zram0 and reads them back with O_DIRECT. The corpus pages go into the initramfs: it is
 # written with mode 600 and deleted at the end, like the corpus it contains private data. MODE=swap
-# measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). KARGS adds
+# measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). MODE=folio
+# measures swap with folios of 4, 16 and 64 KiB and the prefetch of the next page's compressed data; pipe
+# its output through folio.py, needs a tree with zs_obj_read_sg_begin(). KARGS adds
 # to the kernel command line, e.g. KARGS=zram.zram_prefetch=8 for the backends' own prefetch. BOOTS=n
 # boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a line
 # "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be off by
@@ -166,7 +168,11 @@ fi
 "$work/src/scripts/config" --file "$work/build/.config" --enable ZRAM --enable ZSMALLOC --enable ZRAM_BACKEND_LZ4 --enable ZRAM_BACKEND_LZO --enable ZRAM_BACKEND_ZSTD --enable ZRAM_BACKEND_LZ4HC \
     ${PORT:+--enable ZRAM_BACKEND_SEQLZ --enable SEQLZ} \
     --enable DEVTMPFS --enable BLK_DEV_INITRD --enable ZRAM_MULTI_COMP --enable ZRAM_TRACK_ENTRY_ACTIME
+# large folios swapped out and in whole
+[[ ${MODE:-} != folio ]] || "$work/src/scripts/config" --file "$work/build/.config" --enable TRANSPARENT_HUGEPAGE \
+    --enable TRANSPARENT_HUGEPAGE_MADVISE --enable THP_SWAP
 "${kmake[@]}" -C "$work/src" O="$work/build" olddefconfig >/dev/null
+[[ ${MODE:-} != folio ]] || grep -q "^CONFIG_THP_SWAP=y" "$work/build/.config" || { echo "no CONFIG_THP_SWAP" >&2; exit 1; }
 "${kmake[@]}" -C "$work/src" O="$work/build" -j"$(nproc)" bzImage >/dev/null
 grep -h "^CONFIG_CC_VERSION_TEXT" "$work/build/.config" | sed 's/^/KERNEL /'
 
