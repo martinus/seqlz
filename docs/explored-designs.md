@@ -3736,11 +3736,11 @@ swap-in. µs per 4 KiB page, all 16 pages of a region used, 4 / 16 / 64 KiB per 
 
 | codec | swap-in, zram0-2026-09-24 | swap-in, p3 | swap-out, zram0-2026-09-24 | pages used from which one fault pays, 16 / 64 KiB |
 | --- | --- | --- | --- | --- |
-| `lz4` | 3.36 / 2.14 / 1.75 | 3.24 / 2.00 / 1.60 | 6.19 / 5.40 / 5.10 | 2.6 of 4 / 8.3 of 16 |
+| `lz4` | 3.36 / 2.14 / 1.75 | 3.24 / 2.00 / 1.60 | 6.19 / 5.40 / 5.10 | 2.5 of 4 / 8.3 of 16 |
 | `lzo-rle` | 3.96 / 2.72 / 2.32 | 3.59 / 2.37 / 1.96 | 6.10 / 5.26 / 4.96 | 2.8 / 9.4 |
-| `seqlz-1` | 3.78 / 2.46 / 2.05 | 3.51 / 2.20 / 1.78 | 6.25 / 5.42 / 5.11 | 2.7 / 8.6 |
+| `seqlz-1` | 3.78 / 2.46 / 2.05 | 3.51 / 2.20 / 1.78 | 6.25 / 5.42 / 5.11 | 2.6 / 8.7 |
 | `seqlz-2` | 4.12 / 2.75 / 2.32 | 3.75 / 2.42 / 1.98 | 6.78 / 5.90 / 5.57 | 2.7 / 9.0 |
-| `seqlz-3` | 4.27 / 2.89 / 2.47 | 4.11 / 2.75 / 2.31 | 7.89 / 6.98 / 6.64 | 2.8 / 9.2 |
+| `seqlz-3` | 4.27 / 2.89 / 2.47 | 4.11 / 2.75 / 2.31 | 7.89 / 6.98 / 6.64 | 2.7 / 9.3 |
 | `zstd` 3 | 6.79 / 5.36 / 4.86 | 6.37 / 4.95 / 4.48 | 15.28 / 14.32 / 14.03 | 3.2 / 11.5 |
 
 The saving is the kernel's part of a fault, 1.2 to 1.4 µs per page at 16 KiB and 1.6 to 1.9 at 64 KiB, about
@@ -3756,6 +3756,9 @@ The prefetches on `zram0-2026-09-24`, change of the cold time in %, `lz4` / `seq
 | this page, whole object | -0.2 / -1.2 / -1.4 | -1.1 / -1.8 / -1.8 | -1.9 / -2.6 / -1.5 |
 | next page of the bio | | +1.4 / +0.1 / -0.3 | +1.0 / -0.1 / +0.3 |
 | both | | +1.4 / -0.3 / -0.7 | +1.5 / +0.5 / +0.3 |
+
+With 2 MiB of other data read before each region, which puts the kernel's own code and data out of the L2
+cache, every time is 0.1 to 0.2 µs per page higher, and what a prefetch changes is the same within 0.8 points.
 
 Right after the swap-out, with the data still in a cache, the next page's prefetch is a loss for each of
 them: +3.2 / +2.7 / +1.3 at 16 KiB, +5.0 / +3.9 / +2.1 at 64.
@@ -3784,8 +3787,10 @@ the change in %, the mean of the rounds, the control within 0.3, 0.4 for one cel
 Warm, the next page's prefetch costs 1 to 4% on both cores with `lz4` and `seqlz`, and nothing or 1% with
 `zstd`. The rule before the run was at least 3% on both cores with `lz4` and `seqlz-2` and at most 1% lost
 warm. It fails all of it but the A55 with `seqlz-2`. `lz4` reads its input front to back, which the hardware
-prefetcher follows; `seqlz` and `zstd` read several streams at once, which the A55's does not. The A55's 5 to
-7% for the page itself is open: the backend could prefetch its compressed data on in-order cores, as item 7
+prefetcher follows; `seqlz` and `zstd` read several streams at once, which the A55's does not. The next page
+into the L2 cache instead of the L1 is within 1.1 points of these cold. The module looks the page's object up
+a second time to prefetch it, which the backend would not, so the page's own prefetch is worth a bit more than
+these numbers. The A55's 5 to 7% for the page itself is open: the backend could prefetch its compressed data on in-order cores, as item 7
 of "Six choices made on the PC" had it; `zram-phone/glue.c` and the kernel copy have no such prefetch today.
 
 Not measured: a swap-in of large folios on a phone; what it does to memory, a fault of 64 KiB brings back
@@ -3824,8 +3829,8 @@ its pages were in swap and at least one was used; the range is over the 3 runs:
 | rest, 64 KiB, of 16 | 7.69 (7.49 to 7.90) | 7.51 | 24% | 28% |
 
 The time of the swap-ins with whole blocks against 4 KiB faults, calculated from these means and the PC's
-times on `zram0-2026-09-24`, not measured: `seqlz-2` -9% for the app and +4% for the rest at 16 KiB, -14%
-and +17% at 64; `lz4` -14% and -1%, -21% and +8%; `zstd` 3 +7% and +22%, +9% and +49%. The slower the codec,
+times on `zram0-2026-09-24`, not measured: `seqlz-2` -11% for the app and +1% for the rest at 16 KiB, -14%
+and +17% at 64; `lz4` -16% and -4%, -21% and +8%; `zstd` 3 +5% and +20%, +9% and +49%. The slower the codec,
 the less it can afford the pages nobody uses. Whole blocks of 16 KiB would bring back 32% more pages than
 the app uses, of 64 KiB 52%, on a phone that is short of memory.
 
@@ -3835,7 +3840,7 @@ times are not the phone's. A swap slot that processes share since their fork cou
 is why the app stands first. `seqlz-3` was the only codec.
 
 A first run is not counted: `nbr` then kept an entry for every page of each 2 MiB, 220 MB locked during a
-launch, and 32 of the launches were cold. It keeps the swapped pages only since, 11 MB.
+launch, and 32 of the launches were cold. It keeps the swapped pages only since, 13 to 14 MB.
 
 ## The app test with 10 runs per codec, all levels and `lzo`: 78 cold launches of 480 with `seqlz-3`, 160 with `seqlz-2`, 163 with `zstd` 3, 437 with `lz4`
 
