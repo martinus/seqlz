@@ -33,6 +33,13 @@ while [ $r -le $rounds ]; do
     # Android's cached process limit, which a flag sync after boot sets back to 32
     [ "$(device_config get activity_manager max_cached_processes)" = 96 ] || { device_config put activity_manager max_cached_processes 96; echo "$r $a limit reset" >> $out/limit.txt; }
     comp=$(cmd package resolve-activity --brief $a | tail -1)
+    # which pages are in swap now, and which came back when am returns and again when the app is left
+    np=
+    if [ -n "$NBR" ] && [ $r -gt 1 ]; then
+      rm -f $out/nbr.txt.ready; echo "LAUNCH $r $a" >> $out/nbr.txt
+      ./nbr $out/nbr.txt $(stat -c %u /data/data/$a) & np=$!
+      k=0; while [ ! -f $out/nbr.txt.ready ] && kill -0 $np 2>/dev/null && [ $k -lt 300 ]; do sleep 0.1; k=$((k + 1)); done
+    fi
     # the pages swapped in and the major faults while the launch runs, columns 5 and 6
     v0=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     # am's output to a file and not to a pipe: system_server holds the output open while the launch
@@ -50,6 +57,7 @@ while [ $r -le $rounds ]; do
     fi
     res=$(cat $out/am.txt)
     v1=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
+    [ -n "$np" ] && kill -USR1 $np
     st=$(echo "$res" | grep LaunchState | cut -d' ' -f2); tt=$(echo "$res" | grep TotalTime | cut -d' ' -f2)
     echo "$r $a ${st:-NONE} ${tt:--1} $(echo $v0 $v1 | awk '{print $3-$1, $4-$2}')" >> $out/launches.txt
     if [ $a = com.android.chrome ] && [ $r = 1 ]; then
@@ -59,6 +67,7 @@ while [ $r -le $rounds ]; do
     fi
     sleep 3
     input swipe 540 1700 540 600 300; sleep 1; input swipe 540 1700 540 600 300; sleep 1
+    if [ -n "$np" ]; then kill -USR1 $np 2>/dev/null; wait $np; echo "STATE $r $a ${st:-NONE}" >> $out/nbr.txt; fi
     input keyevent 3; sleep 1
   done
   snap round$r

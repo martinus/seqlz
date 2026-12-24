@@ -7,7 +7,9 @@
 # through a scatterlist, mm-unstable of October 2026), and an initramfs whose /init (init.c) writes the pages of a
 # corpus to /dev/zram0 and reads them back with O_DIRECT. The corpus pages go into the initramfs: it is
 # written with mode 600 and deleted at the end, like the corpus it contains private data. MODE=swap
-# measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). KARGS adds
+# measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). MODE=folio
+# measures swap with folios of 4, 16 and 64 KiB and the prefetch of the next page's compressed data;
+# folio.py makes a table of its output, needs a tree with zs_obj_read_sg_begin(). KARGS adds
 # to the kernel command line, e.g. KARGS=zram.zram_prefetch=8 for the backends' own prefetch. BOOTS=n
 # boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a line
 # "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be off by
@@ -23,11 +25,12 @@
 
 set -euo pipefail
 
-[[ $# -eq 2 ]] || { echo "usage: [ALGOS=lz4,seqlz-2] [LLVM=1] [MODE=swap] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>" >&2; exit 2; }
+[[ $# -eq 2 ]] || { echo "usage: [ALGOS=lz4,seqlz-2] [LLVM=1] [MODE=swap|folio] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>" >&2; exit 2; }
 # ALGOS: zram's names of the backends, a level after a colon, e.g. zstd:-1 or zstd:9; at most 8, one zram
 # device each (init.c's MAX_ALGOS, zram.num_devices): init.c dropped the rest without a word
 n_algos=$(tr ',' '\n' <<<"${ALGOS:-lz4}" | wc -l)
 [[ $n_algos -le 8 ]] || { echo "ALGOS has $n_algos codecs, at most 8 fit into one boot" >&2; exit 2; }
+case ${MODE:-read} in read|swap|folio) ;; *) echo "MODE is swap or folio, not $MODE" >&2; exit 2;; esac
 # LLVM=1 builds the kernel with clang, as Android does, instead of gcc
 kmake=(make ${LLVM:+LLVM=$LLVM})
 tree=$1
@@ -42,6 +45,9 @@ git -C "$tree" archive HEAD | tar -x -C "$work" --one-top-level=src
 # experiments where it is mapped, zram-prefetch-sg.patch
 if grep -q zs_obj_read_sg_begin "$work/src/drivers/block/zram/zram_drv.c"; then
     patch -d "$work/src" -p1 <"$here/zram-prefetch-sg.patch"
+elif [[ ${MODE:-} == folio ]]; then
+    echo "MODE=folio needs a tree whose zram has zs_obj_read_sg_begin(): the flush and the prefetches are only there" >&2
+    exit 1
 else
     patch -d "$work/src" -p1 <"$here/zram-prefetch.patch"
 fi
@@ -166,7 +172,11 @@ fi
 "$work/src/scripts/config" --file "$work/build/.config" --enable ZRAM --enable ZSMALLOC --enable ZRAM_BACKEND_LZ4 --enable ZRAM_BACKEND_LZO --enable ZRAM_BACKEND_ZSTD --enable ZRAM_BACKEND_LZ4HC \
     ${PORT:+--enable ZRAM_BACKEND_SEQLZ --enable SEQLZ} \
     --enable DEVTMPFS --enable BLK_DEV_INITRD --enable ZRAM_MULTI_COMP --enable ZRAM_TRACK_ENTRY_ACTIME
+# large folios swapped out and in whole: with these CONFIG_THP_SWAP, which has no prompt, is on
+[[ ${MODE:-} != folio ]] || "$work/src/scripts/config" --file "$work/build/.config" \
+    --enable TRANSPARENT_HUGEPAGE --enable TRANSPARENT_HUGEPAGE_MADVISE
 "${kmake[@]}" -C "$work/src" O="$work/build" olddefconfig >/dev/null
+[[ ${MODE:-} != folio ]] || grep -q "^CONFIG_THP_SWAP=y" "$work/build/.config" || { echo "no CONFIG_THP_SWAP" >&2; exit 1; }
 "${kmake[@]}" -C "$work/src" O="$work/build" -j"$(nproc)" bzImage >/dev/null
 grep -h "^CONFIG_CC_VERSION_TEXT" "$work/build/.config" | sed 's/^/KERNEL /'
 

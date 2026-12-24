@@ -11,7 +11,8 @@
 // of 3 runs per page.
 //
 // With seqlz.mode=swap on the kernel command line it measures zram as swap instead, the whole page
-// fault: swap_main().
+// fault: swap_main(). With seqlz.mode=folio the swap-in of large folios and of the next page's
+// compressed data prefetched: folio_main(), read by folio.py.
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdio.h>
@@ -172,7 +173,43 @@ static int same_filled(const char* p) {
 
 static volatile char sink;
 
-static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos) {
+/* 0 to n - 1 in a random order */
+static void shuffle(size_t* v, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        v[i] = i;
+    for (size_t i = n - 1; i > 0; i--) {
+        size_t j = (size_t)rand() % (i + 1), x = v[i];
+        v[i] = v[j];
+        v[j] = x;
+    }
+}
+
+/* zram device a with an algorithm, 512 MiB and the header of a swap area */
+static void make_swap(int a, const char* algo) {
+    char path[128];
+    static union {
+        char page[4096];
+        struct {
+            char bootbits[1024];
+            unsigned int version, last_page, nr_badpages;
+        } info;
+    } hdr;
+
+    set_algo(a, algo);
+    snprintf(path, sizeof path, "/sys/block/zram%d/disksize", a);
+    put(path, "512M");
+    memset(&hdr, 0, sizeof hdr);
+    hdr.info.version = 1;
+    hdr.info.last_page = 512 * 256 - 1;
+    memcpy(hdr.page + 4096 - 10, "SWAPSPACE2", 10);
+    snprintf(path, sizeof path, "/dev/zram%d", a);
+    int fd = open(path, O_WRONLY);
+    if (fd < 0 || pwrite(fd, hdr.page, 4096, 0) != 4096)
+        printf("RESULT cannot write the swap header of %s\n", path);
+    close(fd);
+}
+
+static int swap_main(const char* pages, size_t n_corpus, char algos[][32], int n_algos) {
     size_t n = n_corpus + N_SAME;
     char* src = malloc((size_t)n * 4096);
     size_t *perm = malloc(sizeof(size_t) * n), *codec = malloc(sizeof(size_t) * n), *same = malloc(sizeof(size_t) * n);
@@ -190,39 +227,13 @@ static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos
             codec[n_codec++] = i;
     printf("RESULT swap: %zu pages, %zu of them same-filled (%d added)\n", n, n_same, N_SAME);
     srand(1);
-    for (size_t i = 0; i < n; i++)
-        perm[i] = i;
-    for (size_t i = n - 1; i > 0; i--) {
-        size_t j = (size_t)rand() % (i + 1), x = perm[i];
-        perm[i] = perm[j];
-        perm[j] = x;
-    }
+    shuffle(perm, n);
 
     for (int a = 0; a < n_algos; a++) {
-        char path[128], dev[64];
-        static union {
-            char page[4096];
-            struct {
-                char bootbits[1024];
-                unsigned int version, last_page, nr_badpages;
-            } info;
-        } hdr;
-
         for (int c = 0; c < 3; c++)
             t[a][c] = malloc(sizeof(long long) * n * REPS);
         fresh[a] = malloc(sizeof(long long) * N_FRESH * REPS);
-        set_algo(a, algos[a]);
-        snprintf(path, sizeof path, "/sys/block/zram%d/disksize", a);
-        put(path, "512M");
-        memset(&hdr, 0, sizeof hdr);
-        hdr.info.version = 1;
-        hdr.info.last_page = 512 * 256 - 1;
-        memcpy(hdr.page + 4096 - 10, "SWAPSPACE2", 10);
-        snprintf(dev, sizeof dev, "/dev/zram%d", a);
-        int fd = open(dev, O_WRONLY);
-        if (fd < 0 || pwrite(fd, hdr.page, 4096, 0) != 4096)
-            printf("RESULT cannot write the swap header of %s\n", dev);
-        close(fd);
+        make_swap(a, algos[a]);
     }
 
     /* per algorithm and run, the swap-in of pass 2: same-filled, the others, zcomp_decompress() alone */
@@ -386,11 +397,160 @@ static int swap_main(char* pages, size_t n_corpus, char algos[][32], int n_algos
     return 0;
 }
 
+/*
+ * zram as swap with large folios: regions of 64 KiB of the corpus, aligned, swapped out and back in as
+ * 16 folios of 4 KiB, 4 of 16 KiB or 1 of 64 KiB (the mTHP sizes enabled at the time, order 0, 2, 4),
+ * each with the prefetches of zram-prefetch-sg.patch. The first byte of every page of a region is
+ * touched, in order, and two times are taken per region: the first touch, which is what a program waits
+ * for that needs one page only, and all 16. Three states:
+ *
+ * - cold: all regions swapped out, then all RAM flushed from the caches (zram_flush_ram), then the
+ *   regions in a random order. Nothing is flushed in the timed window, the compressed data and zram's
+ *   and zsmalloc's own data are as cold as each other. Reading 96 MiB instead, three times the L3
+ *   cache, left the times as they were warm.
+ * - other: as cold, and before each region 2 MiB of other data read, twice the L2 cache, which puts
+ *   the kernel's code and data for a fault out of it, as a program that ran in between does.
+ * - after-out: each region swapped out and right away back in, its compressed data still in the L2 cache.
+ *
+ * Every configuration once per run, in a new random order each run, the pages compared with the corpus
+ * after each. One line RAW per configuration and run, means over the regions; folio.py makes the table.
+ */
+#define FOLIO_REGION 16
+#define FOLIO_RUNS 3
+#define FOLIO_OTHER (2 << 20)
+
+/* folios of this order swapped in so far; order 0 has no such file */
+static unsigned long folio_swpin(int order) {
+    char path[160];
+    snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%dkB/stats/swpin", 4 << order);
+    return order ? read_ulong(path) : 0;
+}
+
+/* the time of one swap-out of [p, p + size), then again whatever stayed */
+static long long folio_pageout(char* p, size_t size) {
+    unsigned char vec[4096];
+    long long t0 = now(), t;
+    madvise(p, size, MADV_PAGEOUT);
+    t = now() - t0;
+    for (int k = 0; k < 5; k++) {
+        size_t resident = 0;
+        for (size_t o = 0; o < size; o += sizeof vec * 4096) {
+            size_t len = size - o < sizeof vec * 4096 ? size - o : sizeof vec * 4096;
+            mincore(p + o, len, vec);
+            for (size_t i = 0; i < len / 4096; i++)
+                resident += vec[i] & 1;
+        }
+        if (!resident)
+            return t;
+        madvise(p, size, MADV_PAGEOUT);
+    }
+    printf("RESULT folio: some pages stayed resident\n");
+    return t;
+}
+
+static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos) {
+    /* zram_prefetch: 32 this page, 4 the next page of the bio, 16 the next index; none twice, the
+     * second one is the control */
+    static const struct {
+        int order, prefetch, control;
+    } conf[] = {{0, 0, 0}, {0, 0, 1}, {0, 32, 0}, {0, 16, 0}, {0, 48, 0}, {2, 0, 0}, {2, 0, 1}, {2, 32, 0}, {2, 4, 0}, {2, 36, 0}, {2, 48, 0},
+                {4, 0, 0}, {4, 0, 1}, {4, 32, 0}, {4, 4, 0}, {4, 36, 0}, {4, 48, 0}};
+    enum { N_CONF = sizeof conf / sizeof conf[0] };
+    size_t n_reg = n / FOLIO_REGION;
+    size_t n_jobs = (size_t)n_algos * N_CONF * 3;
+    size_t *perm = malloc(sizeof(size_t) * n_reg), *jobs = malloc(sizeof(size_t) * n_jobs);
+    char *other = malloc(FOLIO_OTHER), *map, *m;
+
+    n = n_reg * FOLIO_REGION;
+    memset(other, 1, FOLIO_OTHER);
+    map = mmap(NULL, n * 4096 + (2 << 20), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    m = (char*)(((unsigned long)map + (2 << 20) - 1) & ~((2UL << 20) - 1));
+    put("/proc/sys/vm/page-cluster", "0");
+    /* no collapse behind the measurement's back */
+    put("/sys/kernel/mm/transparent_hugepage/khugepaged/scan_sleep_millisecs", "4000000000");
+    srand(time(NULL) ^ (unsigned)now());
+    for (int a = 0; a < n_algos; a++)
+        make_swap(a, algos[a]);
+    for (int r = 0; r < FOLIO_RUNS; r++) {
+        shuffle(jobs, n_jobs);
+        for (size_t j = 0; j < n_jobs; j++) {
+            int job = (int)jobs[j], a = job / (N_CONF * 3), c = job / 3 % N_CONF, state = job % 3, cold = state > 0, order = conf[c].order;
+            char dev[64], stat[64], v[16];
+            long long t_out = 0, t_first = 0, t_all = 0;
+
+            if (cold)
+                shuffle(perm, n_reg);
+            else
+                for (size_t i = 0; i < n_reg; i++)
+                    perm[i] = i;
+            for (int o = 2; o <= 4; o += 2) {
+                char path[128];
+                snprintf(path, sizeof path, "/sys/kernel/mm/transparent_hugepage/hugepages-%dkB/enabled", 4 << o);
+                put(path, o == order ? "always" : "never");
+            }
+            snprintf(v, sizeof v, "%d", conf[c].prefetch);
+            put("/sys/module/zram/parameters/zram_prefetch", v);
+            snprintf(dev, sizeof dev, "/dev/zram%d", a);
+            snprintf(stat, sizeof stat, "/sys/block/zram%d/stat", a);
+            if (swapon(dev, SWAP_FLAG_PREFER | 32767) != 0) {
+                printf("RESULT swapon %s failed\n", dev);
+                return 1;
+            }
+            if (mmap(m, n * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != m)
+                printf("RESULT folio: mmap failed\n");
+            memcpy(m, pages, n * 4096);
+            unsigned long io0 = read_ulong(stat), in0 = folio_swpin(order);
+            size_t chunk = cold ? n_reg : 1;
+            for (size_t b = 0; b < n_reg; b += chunk) {
+                size_t end = b + chunk < n_reg ? b + chunk : n_reg;
+                t_out += folio_pageout(m + b * FOLIO_REGION * 4096, (end - b) * FOLIO_REGION * 4096);
+                if (cold)
+                    put("/sys/module/zram/parameters/zram_flush_ram", "1");
+                for (size_t i = b; i < end; i++) {
+                    volatile char* p = m + perm[i] * FOLIO_REGION * 4096;
+                    long long t0, t1, t2;
+                    for (size_t o = 0; state == 2 && o < FOLIO_OTHER; o += 64)
+                        sink += *(volatile char*)(other + o);
+                    t0 = now();
+                    sink += *p;
+                    t1 = now();
+                    for (int k = 1; k < FOLIO_REGION; k++)
+                        sink += p[k * 4096];
+                    t2 = now();
+                    t_first += t1 - t0;
+                    t_all += t2 - t0;
+                }
+            }
+            unsigned long in1 = folio_swpin(order);
+            if (memcmp(m, pages, n * 4096) != 0)
+                printf("RESULT folio: %s order %d prefetch %d: the pages came back different\n", algos[a], order, conf[c].prefetch);
+            /* the first field of stat: reads completed, one per folio */
+            printf("RESULT RAW %s order %d prefetch %d control %d %s run %d out %lld first %lld page %lld reads %lu large %lu of %zu\n",
+                   algos[a],
+                   order,
+                   conf[c].prefetch,
+                   conf[c].control,
+                   state == 2   ? "other" : cold ? "cold" : "after-out",
+                   r,
+                   t_out / (long long)n,
+                   t_first / (long long)n_reg,
+                   t_all / (long long)n,
+                   read_ulong(stat) - io0,
+                   in1 - in0,
+                   n >> order);
+            mmap(m, n * 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+            if (swapoff(dev) != 0)
+                printf("RESULT swapoff %s failed\n", dev);
+        }
+    }
+    return 0;
+}
+
 int main(void) {
     static const int modes[3] = {0, 2, 8};
     static const char* const conds[4] = {"warm", "compressed data flushed", "both flushed", "flushed, other page first"};
     char cmdline[4096] = {0}, algos[MAX_ALGOS][32];
-    int n_algos = 0, fds[MAX_ALGOS], swap, decomp, only;
+    int n_algos = 0, fds[MAX_ALGOS], swap, folio, decomp, only;
 
     mount("devtmpfs", "/dev", "devtmpfs", 0, 0);
     mount("sysfs", "/sys", "sysfs", 0, 0);
@@ -400,6 +560,7 @@ int main(void) {
         read(cf, cmdline, sizeof cmdline - 1);
         close(cf);
         swap = strstr(cmdline, "seqlz.mode=swap") != NULL;
+        folio = strstr(cmdline, "seqlz.mode=folio") != NULL;
         /* seqlz.decomp=1: also zcomp_decompress() alone in the timed reads, as the swap mode has it */
         decomp = strstr(cmdline, "seqlz.decomp=1") != NULL;
         /* seqlz.cond=N: only condition N of the reads, e.g. 3, the one closest to a fault */
@@ -422,8 +583,8 @@ int main(void) {
     char* pages;
     posix_memalign((void**)&pages, 4096, (size_t)size);
     pread(pf, pages, (size_t)size, 0);
-    if (swap) {
-        swap_main(pages, n, algos, n_algos);
+    if (folio || swap) {
+        (folio ? folio_main : swap_main)(pages, n, algos, n_algos);
         fflush(stdout);
         reboot(RB_POWER_OFF);
         return 0;

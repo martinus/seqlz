@@ -11,6 +11,9 @@
 #   HOG=1536                    MiB that hog locks, so the apps fit in less RAM
 #   LMK=psi                     the kernel's lowmemorykiller off and hidden, lmkd kills by pressure
 #   ROUNDS=4                    rounds over all apps
+#   NBR=1                       nbr (nbr.c, built as hog.c) around every launch from round 2 on: which
+#                               neighbouring pages come back from swap together, nbr.py results. The
+#                               launch times of such a run are not to be used
 #   RESULTS=results             the directory for the results, one subdirectory per run
 #   END=05:55                   start no run that would end after this time (a run takes about 23 min)
 #
@@ -29,7 +32,7 @@ one() {
   # the phone is busy for a while after boot
   sleep 90
   adb shell "su -mm -c 'sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} $disk'" 2>&1 | tail -6
-  adb shell "su -c 'cd /data/local/tmp/seqlz && rm -rf run && sh swapbench.sh run ${ROUNDS:-4} ${SET:-}'" 2>&1 | tail -1
+  adb shell "su -c 'cd /data/local/tmp/seqlz && rm -rf run && NBR=${NBR:-} sh swapbench.sh run ${ROUNDS:-4} ${SET:-}'" 2>&1 | tail -1
   rm -rf -- "${run:?}"; adb pull /data/local/tmp/seqlz/run "$run" > /dev/null
 }
 spoiled() { awk '($NF == "reset" && $1 > 1) || $NF == "hung"' "$1/limit.txt" 2>/dev/null | grep -q .; }
@@ -39,7 +42,8 @@ end=$([ -n "${END:-}" ] && date -d "$END" +%s || echo 0)
 for rep in ${REPS:-1 2 3}; do for k in $(seq 0 $((n - 1))); do
   algo=${algos[$(( (k + (rep - 1) * (n + 1) / 2) % n ))]}
   disk=$(tr ' ' '\n' <<< "${DISKS:-}" | awk -F: -v a="$algo" '$1==a {print $2}')
-  run="$OUT/$rep-$algo"
+  # a name of its own with NBR, so that no table mixes its launch times with a normal run's
+  run="$OUT/$rep-$algo${NBR:+-nbr}"
   for try in 1 2; do
     if [ "$end" -gt 0 ] && [ $(( $(date +%s) + 25 * 60 )) -gt "$end" ]; then
       echo "=== END reached $(date +%T), not starting rep $rep $algo"; break 3
