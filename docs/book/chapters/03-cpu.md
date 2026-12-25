@@ -1,134 +1,117 @@
 # What makes code slow on a CPU {#ch-cpu}
 
-seqlz's decoder runs 2.1 times as many instructions as `lz4`'s, 25 284 against 11 899 per page, and
-takes 1.5 times the cycles, 7609 against 4992, as of 5th October 2026. In a real swap-in on the PC it
-takes 2.0 µs against 1.4. The gap between instructions and time is what this chapter is about. Most
-choices in `src/` that look odd at first, a table of exactly {{ch03.tok_dec.entries}} entries, a
-bitstream read from the top bit, 8 streams of literals, a copy of 16 bytes for 3 literals, follow
-from three facts: a core waits for memory, for wrong guesses at branches, and for chains of steps
-that need each other's results. The small cores of phones make all three worse. Each section names
-the function and the chapter where the code is.
+seqlz's decoder runs about twice as many instructions per page as `lz4`'s. If time were instructions, it would
+take twice as long. In a page fault it takes about 40% longer. Where does the rest go?
+
+The answer is that a CPU spends a large part of its time waiting, and there are three things it waits for:
+
+<figure class="diagram">
+<div class="scroll">
+<svg viewBox="0 0 720 212" role="img" aria-label="Three timelines. A cache miss: a short piece of work, a long wait for memory, more work. A wrong guess: work that is thrown away, then the right work. A chain: three steps that each wait for the one before.">
+  <g font-size="12" font-weight="700">
+    <text x="10" y="36">memory</text><text x="10" y="102">a wrong guess</text><text x="10" y="168">a chain</text>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="150" y="20" width="60" height="24" class="fill-sheet"/><rect x="560" y="20" width="60" height="24" class="fill-sheet"/>
+    <rect x="150" y="86" width="60" height="24" class="fill-sheet"/><rect x="330" y="86" width="60" height="24" class="fill-sheet"/>
+    <rect x="150" y="152" width="70" height="24" class="fill-sheet"/><rect x="250" y="152" width="70" height="24" class="fill-sheet"/><rect x="350" y="152" width="70" height="24" class="fill-sheet"/><rect x="450" y="152" width="70" height="24" class="fill-sheet"/>
+    <path d="M220,164 H246 M320,164 H346 M420,164 H446"/>
+    <path d="M241,160 L246,164 L241,168 M341,160 L346,164 L341,168 M441,160 L446,164 L441,168"/>
+  </g>
+  <g class="acc" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 3">
+    <rect x="210" y="20" width="350" height="24" class="fill-acc" fill-opacity="0.2"/><rect x="210" y="86" width="120" height="24" class="fill-acc" fill-opacity="0.2"/>
+  </g>
+  <g font-size="11" text-anchor="middle">
+    <text x="180" y="36">load</text><text x="385" y="36">the bytes come from RAM: hundreds of cycles</text><text x="590" y="36">use</text>
+    <text x="180" y="102">branch</text><text x="270" y="102">wrong path</text><text x="360" y="102">right path</text>
+    <text x="185" y="168">lookup</text><text x="285" y="168">lookup</text><text x="385" y="168">lookup</text><text x="485" y="168">lookup</text>
+  </g>
+  <g font-size="11">
+    <text x="400" y="102">15 to 20 cycles thrown away</text><text x="530" y="168">each needs the one before</text>
+    <text x="150" y="62">the decoder asks for its tables early</text><text x="150" y="128">the decoder avoids branches that nobody can guess</text>
+    <text x="150" y="194">the literals are split into 8 chains that run side by side</text>
+  </g>
+</svg>
+</div>
+<figcaption>The three things a CPU waits for, and what seqlz does about each. A schematic, not to scale.</figcaption>
+</figure>
+
+Most of what looks odd in `src/` at first is there because of one of the three: a table of exactly
+{{ch03.tok_dec.entries}} entries, 8 streams of literals, a copy of 16 bytes where 3 are needed. This chapter explains the
+three, and then a few smaller things that the code depends on.
 
 ## Instructions are not time {#ch-cpu--ipc}
 
-A modern core fetches instructions ahead, finds the ones whose inputs are ready, and runs several of
-them in the same cycle on separate units. The instructions it completes per cycle, the **IPC**, say
-how much of that parallel work a piece of code allows.
+A modern core does not run one instruction after the other. It reads far ahead, finds the instructions that have all
+their inputs, and starts several of them in the same cycle. How many it gets done per cycle on average is
+the **IPC**, instructions per cycle.
 
-::: measured seqlz against lz4, the decoder alone
-A loop over 2000 pages a desktop swapped into zram, the pages in the cache, on the Ryzen 9 7950X of
-the development machine, per page, as of 5th October 2026
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)):
-
-| codec | instructions | cycles | instructions per cycle |
-| --- | ---: | ---: | ---: |
-| `lz4` | 11 899 | 4992 | 2.4 |
-| `seqlz-2` | 25 284 | 7609 | 3.3 |
-
-This loop decodes every page several times, which flatters seqlz, see
-[the branches](#ch-cpu--branches). In a swap-in in the kernel, in a VM on the same CPU,
-`zcomp_decompress()` takes 2.0 µs for seqlz and 1.4 µs for `lz4`
-([The decoder in a fault, found](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-:::
-
-seqlz gets more instructions per cycle because more of its work is independent: 8 streams of
-literals decoded side by side, and a token's lookup that does not wait for the copies of the sequence
-before.
+On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.3
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)).
+So seqlz has more to do, but more of it can be done at the same time. That does not happen by itself. The format was made that way:
+the 8 streams of literals do not need anything from each other, and the lookup of the next token does not have to wait for the
+copies of the current one.
 
 ## Memory comes in cache lines {#ch-cpu--cache}
 
-A load whose data is in no cache takes about 100 ns, 450 cycles at 4.5 GHz. The smallest and fastest
-cache, **L1**, holds a few dozen KiB per core and answers in about 1 ns; L2 and L3 are larger and
-slower. The unit of a cache is the **cache line**, 64 bytes on every CPU this book is about: a load of
-one byte brings the aligned 64 bytes around it into L1.
+A load from RAM takes about 100 ns, and a fast core could have run more than 1000 instructions in that time. So a
+CPU keeps copies of recently used memory close by. The smallest and fastest of these caches is **L1**. It has a few dozen KiB
+and answers in about 1 ns. Memory moves in units of 64 bytes, **cache lines**. Whoever loads one byte gets the
+63 around it for free.
 <!-- undated: typical latencies of any PC, not this project's measurement -->
 
-In a swap-in the compressed bytes are cold ([chapter 1](#ch-zram--path)), and the decoder's tables,
-{{size.tables|grp}} bytes shared by all CPUs, may have been pushed out of the caches by whatever ran
-since the last swap-in. The decoder needs its tables on every page, so their sizes are chosen for L1.
-The tables of 4 KiB pages, from `struct seqlz_tables` ([its layout](#ch-internal--tables)):
+In a swap-in nothing is in the cache. The compressed page is not, because it was not used for a while. And the decoder's
+tables may have been pushed out by whatever ran since the last page fault. So for the tables there are two rules,
+and they pull in the same direction:
 
-| table | entries | bytes | cache lines | read |
-| --- | --- | ---: | ---: | --- |
-| token decode table | {{ch03.tok_dec.entries}} of 4 bytes | {{ch03.tok_dec.bytes}} | {{ch03.tok_dec.lines}} | once per sequence |
-| `LL` and `ML` decode tables | {{ch03.len_dec.entries}} of 4 bytes, each | {{ch03.len_dec.bytes}} each | {{ch03.len_dec.lines}} each | for [length values](#ch-format--length-values) |
-| one literal decode table, of 8 | {{ch03.lit_dec.entries}} of 2 bytes | {{ch03.lit_dec.bytes}} | {{ch03.lit_dec.lines}} | once per coded literal |
-| token codes for the encoder | {{ch03.tok_enc.entries}} of 2 bytes | {{ch03.tok_enc.bytes}} | about {{ch03.tok_enc.lines}} | once per sequence |
-| the matcher's hash table, per CPU | {{ch03.hash.entries}} of 2 bytes | {{ch03.hash.bytes}} | {{ch03.hash.lines}} | once per position |
+- **Small, so that they fit into L1** next to everything else. A table for codes of up to $L$ bits has $2^L$
+  entries, so one more bit of code length makes the pages a little smaller and the table twice as large. This is what decides the limits on
+  code lengths: {{ch03.tok_bits}} bits for tokens, {{ch03.lit_bits}} for literals, {{ch03.len_bits}} for length values.
+- **Few cache lines touched per page**, because each one may be a trip to RAM.
 
-The decoder of a page with coded literals reads from {{ch03.dec_kib}} KiB of tables, the encoder
-from the {{ch03.tok_enc.kib}} KiB of token codes next to the matcher's {{ch03.hash.kib}} KiB. Each
-size is a format decision: the token table has {{ch03.tok_dec.entries}} entries because token codes
-have at most {{ch03.tok_bits}} bits (`SEQLZ_TOKEN_BITS`), the length tables
-{{ch03.len_dec.entries}} for codes of at most {{ch03.len_bits}} (`SEQLZ_MAX_BITS`), the literal
-tables {{ch03.lit_dec.entries}} for codes of at most {{ch03.lit_bits}} (`SEQLZ_LIT_BITS`). One bit
-more would compress a little better and double a table.
+These are the tables, for one page:
 
-::: measured Tables have to stay in L1
-In an early version of the format, the token had 512 symbols and codes of up to 12 bits, a decode
-table of 8 KiB of 2-byte entries. With it, the slowest 1% of cold reads were 650 ns slower than with
-the 256-symbol token before it. Limiting the same 512 symbols to codes of up to 11 bits, a table of 4
-KiB, took the p99 of cold reads from 5070 to 4350 ns. Measured in the userspace harness on the Ryzen 9
-7950X
+| table | bytes | cache lines | read |
+| --- | ---: | ---: | --- |
+| tokens | {{ch03.tok_dec.bytes}} | {{ch03.tok_dec.lines}} | once per sequence |
+| length values, two tables | {{ch03.len_dec.bytes}} each | {{ch03.len_dec.lines}} each | only for long lengths |
+| literals, one of 8 tables | {{ch03.lit_dec.bytes}} | {{ch03.lit_dec.lines}} | once per literal, at level 2 and 3 |
+
+An early version of the format had a larger token table, 8 KiB of short entries for codes of up to 12 bits. The pages got smaller, and the slowest
+reads got slower by more than half a microsecond. Going back by one bit of code length fixed it
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
-:::
+@assert ch03.tok_dec.bytes == 8192 and ch03.tok_dec.entries == 2048
+
+The table of today has 8 KiB again, but with half as many entries of twice the size. The same bytes, and yet a different trade: larger
+entries save work after the lookup ([the entry](#ch-internal--token-entry)).
 
 ## Prefetching: many misses at once {#ch-cpu--prefetch}
 
-A core can have several misses in flight at once: ten misses one after the other cost ten times 100
-ns, ten that start together little more than one. An out-of-order core finds such misses on its own
-when the addresses are known early. When they are known late, e.g. because each table index depends
-on the bits the lookup before consumed, the code asks for the lines ahead of time with a
-**prefetch**, an instruction that starts the load and does not wait for it: `prefetcht0` on x86-64,
-`prfm` on arm64, `prefetch()` in the kernel.
+One miss costs 100 ns, but ten do not have to cost 1000. A core can wait for several cache lines at the same time. If all ten loads
+start together, they are done after little more than 100.
 <!-- undated: a typical latency of any PC, and arithmetic on it -->
 
+The question is only whether the core knows early enough what it will need. In a decoder it does not: which entry of the
+table is next depends on the bits after the current code. So the misses would come one after the other. The way out is a
+**prefetch**, an instruction that says "this line will be needed" and does not wait for it.
+
 <!-- undated: the animation is a model with round numbers, not a measurement -->
-@anim misses A model, not a measurement: 8 lookups whose addresses do not depend on each other and whose lines are in no cache, about 100 ns per miss as above, and 20 ns of work on each entry. The out-of-order core's window holds the work of 3 lookups. One step is 20 ns.
+@anim misses A model, not a measurement: 8 lookups in lines that are in no cache, about 100 ns per miss, and 20 ns of work on each entry. The out-of-order core sees 3 lookups ahead. One step is 20 ns.
 
-`seqlz_decompress()` asks for the lines of its tables before it reads the first byte of the page,
-{{ch03.prefetch_lines}} lines per round of a small loop, `seqlz_prefetch_lines()`
-([why 8 lines a round](#ch-dec-basics--prefetch), and [the line of `end - 1`](#ch-dec-basics--end-line) for why
-a table that does not start at a cache line misses its last line: the literal tables always do).
-@assert ch03.lit_at_mod != 0 and ch03.lit_size_mod == 0
-
-::: measured What the prefetches give
-On the Mi 9T's little core, a Cortex-A55, in the phone's own kernel: without any table prefetch, cold
-reads were 14.5 µs slower on average and 30 µs slower at p99, 77.28 against 62.76 µs and 120.45
-against 90.26
+seqlz's decoder does not know which lines it will need, but it knows that it will need many of them, and the
+tables are small. So before it even looks at the page, it asks for **all** lines of its tables. On the small core of a phone
+this matters a lot: without it, a cold read takes more than 20% longer
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
-On the PC the prefetches cover the tables so well that, in a swap-in in the kernel VM, reading every
-line of them before the decode made it only 6 to 25 ns faster
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012)).
-The same idea for the compressed data, in zram before the decoder runs, took `lz4`'s p99 of cold
-reads from 5600 to 3891 ns in the kernel VM
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
-:::
+It also explains why each table that a page *might* need is not simply prefetched as well: every line that is not
+used is a load for nothing. So of the 8 literal tables only the one that the page names is loaded.
 
-Two traps around prefetches are handled outside the codec, in a patch for the kernel, in `src/linux/prefetch.h` for userspace, and in
-the phone module's `compat/` for 4.14 ([`prefetch()`](#ch-compat--prefetch), [`L1_CACHE_BYTES`](#ch-compat--cache-line)):
-clang drops `__builtin_prefetch()` without a word when x86-64 is built without SSE, as the kernel is,
-and the Mi 9T's 4.14 kernel says that arm64 cache lines are 128 bytes, while its cores have 64.
+[`seqlz_prefetch_lines()`](#ch-dec-basics--prefetch) has the loop.
 
-## Which cache lines a lookup touches {#ch-cpu--msb-first}
+## The order of the bits decides which lines are touched {#ch-cpu--msb-first}
 
-A code of $l$ bits fills $2^{11-l}$ entries of the token table, all indices that start with its bits
-([chapter 2](#ch-compression--table-decoding)). Which entries those are depends on the order the bits
-are read in, and that decides how many cache lines a page touches. Read **most significant bit
-first**, as seqlz does ([chapter 4](#ch-format--bitstream)), they are one range. Token 49's code
-`{{tok.code.49}}` fills the indices {{ch03.t49.first}} to {{ch03.t49.last}}: at 16 entries of 4 bytes
-per line, lines {{ch03.t49.line_first}} to {{ch03.t49.line_last}}. Token 4's code `{{tok.code.4}}`
-fills {{ch03.t4.entries}} entries, {{ch03.t4.first}} to {{ch03.t4.last}}, all in line
-{{ch03.t4.line_first}}.
-@assert tok.len[49] == 4 and ch03.t4.line_first == ch03.t4.line_last
-
-Read **least significant bit first**, as seqlz did until 6th October 2026, a code's entries are every
-$2^l$-th entry ([chapter 2](#ch-compression--msb)). Token 49's {{ch03.t49.entries}} entries are then
-indices {{ch03.t49.lsb.at.0}}, {{ch03.t49.lsb.at.1}}, {{ch03.t49.lsb.at.2}} and so on, one in each of
-the {{ch03.t49.lsb.lines}} lines, and token 4's are in {{ch03.t4.lsb.lines}} lines,
-{{ch03.t4.lsb.line.0}}, {{ch03.t4.lsb.line.1}}, {{ch03.t4.lsb.line.2}} and so on,
-{{ch03.t4.lsb.step}} lines apart:
-@assert (ch03.t49.line_first, ch03.t49.line_last, ch03.t4.line_first, ch03.t49.lsb.lines, ch03.t4.lsb.line[0], ch03.t4.lsb.step, ch03.t4.lsb.lines) == (0, 7, 62, 128, 3, 16, 8)
+In [chapter 2](#ch-compression--msb) we saw that the entries of a code lie next to each other when bits are read from the top, and are
+spread over the table when they are read from the bottom. Now we can see what that is worth. Here are two codes
+in the token table, a frequent short one and a rare longer one, drawn as the 128 cache lines of the table:
 
 <figure class="diagram">
 <div class="scroll">
@@ -168,99 +151,73 @@ the {{ch03.t49.lsb.lines}} lines, and token 4's are in {{ch03.t4.lsb.lines}} lin
 </div>
 <figcaption>The 128 cache lines of the token table, 16 per row. Most significant bit first, a code&#39;s entries are one range; least significant bit first, they are spread over the table.</figcaption>
 </figure>
+@assert (ch03.t49.line_first, ch03.t49.line_last, ch03.t4.line_first, ch03.t49.lsb.lines, ch03.t4.lsb.line[0], ch03.t4.lsb.step, ch03.t4.lsb.lines) == (0, 7, 62, 128, 3, 16, 8)
+@assert tok.len[49] == 4 and ch03.t4.line_first == ch03.t4.line_last
 
-The lookup reads one entry, and which one depends on the bits after the code too. Most significant
-bit first, the frequent short codes keep coming back to the same few lines. Counted on 20 000 pages, a
-page touches 42.5 of the token table's 128 lines most significant bit first, and 55.3 least
-significant bit first, with the same bytes of the pages
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-choices-made-on-the-pc-measured-on-the-phone-the-token-table-and-the-prefetches-matter-the-rest-does-not)).
-The same count for the {{slab.tokens}} token lookups of [chapter 5](#ch-trace)'s page, one for each
-sequence but the last, which has no token:
+Read from the top, all uses of the frequent token come back to the same 8 lines. Read from the bottom, each use can
+hit any of the 128, depending on what follows. This is a real page:
 
-@anim lines wide The token lookups of chapter {{chapter:ch-trace}}'s page, found with the real codec, and the line of the token table each one reads: most significant bit first as seqlz reads, and the same bits reversed. One page, so the counts are its own, not the mean of 20 000 pages.
+@anim lines wide The token lookups of chapter {{chapter:ch-trace}}'s page, found with the real codec, and the line of the token table each one reads: most significant bit first as seqlz reads, and the same bits reversed.
 
-::: measured The bit order on the phone
-On the Mi 9T's big core, a Cortex-A76, with the token table not prefetched on that core as it was
-then: with the codes in one range, cold reads were 9.57 to 9.73 µs in every run; with the codes
-spread, one build of the same decoder read in 9.39 µs and another in 10.50, depending on where the
-tables of the kernel module landed in memory. On the PC the change cost nothing: 7370 against 7410
-cycles per page in the decode loop
+On average a page touches about a quarter fewer lines this way, for the same compressed bytes. The bigger win is one that
+does not show in an average: with the spread codes, the speed of the decoder depended on where in memory the tables happened to be. Two builds of the same
+code differed by more than 10% on the phone. With the codes in one range they do not
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-sequences-bitstream-most-significant-bit-first-the-token-tables-codes-in-one-range-on-every-cpu-kept)).
-:::
 
-The price of most significant bit first is a byte swap on every refill of the bit register, not on
-every code ([byte order](#ch-cpu--endian)).
+## A branch is a guess {#ch-cpu--branches}
 
-## Branches, and a predictor that learns the page {#ch-cpu--branches}
-
-A core works many instructions ahead, so it has to guess the outcome of a branch long before its
-condition is computed. A **branch predictor** remembers how each branch went the last times, and how
-the branches before it went. A right guess is nearly free. A wrong one, a **misprediction**, throws
-away the work done on the wrong path, about 15 to 20 cycles.
+The core reads far ahead, but what does it do when it comes to an `if` whose condition is not computed yet? It guesses. A **branch
+predictor** remembers how each branch went before, and also how the branches before it went. When the guess
+is right, the branch is nearly free. When it is wrong, everything done since then is thrown away, 15 to
+20 cycles of work.
 <!-- undated: a typical cost on current cores, not this project's measurement -->
 
-::: measured What a misprediction costs, and that the predictor learns a page
-In the kernel VM on the Ryzen 9 7950X at 4.5 GHz, `seqlz-2`'s decoder in a swap-in mispredicted
-200.9 branches per page. When the same page was decoded once right before, it mispredicted 89.5, and
-took 1867 cycles less, with the same instructions and the same L1 misses: about 17 cycles for each of
-the 111 mispredictions
+So a branch that always goes the same way costs nothing, and one that depends on the data like a coin flip is expensive. In a
+compressor, almost everything depends on the data. The lengths of the codes, of the matches, of the literals: there is no pattern
+to learn, since any pattern would have been compressed away.
+
+### The predictor learns your benchmark
+
+Here is a trap that the project fell into itself. Branch predictors have become very good. They can learn a whole page of
+4 KiB, all of its branches, from decoding it a single time. So when a benchmark decodes the same page twice, the second time
+is not the time of a decoder. It is the time of a decoder that knows the answer.
+
+On the Ryzen, a page that comes for the first time costs seqlz about 200 wrong guesses, and right after
+that only 90. At 17 cycles each, this explains nearly the whole difference between the benchmark and the real page fault, which had been a riddle
+for a while
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-:::
+A swap-in sees every page once. Since then the project measures it that way: 20 000 different pages, one after the other.
 
-The surprise is the second number: a branch predictor learns a page of 4 KiB after one decode. In
-userspace it is the same, 130 mispredictions per page for a page decoded once and 11.6 right after
-itself. Every benchmark that decodes a page more than once measures a decoder that knows the page:
-a loop over pages in the cache, and the project's read benchmark in the kernel VM, which reads each
-page 6 times in a row in each run ([chapter 1](#ch-zram--codecs)). A swap-in decodes a page once.
-Since then, the decode times the project trusts come from `MODE=swap` of its kernel VM, which swaps
-each page in once per pass, with 20 000 other pages in between.
+### Three ways to get rid of a branch
 
-Three branches of the sequence loop made 58% of the mispredictions of a page seen once: whether the
-bit register needs a refill, 32 per page; whether the sequence takes the **fast path**, the common
-case of a short sequence away from the end of the page ([the fast path](#ch-decode--fast)), 24; and whether
-the match's offset is below 8, 20 to 22
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#which-branches-three-in-the-sequence-loop-are-58-of-the-130-misses-of-a-page-seen-once)).
-The first one is gone. Whether {{ch03.refill_at}} bits are left depends on the lengths of the codes
-before, which no predictor knows for a new page. But a refill leaves at least 56 bits, and two fast
-sequences take at most {{ch03.two_fast}} of them, so
-`next_token_fast()` refills every second fast sequence without asking, a branch that alternates and
-that every predictor gets right ([the refill without its branch](#ch-decode--refill-branch)).
+**Make it predictable.** After every sequence the decoder might need more bits. Whether it does depends on how long the last
+codes were, and nobody can guess that. This one question was the most expensive branch of the decoder. But a refill gives at least 56 bits, and
+two normal sequences never need more than {{ch03.two_fast}}. So the decoder now refills after every second one, without asking. The branch is still there, but it goes
+yes, no, yes, no, and every predictor learns that ([how](#ch-decode--refill-branch)).
 
-### Code without a branch
+**Ask two questions at once.** At each position the matcher wants to know whether there is a match at the repeat offset, and whether there
+is one at the candidate of the hash table. Both answers look random. So it computes both, and branches once on "is there any"
+([how](#ch-matcher--position)). That is one guess per position and not two.
 
-The other way around a misprediction is arithmetic instead of a branch. `seqlz_off_class()` picks a
-match's offset class from comparisons added and masked, without an `if`, because the classes come in
-no order a predictor could learn ([how](#ch-header--off-class)). It is not always faster: it runs
-the work of both outcomes, and a branch the predictor gets right costs almost nothing. An early
-version of the decoder that replaced its branches with masks mispredicted 68 instead of 155 times per
-page, ran 15 000 more instructions, and took 12 000 instead of 9400 cycles. "At 3.4 to 3.9
-instructions per cycle, instructions are as expensive as mispredictions here"
+**Compute instead of branching.** Sometimes the result can be put together from comparisons, without any `if`. The offset class of
+a match is found like that ([how](#ch-header--off-class)). This is no free lunch: the work of all cases is done every time.
+A version of the decoder that did it everywhere had half as many wrong guesses, and was slower by a quarter, because it ran so many
+more instructions
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
-The fast path's copies, measured again on pages seen once: fixed copies of 32 or 40 bytes instead of
-copies behind two branches had 14 fewer mispredictions per page and took more cycles
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-branch-or-more-work-again-in-a-swap-in-the-old-choices-hold-and-loops-over-2000-pages-were-never-trained)).
-And a `?:` is no promise of code without a branch: the same early measurement found two `?:` of the
-decoder compiled to branches that made 30% and 28% of all mispredictions.
+So it depends, and each case was measured.
 
-### One branch for two questions
+## Chains: when each step needs the one before {#ch-cpu--chains}
 
-At every position of the page the matcher asks whether the next 4 bytes match at the repeat offset,
-and whether they match at the candidate from the hash table. Both answers are close to random. It
-computes both first, `rep_hit` and `cand_hit`, and decides with one branch on `rep_hit | cand_hit`
-([one branch](#ch-matcher--position)). With three branches per position the matcher mispredicted 539
-times per page, with one 329, and the p99 of compressing a cold page went from 15.4 to 12.6 µs
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-seqlz-fast)).
+A core that can start 4 or more instructions per cycle is of no use if each of them waits for the result of the one before.
+Such a **chain** takes the sum of its steps, however wide the core is.
 
-## Chains of dependent steps {#ch-cpu--chains}
+Decoding codes of different lengths is the perfect chain. Where the next code starts is known only when the current one has been
+looked up. Look up, shift, look up, shift: a few cycles each time, and nothing else can help. For a page
+with 1000 literals these are 1000 steps in a row, and most of the core has nothing to do.
 
-A **chain** is a sequence of steps where each needs the result of the one before. It bounds the time
-from below, whatever the width of the core. Decoding Huffman codes is such a chain: to decode a
-literal, the decoder looks up the next 10 bits of its stream in the literal table and shifts the
-stream by the code length the entry holds ([`lit_decode()`](#ch-literals-dec--decode)). The next lookup
-needs the shifted bits, so in one stream every literal waits for the load and the shift of the one
-before. The 8 streams of a page with coded literals ([Part III](#ch-format--coded)) are 8 chains
-that do not depend on each other: the decoder steps all 8 in turn, and while one stream's load is on
-its way, the next one's can start.
+seqlz breaks the chain in the format. The literals are dealt to **8 streams** like cards: the first literal goes to stream 0, the second to
+stream 1, the ninth to stream 0 again. Each stream is still a chain, but the 8 chains know nothing of
+each other. While one waits for its lookup, the other 7 can start theirs:
 
 <figure class="diagram">
 <div class="scroll">
@@ -354,121 +311,66 @@ its way, the next one's can start.
 <figcaption>Schematic, not to scale: one stream is one chain, lookup then shift then the next lookup. 8 streams are 8 chains that start one or two cycles apart.</figcaption>
 </figure>
 
-With 4 streams a literal took about 2.9 cycles to decode, and 8 streams made a page decode faster
-for a few bytes more header ([8 streams, not 4](#ch-literals-dec--cost)). Measured again in October 2026,
-4 streams made reads 0.7% to 1.8% slower in the kernel VM, for 0.1% to 0.2% less memory, so 8 stayed
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
-The encoder has the same chain the other way round, a shift and an or on a stream's accumulator per
-code, and `lit_streams()` writes 4 streams at a time, each with its own accumulator
-([`lit_streams()`](#ch-literals-enc--streams)); one stream after the other took about 3.5 cycles per literal.
+What does it cost? The decoder must know where each stream starts, so the header has 8 sizes, 5 to 12 bytes per
+page. This is the kind of trade from [chapter 1](#ch-zram--size-classes): a few bytes that make the decoder faster. 4 streams save 2 of these bytes and are a bit slower to
+read, so it stayed at 8 ([measured](#ch-literals-dec--cost)).
 
-The sequences have a chain too, and it is the reason for the format's main idea. The bits of the next
-token start where this sequence's bits end, which is known only from the token's table entry: lookup,
-shift, lookup. Every step added to that chain costs on every sequence. Putting the offset class into
-the token, instead of a symbol of its own after it, took a second lookup off the chain: 8168 instead
-of 8758 cycles per page
+The sequences are a chain too, and here splitting does not help, because each sequence copies bytes that the ones before have written. So the goal is
+a chain with as few steps as possible: one lookup per sequence, and nothing else on the way to the next one. That is a second reason
+for the token. When the offset class was a symbol of its own, there were two lookups per sequence, and the decoder took
+7% more cycles
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
-The copies of the literals and the match hang off this chain but are not on it.
 
-## In-order cores wait at every load {#ch-cpu--in-order}
+## Small cores cannot look ahead {#ch-cpu--in-order}
 
-The cores of a PC and the big cores of a phone are **out of order**: they look at a window of the next
-few hundred instructions and run whichever have their inputs ready. When a load misses, they keep
-working on everything that does not need it. The Mi 9T has big Cortex-A76 cores, out of order, and
-little Cortex-A55 cores, which are **in order**: an A55 issues instructions in program order, at most
-two per cycle, and when one needs a value that has not arrived, it stops, and everything behind it
-stops too. A swap-in can run on either kind of core, so the project measures on both. Three
-consequences show in `src/`:
+All of this was about big cores. A phone also has small ones, e.g. the Cortex-A55 of the project's test phone, and a page fault can
+happen on any of them. They are **in order**: they start at most two instructions per cycle, in the order of the program, and when one of
+them has to wait, everything behind it waits too.
 
-**Every instruction costs.** On the A55 the decoder's loop ran at 0.99 instructions per cycle, so
-fewer instructions were faster almost one for one. That is why the token table's entries are 4 bytes
-with every field ready to use ([the entry's bits](#ch-internal--token-entry)): taking the token apart at run time took 18
-of about 60 instructions per sequence. The entries of 4 bytes, with a flag for "a length value
-follows", took the decoder from 16 547 to 15 129 instructions per page on the A55, and with three
-smaller changes from 17 842
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
+Three consequences for the code:
 
-**A load has to start early.** Loaded right before it is used, a value costs an in-order core the
-whole latency of the load; issued a few instructions earlier, the instructions in between fill the
-wait. The matcher loads the next position's 8 bytes, hash, table entry and candidate bytes while it
-compares the current one, **software pipelining** ([one position ahead](#ch-matcher--ahead)). On the A55
-that, with two smaller changes to the same loop, took compression from 43 841 to 42 349 cycles per
-page, 3.4%, with the same output; on the PC from 16 489 to 16 148
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
-The decoder's fast path does the same: `next_token_fast()` looks up the next token before the copies
-of the current sequence, which fill the time the load takes. On the phone that made cold reads at the
-median 162 ns closer to `lz4` on the little core and 126 ns on the big one
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-next-token-before-the-copies-reads-faster-on-both-phone-cores-kept)).
+- **Each instruction counts.** There is little to do in parallel, so fewer instructions mean less time, almost one for one. This is why
+  a token's table entry has everything taken apart already. To compute the two lengths and the shifts from the number of the token
+  took about a third of the instructions per sequence.
+- **Loads have to start early.** A value that is loaded right before it is used makes the core wait. A value that was loaded a few
+  instructions earlier is there in time. So the matcher loads what it needs for the next position while it still
+  looks at this one ([one position ahead](#ch-matcher--ahead)). And the decoder looks up the next token *before* it copies the bytes of the current
+  sequence ([next token](#ch-decode--next-token)). Read the code with that in mind, otherwise its order looks strange.
+- **No miss is hidden.** A big core notices by itself that some later lookup will miss, and starts it. A small core has no idea until it gets there.
+  The prefetches are mainly for this one.
 
-**A miss it did not see coming stops it.** An out-of-order core finds the table lookups of the next
-sequences in its window and starts their misses early; an in-order core reaches each one only when it
-gets there. So the table prefetches matter far more on the A55, 14.5 µs per cold read, than on the PC,
-where prefetching the tables once made about 100 ns of difference, within the scatter of that
-measurement
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
-The [model of 8 misses](#anim-misses) shows the two kinds of core side by side.
+There is only one source for all of them. Until October 2026 the decoder had a second loop for small cores, and it was faster there. It
+was removed, as no other code in the kernel's `lib/` asks which CPU it runs on
+([chapter 6](#ch-decisions--one-loop-for-all-cores) has what it costs).
 
-Until 10th October 2026 the arm64 decoder had a second loop, written for in-order cores; now one loop
-runs on every core, because nothing else in the kernel's `lib/` asks which CPU it runs on
-([chapter 6](#ch-decisions--one-loop-for-all-cores) has the cost on the A55).
+## Bits are read through one register {#ch-cpu--registers}
 
-## Registers and the 64-bit bit register {#ch-cpu--registers}
+A CPU cannot load "the next 11 bits". So the decoder keeps a `u64` with the next bits at the top, takes codes from there by
+shifting, and loads more when it runs low. Such a **bit register** makes one load do for several codes:
+after a refill there are at least 56 bits in it, and a normal sequence takes at most {{ch03.tok_bits}} for its token and {{ch03.off_max}} for its
+offset ([the bit reader](#ch-dec-basics--bit-reader)).
 
-x86-64 has 16 general-purpose registers, arm64 31. A value that does not fit is **spilled** to the
-stack, and in a hot loop that can put a load onto a chain. The decoder reads its bitstream through
-one register: `struct seqlz_bit_reader` has a `u64 bits` with the next bits on top and an `int count`
-of how many are real ([the bit reader](#ch-dec-basics--bit-reader)). One refill of 8 bytes serves two or
-three sequences: it leaves at least 56 bits, and a sequence on the fast path takes at most
-{{ch03.tok_bits}} bits of token and {{ch03.off_max}} of offset.
-
-The 8 literal streams need 8 such registers at once and a pointer each, and with a count each they
-did not fit into x86-64's registers. So a stream has no count: its 64 bits carry a 1 below the last
-real bit, and the number of bits used is the position of that 1, one count-trailing-zeros at the
-stream's refill ([the sentinel](#ch-literals-dec--sentinel)). Even so, on the A55 the 8 stream pointers went to
-the stack; they are needed only at a refill, once per {{ch03.lit_rounds}} literals of a stream.
-
-Registers also decided a choice in the matcher. Like `lz4`, it once moved on faster and faster when it
-found no match for a while. That step needs one more value in the loop, which has no register to
-spare. Without it, the pages that compress are written 5% faster, and in the kernel VM
-`seqlz-2` writes a page 0.23 µs faster, 3%
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-without-its-step-writes-1-to-3-faster-kept)).
-
-## Byte order, and loads at any address {#ch-cpu--endian}
-
-The code reads 2, 4 and 8 bytes at any position of a byte array, so through `memcpy()` into a local,
-which gcc and clang turn into one load, never through a cast pointer
-([what that compiles to](#ch-compat--loads)). x86-64 and arm64 load from any address at full speed in most cases.
-They are little endian, and s390x, which Linux also runs on, is big endian, so each load names its
-byte order, `get_unaligned_le64()` or `get_unaligned_be64()`, and a page has the same bytes on every
-CPU; CI checks that on s390x. Both orders are used on purpose:
-
-- **Little endian for comparing bytes.** `seqlz_match_len()` loads 8 bytes of two strings and XORs
-  them: byte 0 of a string is the lowest byte, so the first byte that differs holds the lowest set
-  bit, and counting the trailing zero bits finds it ([`seqlz_match_len()`](#ch-matcher--match-len)).
-- **Big endian for the bitstream.** Loaded big endian, the first byte of the stream lands in the top
-  8 bits of the register, and its bit 7 in bit 63, where the decoder takes the next code from. On
-  x86-64 that is `movq` and `bswap`, on arm64 `ldr` and `rev`: one instruction more per refill.
+With 8 streams there are 8 of these registers, 8 pointers, and one count for each of how many bits are left. That is 24 values, and x86-64 has
+16 registers. What does not fit goes to the stack, and then the chain has loads in it that nobody wanted. So the count had to go. It is hidden in the register
+itself: a single 1 bit marks the end of the real bits, and its position is the count ([the
+sentinel](#ch-literals-dec--sentinel)).
 
 ## Eight sums in one register {#ch-cpu--swar}
 
-A 64-bit register can hold 8 numbers of 8 bits side by side, and one add adds all 8 pairs, as long as
-no lane overflows into the next: **SWAR**, SIMD within a register. The kernel may not use the vector
-registers in most places, so SWAR is how seqlz does 8 things at once. The encoder uses it to price a
-page's literals in all 8 literal tables ([the pricing](#ch-literals-enc--lanes)): `lit_cost` in
-`struct seqlz_tables` holds, for each byte value, one `u64` with the byte's code length in all 8
-tables, table `k` in bits `8k` to `8k + 7`, so one add per literal sums all 8 tables. A lane holds at
-most 255, so after {{ch03.lit_cost_run}} literals of at most {{ch03.lit_bits}} bits the sums move into
-wider lanes. [`seqlz_hash5()`](#ch-matcher--hash) and `repeat_pattern()`
-([offsets below 8](#ch-dec-basics--pattern)) also use a register as 8 bytes at once, with one multiply
-each.
+The kernel does not allow vector registers, but a normal one can hold 8 small numbers next to each other. One addition then adds all 8, as
+long as none gets so large that it runs into its neighbour. This is called **SWAR**, SIMD within a register.
 
-## Copying more than needed {#ch-cpu--wild-copy}
+seqlz has a use for this that fits perfectly. At level 2 it has to find out which of 8 tables codes the literals of a page best. That would be 8 sums over
+all literals. But a table has for each byte value one `u64` with the 8 code lengths in its 8 bytes. So one load and one addition
+per literal give all 8 sums ([the pricing](#ch-literals-enc--lanes)).
 
-Most sequences are short: up to {{ch03.token_ll_max}} literals and a match of up to
-{{ch03.token_ml_max}} bytes fit into the token alone, and 79% of the matches are at most 16 bytes
-long. A copy of exactly `ll` bytes is a loop whose end mispredicts often, because the length changes
-from one sequence to the next. So the decoder copies a fixed 16 bytes, two loads and two stores, and
-moves on by the real length; the next sequence writes over the rest:
+## Copying too much on purpose {#ch-cpu--wild-copy}
+
+Most literals and matches are short, and each one has a different length. A loop that copies exactly `ll` bytes ends after a
+different number of rounds each time. That is a branch nobody can guess.
+
+So the decoder does not care about the length when it copies. It copies 16 bytes, always, and then moves on by the real length. The
+bytes behind it are garbage, and the next sequence writes over them:
 
 <figure class="diagram">
 <div class="scroll">
@@ -497,69 +399,58 @@ moves on by the real length; the next sequence writes over the rest:
 <figcaption>The fixed copy for <code>ll = 3</code>: 16 bytes written, 3 of them kept. Grey are bytes of the page written before.</figcaption>
 </figure>
 
-Such a **wild copy** writes past the last byte the sequence needs and reads past the last literal. So
-`seqlz_decompress()` takes the fast path only where there is room in the page, in the literals and in the
-input, one compare per buffer against limits computed once per page
-([the three rooms](#ch-decode--rooms)); near the end of the page the slow path copies less at a time. The
-encoder keeps such room too ([the room check](#ch-encoder--room-check)).
+Such a **wild copy** needs no branch at all, and 16 bytes are only two loads and two stores. But it writes behind the end of what it should
+write, and it reads behind the end of what it should read. Near the end of the page this would be fatal. This is why the decoder has a fast path and a
+slow one: the fast path is taken only where there is enough room for all of its wild copies, and one comparison per buffer decides that
+([the rooms](#ch-decode--rooms)).
 
-::: measured 16 bytes, not 32
-Copying 32 bytes of every match made the mean faster and the p99 slower, because the slowest pages
-have many short matches and each paid for 32 bytes ([16 bytes first](#ch-dec-basics--first16)). Copying
-byte by byte up to the end of the page made the slowest pages 10 times slower than `lz4`: with offset
-1 every byte waited for the store before it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
-:::
+Why 16 and not 32? Longer copies get more sequences done in one go. But pages with many short matches pay for bytes that nobody needs, and those
+are the slow pages already ([16 bytes first](#ch-dec-basics--first16)).
 
-When the offset is below 16, the bytes a copy of 16 reads overlap the bytes it writes, and an 8-byte
-load must not read bytes the store before it has not written yet. [`copy8()` and
-`copy16()`](#ch-dec-basics--copies) show how the copies handle offsets below 8 and from 8 on.
+## Loads at any address, in both byte orders {#ch-cpu--endian}
 
-## Shifts by 64, and what the kernel's sanitizers add {#ch-cpu--ubsan}
+A sequence starts at any byte, so the code loads 4 and 8 bytes from addresses that are not a multiple of anything. The kernel has
+functions for it, e.g. `get_unaligned_le64()`. On x86-64 and arm64 each of them is one plain load. The name also says the byte order,
+`le` for little endian and `be` for big endian. The code uses both, and it is not a matter of taste:
 
-Bit readers meet undefined behaviour whenever a field can have 0 bits: "the top `x` bits" of a
-64-bit `v` is `v >> (64 - x)`, a shift by 64 for `x = 0`, and x86-64 then shifts by 0 and returns `v`, not 0.
-`seqlz_br_value()` shifts by 1 and then by `63 - x` instead (the note on [`seqlz_br_value()`](#ch-dec-basics--value)).
-The token table's entries hold the shift for the offset's `raw_bits` bits as `(64 - raw_bits) & 63`,
-0 for class 0, which has no offset bits ([`token_entry()`](#ch-internal--token-entry-code)). `__builtin_ctzll(0)` is undefined too, `rep bsf` gives 64 on
-CPUs with `tzcnt` and nothing defined on older ones; `seqlz_match_len()` ORs in a bit where the XOR
-could be 0 ([why](#ch-matcher--match-len)), and the literal streams' marker bit is never shifted
-out. And the limits of the decoder's fast path, `lit_fast` for the literals and `in_fast` for the input,
-are `unsigned long`, not pointers, because "16 bytes before the end" of a short input would be a pointer
-before the buffer ([`lit_fast` and `in_fast`](#ch-decode--fast-limits)).
+- **Little endian to compare bytes.** Load 8 bytes of two strings and XOR them. In little endian the first byte in memory is the lowest one,
+  so the first difference is the lowest 1 bit. There is an instruction that counts the zeros below it, and this gives
+  the length of a match without a loop over bytes ([`seqlz_match_len()`](#ch-matcher--match-len)).
+- **Big endian to read bits.** seqlz takes codes from the top of the register, and in big endian the first byte lands there.
 
-The kernel can check for undefined behaviour at run time with **UBSan**. `CONFIG_UBSAN_SHIFT` checks
-every shift whose count the compiler cannot prove to be in range, `CONFIG_UBSAN_BOUNDS` every array
-index it cannot prove to be inside the array. Fedora's x86-64 kernel enables both, and the project
-builds its benchmark copies of every codec with the same flags, `-fsanitize=shift` and
-`-fsanitize=bounds-strict`. A check is a compare and a branch, on every shift and index in a hot loop.
-These two functions differ only in the mask, compiled with gcc 16.2.1, `-O2 -fsanitize=shift
--fsanitize-undefined-trap-on-error`, the last flag only to make a failed check a trap instead of a
-call:
+Because the code always says which order it means, a page has the same compressed bytes on every machine. CI
+checks that on a big-endian s390x.
+
+## Shifts by 64, and why there are masks everywhere {#ch-cpu--ubsan}
+
+In C, `x << 64` is undefined for a `u64`, and x86-64 shifts by 0 then. Bit readers run into this all the time, because "the
+next `n` bits" is a shift by `64 - n`, and `n` can be 0. You will see several small detours around it, e.g. a shift by 1 and then one by `63 - n`
+([`seqlz_br_value()`](#ch-dec-basics--value)).
+
+The kernel can also be built to check for such mistakes while it runs, with **UBSan**. Fedora does this in its normal
+kernels. Then each shift and each array index gets a comparison and a branch, unless the compiler can prove that it is not
+needed. In a loop that is all shifts and table lookups this is a real cost.
+
+That is what the masks are for that look useless at first:
 
 ```c
 u64 put(u64 acc, unsigned int n)        { return acc << n; }
 u64 put_masked(u64 acc, unsigned int n) { return acc << (n & 63U); }
 ```
 
-```text
-put:                            put_masked:
-    cmpl    $63, %esi               movq    %rdi, %rax
-    ja      .L3                     movl    %esi, %ecx
-    movq    %rdi, %rax              salq    %cl, %rax
-    movl    %esi, %ecx              ret
-    salq    %cl, %rax
-    ret
-```
+`n` is never 64 here, but the compiler does not know this. With `& 63U` it does, and leaves out the check. The mask itself
+costs nothing, because the shift instruction of x86-64 looks only at the low 6 bits anyway, so the compiler drops it. The same goes
+for `table[i & (SIZE - 1U)]` ([the masks](#ch-internal--masks)).
 
-With the mask the check is gone, and the mask itself costs nothing: x86-64's shift uses only the low 6
-bits of the count anyway, so the compiler drops the `and`. That is why the encoder's shifts are written
-`<< (n & 63U)` even where `n` is never 64, and why `enc[]` in `struct value_table` has
-{{ch03.enc_len_symbols}} entries for {{const.LEN_SYMBOLS}} symbols: a power of 2, so that `s &
-(ENC_LEN_SYMBOLS - 1U)` proves every index in range ([the masks](#ch-internal--masks),
-[`put_len_value()`](#f-seqlz_encoder-h-b130)). Masked shifts and indices took the compressor from 25 225
-to 25 064 cycles per page, with 4.7% fewer instructions
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
-The decoder had 65 such checks in an early version, `lz4`'s 18, but not in its hot path: without them,
-the instructions per page were the same
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-lz4s-matches-huffman-coded-sequences-with-static-tables)).
+## What to look for in the code {#ch-cpu--summary}
+
+| when you see ... | it is because ... |
+| --- | --- |
+| a limit on code lengths, or a table size | the tables must fit into L1 |
+| prefetches at the start of the decoder | many misses at once cost as much as one |
+| arithmetic where an `if` would be clearer | the predictor cannot guess the data |
+| 8 of something | 8 independent chains, or 8 lanes in a register |
+| the next token loaded before the copies | a small core waits for a load that starts late |
+| a copy of 16 bytes for a length of 3 | a loop would end at a different round each time |
+| room checks before the fast path | the wild copies need them |
+| `& 63U` on a shift that is never 64 | the compiler can leave out UBSan's check |
