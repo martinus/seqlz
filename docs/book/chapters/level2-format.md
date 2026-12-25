@@ -1,16 +1,48 @@
 # Level 2's bytes: coded literals {#ch-format2}
 
-Level 1's page keeps its literals as they are, 8 bits each, between the header and the bitstream
-([the layouts](#ch-format--layout)). Pages of text and code have many literals.
-Level 2 Huffman codes them, with one of 8 fixed literal tables, where that saves enough, and the page
-then says so with the top bit of `h`. The tables are part of the format, as the token table is
-([the tables](#ch-format--codes)). This chapter is the part of [the format](#ch-format) that level 2
-adds; the code that reads and writes it follows.
+After level 1, most of what is left in a compressed page is literals, and each one still takes 8 bits. That is
+a lot for bytes that are far from random. Text uses a few dozen different characters. Binary data has many zeros and small numbers. So level 2 gives the
+literals a Huffman code too.
 
-## Coded literals: byte 2, the sizes, 8 streams {#ch-format--coded}
+This is a larger step for the decoder than it looks. A page has several times more literals than sequences, and each one
+now needs a lookup, where level 1 copied 16 at once. Three decisions keep the cost low, and they are what this chapter is about: the code is
+one of **8 fixed tables**, the literals are in **8 streams**, and they are coded **only when it pays**.
 
-With the top bit of `h` set, the literals are Huffman coded, with one of 8 fixed literal
-tables or with a table that the page brings, and more fields come first. Byte 2, `t`:
+## A choice of 8 tables {#ch-format--tables2}
+
+One fixed table for all literals would be a bad compromise, as the literals of a text and those of machine code have little in common. A table made for each page fits best, but
+the page has to describe it, and that takes 60 bytes or more. In between are 8 trained tables, and the page says in 3 bits which one it uses.
+
+The tables were trained in groups: pages whose literals look alike went into one group, and each group got the best code for all of its literals. So there is one that is good for
+text, one for data with many zeros, and so on. Nobody decided that by hand. The compressor tries them all and takes the one with the fewest bits, and thanks to a
+trick this costs about as much as trying one ([the pricing](#ch-literals-enc--lanes)).
+
+Why not 16 tables? They would fit a bit better. But they take more memory, and in a swap-in the table of the page is less likely to be in the cache.
+
+## The header of coded literals {#ch-format--coded}
+
+When the top bit of the count `n` is set, the literals are coded, and there are more fields before them:
+
+<figure class="diagram">
+<div class="scroll">
+<svg viewBox="0 0 720 126" role="img" aria-label="A page with coded literals: 2 bytes n with the top bit set, byte t, w bytes with the 8 stream sizes, the 8 streams, then the bitstream of the sequences" font-size="12">
+  <rect x="20" y="16" width="80" height="36" class="fill-sheet" stroke="currentColor"/><text x="60" y="38" text-anchor="middle">n, coded</text>
+  <rect x="100" y="16" width="36" height="36" class="fill-sheet" stroke="currentColor"/><text x="118" y="38" text-anchor="middle">t</text>
+  <rect x="136" y="16" width="92" height="36" class="fill-sheet" stroke="currentColor"/><text x="182" y="38" text-anchor="middle">8 sizes</text>
+  <g class="fill-mark" stroke="currentColor"><rect x="228" y="16" width="40" height="36" fill-opacity="0.35"/><rect x="268" y="16" width="38" height="36" fill-opacity="0.35"/><rect x="306" y="16" width="42" height="36" fill-opacity="0.35"/><rect x="348" y="16" width="38" height="36" fill-opacity="0.35"/><rect x="386" y="16" width="40" height="36" fill-opacity="0.35"/><rect x="426" y="16" width="42" height="36" fill-opacity="0.35"/><rect x="468" y="16" width="36" height="36" fill-opacity="0.35"/><rect x="504" y="16" width="40" height="36" fill-opacity="0.35"/></g>
+  <g text-anchor="middle"><text x="248" y="38">0</text><text x="287" y="38">1</text><text x="327" y="38">2</text><text x="367" y="38">3</text><text x="406" y="38">4</text><text x="447" y="38">5</text><text x="486" y="38">6</text><text x="524" y="38">7</text></g>
+  <rect x="544" y="16" width="156" height="36" class="fill-acc" stroke="currentColor" fill-opacity="0.35"/><text x="622" y="38" text-anchor="middle">the sequences</text>
+  <g font-size="11">
+    <text x="20" y="76">2 bytes</text><text x="100" y="76">1 byte:</text><text x="100" y="91">which table,</text><text x="100" y="106">how wide the sizes are</text>
+    <text x="300" y="76">8 streams: literal k is in stream k mod 8</text>
+    <text x="544" y="76">as at level 1</text>
+  </g>
+</svg>
+</div>
+<figcaption>A page with coded literals. Only the part between the count and the sequences is new.</figcaption>
+</figure>
+
+**Byte `t`** has the number of the table in its low 4 bits, the width of the sizes above it, and one bit for level 3:
 
 <figure class="diagram">
 <div class="scroll">
@@ -54,63 +86,47 @@ tables or with a table that the page brings, and more fields come first. Byte 2,
 <figcaption>Byte 2 of the made-up text page below: <code>{{ch04.text.t}}</code> is literal table {{ch04.text.set}} and stream sizes of {{ch04.text.w}} bits.</figcaption>
 </figure>
 
-- `code = t & 15` says how the literals are coded: 0 to 7 is one of the 8 fixed literal tables, 8
-  (`SEQLZ_LIT_OWN`) a table of the page's own ([Part IV](#ch-format--own)), and 9 to 15 make the page
-  invalid. They are free for a later format ([no version in the page](#ch-format--version)).
-- `w = 5 + ((t >> 4) & 7)` is the number of bits of each stream size, 5 to 12.
-- `e = t >> 7` says whether the literals are stored as deltas to earlier bytes of the page
-  ([Part IV](#ch-format--deltas)), which only `seqlz-3` writes.
+**The sizes.** The decoder wants to start on all 8 streams at once, so it must know where each begins. The streams are written one behind the other, and 8
+sizes in bytes are enough. A stream can have up to 640 bytes, but in most pages the largest has less than 128. So the sizes are not 2
+bytes each. The header says how many bits a size takes on this page, `w`, from 5 to 12, and then come 8 numbers of `w` bits, which are
+exactly `w` bytes. For most pages that saves about half of the 16 bytes.
 
-With `e = 1` byte 3 is `dt`, which says which earlier byte each delta is to; with `e = 0`, as on
-every level 2 page, there is no `dt`. The next `w` bytes, from byte $3 + e$ on, are one little-endian
-number `S` of `8 * w` bits with the 8 stream sizes, `w` bits each, the lowest first:
-`s[j] = (S >> (j * w)) & ((1 << w) - 1)`. With code 8 the page's own table follows, `d` bytes; with the
-codes 0 to 7, `d` is 0. Then come the 8 streams, `s[j]` bytes each, and after the last one `B`.
+**The streams.** The literals are dealt like cards. Stream 0 has the literals 0, 8, 16 and so on, stream 1 has 1, 9, 17. Each
+stream is a string of codes, all from the same table, and it ends at a full byte. The bits after its last code must be 0, for the same reason as at the
+[end of a page](#ch-format--end): this is how damage is found.
 
-The literals are dealt out to the streams like cards: stream $j$ holds literals $j$, $j + 8$,
-$j + 16$ and so on, each as a code of the table that `code` names, read most significant bit first
-like `B`. A stream's codes must end in its last byte, and the bits after the last code are 0; a stream
-without literals has `s[j] = 0`. All 8 streams use the same table: that there are 8 streams and 8
-fixed tables is a coincidence.
+That there are 8 tables and 8 streams has no deeper reason. The streams could be 4 and the tables still 8.
 
-A page made up for this book: 4096 bytes of "words" of 2 to 9 letters, picked at random from the 12
-letters `etaoinshrdlu` by the C library's classic random number generator from seed 1, each word
-followed by a space. `seqlz-1` stores it in {{ch04.text.raw}} bytes, `seqlz-2` in
-{{ch04.text.len}}. The first {{ch04.text.streams_at}} bytes of the coded page are
+## When the literals stay as they are {#ch-format--raw2}
+
+A page with coded literals takes longer to read, also when it has only a few of them. The table has to be loaded, and the literals make a detour through a
+buffer. So coding must save a minimum: $\frac{1}{16}$ of the literals plus {{ch11.coded_min}} bytes. If not, level 2 writes the
+literals raw, and the result is a page like those of level 1. The minimum was not calculated but measured, on the exchange rate of the
+[score](#ch-zram--score) ([the rule](#ch-literals-enc--rule)).
+
+## A page of text, byte by byte {#ch-format--text}
+
+As an example, take 4096 bytes of made-up words: 2 to 9 letters each, picked at random from the 12 letters `etaoinshrdlu`, with
+spaces between them. There is little to match in random words, so nearly everything is literals. Level 1 stores this page in {{ch04.text.raw}} bytes, level 2 in
+{{ch04.text.len}}. It starts with
 
 ```text
 {{ch04.text.hdr}}  {{ch04.text.t_hex}}  {{ch04.text.sizes_hex}}
 ```
 
-- `h = {{ch04.text.h}}`: coded literals, and `n = {{ch04.text.n_hex}} = {{ch04.text.n}}`,
-  {{ch04.text.per_stream}} per stream.
-- `t = {{ch04.text.t}} = 0b{{ch04.text.t_bin}}`: code `{{ch04.text.t}} & 15 = {{ch04.text.set}}`,
-  the fixed table that codes this page's literals in the fewest bits, and
-  `w = 5 + (({{ch04.text.t}} >> 4) & 7) = 5 + {{ch04.text.w5}} = {{ch04.text.w}}`.
-- The {{ch04.text.w}} bytes of sizes are `S = {{ch04.text.S}}`. Its lowest {{ch04.text.w}} bits,
-  `{{ch04.text.s0_hex}} = {{ch04.text.s.0}}`, are the size of stream 0; the 8 sizes are
-  {{ch04.text.s.0}}, {{ch04.text.s.1}}, {{ch04.text.s.2}}, {{ch04.text.s.3}}, {{ch04.text.s.4}},
-  {{ch04.text.s.5}}, {{ch04.text.s.6}} and {{ch04.text.s.7}} bytes, {{ch04.text.sum}} together.
-- No deltas and no own table, `e = 0` and `d = 0`: the streams start at byte
-  $3 + w = {{ch04.text.streams_at}}$, `B` at
-  ${{ch04.text.streams_at}} + {{ch04.text.sum}} = {{ch04.text.b_at}}$, and takes the last
-  {{ch04.text.b_bytes}} bytes of the page.
+- **The count** is `{{ch04.text.h}}`. The top bit says coded, the rest is {{ch04.text.n}} literals, {{ch04.text.per_stream}} per stream.
+- **`t`** is {{ch04.text.t}}: table {{ch04.text.set}}, and sizes of {{ch04.text.w}} bits, as in the figure.
+- **The sizes** are {{ch04.text.s.0}}, {{ch04.text.s.1}}, {{ch04.text.s.2}}, {{ch04.text.s.3}}, {{ch04.text.s.4}},
+  {{ch04.text.s.5}}, {{ch04.text.s.6}} and {{ch04.text.s.7}} bytes. They are nearly equal, because dealing the literals like cards spreads
+  everything evenly.
+- **The streams** start at byte {{ch04.text.streams_at}}. Behind them, the last {{ch04.text.b_bytes}} bytes are the sequences.
 @assert ch04.text.best == ch04.text.set and ch04.text.set < 8 and ch04.text.t_bit[7] == 0
 
-{{ch04.text.per_stream}} literals in about {{ch04.text.avg}} bytes is {{ch04.text.bits_per_lit}} bits
-per literal, where the raw page spends 8. `seqlz-3` stores the same page in {{own.text.len}} bytes, with a
-table of its own, [Part IV](#ch-format--own).
+A literal takes {{ch04.text.bits_per_lit}} bits here, instead of 8. For 12 letters and a space, a perfect code would need less than 4. That is what
+one gives up with a table made for all kinds of text, and it is where level 3 continues.
 
-::: why Why the stream sizes take `w` bits and not 2 bytes each
-A stream holds every 8th literal, and a literal code has at most 10 bits: at most 640 bytes, 10 bits.
-The largest stream of most pages is below 128
-bytes, 7 bits. With 2 bytes per size, as until 5th October 2026, the header was 19 bytes, and pages
-were 5.3 bytes larger on average
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#stream-sizes-in-as-many-bits-as-the-largest-needs-kept)).
-Widths of 3 and 4 bits are left out: few pages would use them.
-:::
+What makes a page with coded literals invalid is again a short list: a table number that does not exist, sizes that go past the
+end of the page, and a stream that does not end exactly in its last byte.
 
-Why the literals are in 8 streams is a question of the decoder's speed
-([chains of dependent steps](#ch-cpu--chains)). How the encoder picks the table, and when it codes the
-literals at all, is in [`seqlz_code_literals()`](#ch-literals-enc), at level 3 in
-[`seqlz_code_own()`](#ch-literals-enc--code-own-entry).
+How the compressor picks the table and writes 8 streams at once is in [`seqlz_code_literals()`](#ch-literals-enc), and how they are read in
+[`seqlz_decode_literals()`](#ch-literals-dec).

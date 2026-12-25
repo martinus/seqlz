@@ -256,7 +256,7 @@ Bits are read from the top of each byte. The {{second.b.bytes}} bytes at the end
 | `{{ch04.second.s.2.code}}` | token {{ch04.second.s.2.tok}} | {{ch04.second.s.2.llf}} literal, class {{ch04.second.s.2.cls}}, and a match too long for the token |
 | `{{ch04.second.s.2.offbits}}` | {{ch04.second.s.2.offread}} | the offset, {{ch04.second.s.2.off}} |
 | `{{ch04.second.s.2.mlcode}}` | symbol {{ch04.second.s.2.mlsym}} | the rest of the length has $b = {{ch04.second.s.2.mlb}}$ bits |
-| `{{ch04.second.s.2.mlbits}}` | {{ch04.second.s.2.mlread}} | $35 + 2^{{ch04.second.s.2.mlb}} + {{ch04.second.s.2.mlread}} = {{ch04.second.s.2.ml}}$ bytes of match |
+| `{{ch04.second.s.2.mlbits}}` | {{ch04.second.s.2.mlread}} | $35 + 2^{ {{ch04.second.s.2.mlb}} } + {{ch04.second.s.2.mlread}} = {{ch04.second.s.2.ml}}$ bytes of match |
 | | | 0 literals left for 0 bytes of the page: the end |
 | `{{ch04.second.padbits}}` | | {{second.b.pad}} bits left over, all 0: valid |
 @assert ch04.second.s[0].cls == 0 and ch04.second.s[1].cls == 4 and ch04.second.s[2].cls == 2 and ch04.second.s[0].mlf < 31 and ch04.second.s[1].mlf < 31 and ch04.second.s[2].mlf == 31 and ch04.second.s[2].llf < 15 and tok.len[12] == ch06.TOKEN_BITS

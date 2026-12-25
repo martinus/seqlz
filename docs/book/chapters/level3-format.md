@@ -1,191 +1,123 @@
-# Level 3's bytes: a table of the page's own, deltas {#ch-format3}
+# Level 3's bytes: deltas, a table of the page's own {#ch-format3}
 
-Level 3 adds two things to [level 2's coded literals](#ch-format2): code 8 in byte 2, a literal
-table that the page brings, and bit 7, literals stored as deltas to earlier bytes of the page. Both
-sit in the header of the coded literals; the sequences are level 1's. This chapter is the part of
-[the format](#ch-format) that level 3 adds; the code follows.
+Level 3 has the same matches as level 2 and the same streams. What it does better are the literals, and it has two ideas for that. Some literals look random and
+are not, because they are close to a byte that was there before: those are stored as **deltas**. And on a page with many
+literals, a code made for exactly this page can be worth its description: that is the **own table**.
 
-## A page's own literal table, in byte order {#ch-format--own}
-
-With code 8 the page brings its own literal table, right after `dt` and the stream sizes, at
-byte $3 + w + e$. It is
-read most significant bit first, like `B`. It is not a list of 256 code lengths: it is a list of
-symbols of one more fixed table, `OWN`, which goes through the byte values from 0 up and says for each
-one whether it has a code, and how long it is:
-
-- symbol `l - 1`, for `l` from 1 to 10: the next byte value has a code of `l` bits;
-- symbol `9 + k`, for `k` from 1 to 9, then `x = read(k - 1)`: the next $2^{k-1} + x$ byte values have
-  no code, a **run**. Symbol 10 is a run of 1 with no bits after it, symbol 15 with the 5 bits `00000`
-  a run of 32.
-
-A run is a count of byte values in a row that have no code. Small runs are common, a table skips
-one or two byte values here and there, and long ones are rare, e.g. the 32 control characters below
-the space in a text page. So the code for a run has to be short for small counts and still work for
-large ones. `OWN` writes a run in two parts: first how many bits the count has in binary, its
-**width** `k`, as the symbol `9 + k`; then the bits of the count below its first 1:
-
-| run | in binary | width `k` | symbol `9 + k` | bits after the symbol |
-| ---: | --- | ---: | ---: | --- |
-| 1 | `1` | 1 | 10 | none |
-| 2 | `10` | 2 | 11 | `0` |
-| 3 | `11` | 2 | 11 | `1` |
-| 4 | `100` | 3 | 12 | `00` |
-| 5 | `101` | 3 | 12 | `01` |
-| 7 | `111` | 3 | 12 | `11` |
-| 32 | `100000` | 6 | 15 | `00000` |
-| 100 | `1100100` | 7 | 16 | `100100` |
-
-The first bit of a number in binary is always a 1, else the number would have one bit less. So once the
-decoder knows the width, it knows that bit too, and only the `k - 1` bits below it are in the
-bitstream. To decode, it puts the 1 back in front: symbol 12 means width 3, `read(2)` gives `01`, and a
-1 in front of `01` is `101`, a run of 5. The rule above, $2^{k-1} + x$, says the same with numbers
-instead of bits: $2^{k-1}$ is the 1 in front, 4 for `k = 3`, and `x` is the number the bits after the
-symbol make, 1 for `01`.
-
-Writing a number as its width and then its bits is an old idea. Its textbook form is the
-[Elias gamma code](https://en.wikipedia.org/wiki/Elias_gamma_coding): `k - 1` zeros, then all `k`
-bits of the number, the 1 in front included. The decoder counts zeros until it reads a 1; that 1 is
-the number's first bit, and as many bits follow as it counted zeros. A run of 5 is `00` and `101`,
-`00101`, and a run of 32 is `00000100000`, 11 bits. The
-[Exp-Golomb code](https://en.wikipedia.org/wiki/Exponential-Golomb_coding) of order 0 is the same code
-for numbers that start at 0: it writes `n` as Elias gamma writes `n + 1`, so a run as `run - 1`
-gives the same bits. [Chapter 6](#ch-decisions--level3) has its other orders.
-
-`OWN` does not write the zeros: the width is one of its symbols, in the same prefix code as the
-lengths. This does two things. One symbol says that a run comes and how wide it is; with Elias gamma
-each symbol would need one more bit in front, to tell a run from a length. And like every
-[Huffman code](#ch-compression--huffman), `OWN` gives a symbol the shorter a code the more often it came
-on the pages `OWN` was counted on, lengths and runs together. On those pages the lengths came more
-often than the runs, so the lengths of 9 and 10 bits got codes of {{own.len.8}} bits, 7 and 8 bits
-codes of {{own.len.6}} bits, and a run costs more than in Elias gamma (the whole code is in the table
-below):
-
-| run | bits in `OWN`: the symbol and the bits after it | bits in Elias gamma, and 1 for run or length |
-| --- | ---: | ---: |
-| 1 | {{own.len.10}} | 1 + 1 |
-| 2 or 3 | {{own.len.11}} + 1 | 3 + 1 |
-| 4 to 7 | {{own.len.12}} + 2 | 5 + 1 |
-| 32 to 63 | {{own.len.15}} + 5 | 11 + 1 |
-@assert own.len[10] > 2 and own.len[11] + 1 > 4 and own.len[12] + 2 > 6 and own.len[15] + 5 > 12 and own.len[8] == own.len[9] == 2 and own.len[6] == own.len[7] == 3
-
-The bits go where a page's table spends them: every byte value with a code costs one length, and a
-run comes only between them. In the example below, {{own.text.with_code}} of the {{own.text.rows}}
-symbols are lengths.
-
-The list ends as soon as the codes fill the code space, when $\sum 2^{-l}$ over the lengths so far
-is exactly 1: the code is then [complete](#ch-compression--complete), and the byte values after the
-last one have no code. The bits after the last symbol, up to the end of its byte, are 0, and `d` is
-the number of bytes the table takes. The codes follow from the lengths as for every table, the
-[canonical code](#ch-compression--canonical-codes), with the byte value as the symbol. `OWN` has
-{{own.symbols}} symbols and codes of at most {{own.code_bits}} bits, by length:
-
-| symbols | mean | codes |
-| --- | --- | --- |
-| 8, 9 | lengths 9 and 10 | `{{own.code.8}}`, `{{own.code.9}}` |
-| 6, 7 | lengths 7 and 8 | `{{own.code.6}}`, `{{own.code.7}}` |
-| 5, 10 | length 6, a run of 1 | `{{own.code.5}}`, `{{own.code.10}}` |
-| 4, 11 | length 5, a run of 2 or 3 | `{{own.code.4}}`, `{{own.code.11}}` |
-| 12 | a run of 4 to 7 | `{{own.code.12}}` |
-| 2, 3 | lengths 3 and 4 | `{{own.code.2}}`, `{{own.code.3}}` |
-| 0, 1, 13 to 18 | lengths 1 and 2, runs of 8 to 15, ..., 256 to 511 | `{{own.code.0}}` to `{{own.code.18}}` |
-@assert own.len[8] == own.len[9] == 2 and own.len[6] == own.len[7] == 3 and own.len[5] == own.len[10] == 4 and own.len[4] == own.len[11] == 5 and own.len[12] == 6 and own.len[2] == own.len[3] == 7 and own.len[0] == own.len[1] == own.len[13] == own.len[18] == 8 and own.symbols == 19
-
-The lengths that pages' own tables have most, 7 to 10 bits, get the shortest codes. The
-description is in the order of the byte values, so a byte value costs no bits of its own, only its
-length does; `docs/format.md` gives about 0.45 bytes per byte value with a code, 60 to 120 bytes on
-most pages that have a table of their own
-([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#a-blocks-own-literal-table)).
-A run of 256 to 511 can never be valid, as a table has only 256 byte values; it is there so that `OWN`
-is complete too. Sent in byte order, with runs, the descriptions made pages 0.5% smaller than the ones
-of 9th October, which listed the bytes by code length, each as its distance to the one before
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept)). Where its counts come from is in [chapter 4](#ch-format--tables).
-
-The text page of [level 2's bytes](#ch-format--coded), at level 3, is {{own.text.len}} bytes. Its byte 2 is `{{own.text.t}}`,
-`0b{{own.text.t_bin}}`: code {{own.text.lcode}} and `w = 5 + {{own.text.w5}} = {{own.text.w}}`. The
-{{own.text.dbytes}} bytes from byte {{own.text.desc_at}} on are its table:
-
-```text
-{{own.text.desc}}
-```
-
-| bits | symbol | means | $\sum 2^{-l}$, in 1/1024 |
-| --- | --- | --- | --- |
-| `{{own.text.d.0.bits}}` | {{own.text.d.0.sym}} | {{own.text.d.0.what}} | {{own.text.d.0.space}} |
-| `{{own.text.d.1.bits}}` | {{own.text.d.1.sym}} | {{own.text.d.1.what}} | {{own.text.d.1.space}} |
-| `{{own.text.d.2.bits}}` | {{own.text.d.2.sym}} | {{own.text.d.2.what}} | {{own.text.d.2.space}} |
-| `{{own.text.d.3.bits}}` | {{own.text.d.3.sym}} | {{own.text.d.3.what}} | {{own.text.d.3.space}} |
-| `{{own.text.d.4.bits}}` | {{own.text.d.4.sym}} | {{own.text.d.4.what}} | {{own.text.d.4.space}} |
-| `{{own.text.d.5.bits}}` | {{own.text.d.5.sym}} | {{own.text.d.5.what}} | {{own.text.d.5.space}} |
-| `{{own.text.d.6.bits}}` | {{own.text.d.6.sym}} | {{own.text.d.6.what}} | {{own.text.d.6.space}} |
-| `{{own.text.d.7.bits}}` | {{own.text.d.7.sym}} | {{own.text.d.7.what}} | {{own.text.d.7.space}} |
-| ... | | | |
-| `{{own.text.d.18.bits}}` | {{own.text.d.18.sym}} | {{own.text.d.18.what}} | {{own.text.d.18.space}} |
-| `{{own.text.d.19.bits}}` | {{own.text.d.19.sym}} | {{own.text.d.19.what}} | {{own.text.d.19.space}} |
-@assert own.text.rows == 20 and own.text.last_row == 19 and own.text.d[19].space == 1024 and own.text.d[18].space < 1024
-
-@anim owndesc wide The same {{own.text.dbytes}} bytes, one symbol of `OWN` per step: the byte values get their lengths or a run skips them, and the lengths fill the code space until the code is complete; then the canonical codes. From the real compressor at level 3.
-
-The sum reaches 1 with `u`, after {{own.text.desc_bits}} bits, and the last byte has
-{{own.text.desc_pad}} zero bits after them. {{own.text.with_code}} byte values have a code: the space,
-`l` and `u` 3 bits, the other 10 letters 4 bits, $3 \cdot \frac{1}{8} + 10 \cdot \frac{1}{16} = 1$. As
-canonical codes, by length and then by byte value, the space is `{{own.text.code.20}}`, `l`
-`{{own.text.code.6c}}`, `u` `{{own.text.code.75}}`, then `a` `{{own.text.code.61}}`, `d`
-`{{own.text.code.64}}` and so on up to `t` `{{own.text.code.74}}`. The streams start at
-${{own.text.desc_at}} + {{own.text.dbytes}} = {{own.text.streams_at}}$ and take {{own.text.sum}} bytes,
-{{own.enc.bits_per_lit}} bits per literal where table {{ch04.text.set}} took {{own.enc.set_bits_per_lit}}, and
-the bitstream is the same {{own.text.b_bytes}} bytes as at level 2. The two runs before the space
-and `a` take {{own.len.15}} + 5 and {{own.len.16}} + 6 bits: on a page of text most of the table's
-bits are the lengths.
-@assert own.text.clen["20"] == own.text.clen["6c"] == own.text.clen["75"] == 3 and own.text.with_code == 13 and own.text.b_bytes == ch04.text.b_bytes
-
-A page is invalid if the sum goes above 1, if a byte value above 255 would get a code, if a bit after
-the last symbol in its byte is not 0, or if $3 + w + e + d$ is beyond `len`. `seqlz_decompress()` reads zeros
-past the end of the page, and a code of zeros, `{{own.code.8}}`, is a length. So a table that runs past
-the end of the page still fills the code space after a while, and the last of those checks rejects it.
-How the encoder chooses the lengths and which pages get a table is in [`seqlz_code_own()`](#ch-literals-enc--own); how the decoder builds a decode table from them
-in [`read_own_table()`](#ch-literals-dec--own).
+Both are optional, and both are in the header of the coded literals. The compressor decides for each page. The sequences do not change at all.
 
 ## Literals as deltas {#ch-format--deltas}
 
-With `e = 1` each literal was stored, before it was coded, as its **delta** to the byte `x` before it
-in the page: the literal minus that byte, modulo 256. The decoder adds the same byte back as it appends
-the literal, modulo 256 again, which gives the literal back. The byte `dt`, byte 3, right after `t` and
-before the stream sizes, says which `x`. One rule holds for all three. Take a literal that the decoder
-writes to byte `p` of the page, where `out` is the page as far as it is written, so `out[p - x]` is
-the byte `x` before it. If `p >= x`, the page stores the literal as `(literal - out[p - x]) mod 256`,
-and the decoder writes `(stored + out[p - x]) mod 256`; if `p < x`, there is no such byte, and the
-literal is stored as it is. `x` is
+Think of an array of pointers to objects of 16 bytes. Each pointer is 16 more than the one before. The upper 7 bytes are the same and become
+a match. The lowest byte is different every time, so it is a literal:
 
-| `dt` | `x` |
-| --- | --- |
-| 1 | 4 |
-| 2 | 8 |
-| 3 | the smallest multiple of `last` that is 4 or more |
+<figure class="diagram">
+<div class="scroll">
+<svg viewBox="0 0 720 190" role="img" aria-label="Four pointers of 8 bytes, lowest byte first: 10, 20, 30, 40. The upper 7 bytes are a match. The lowest bytes are literals, and as deltas to the byte 8 before they are all 10." font-size="12">
+  <g font-size="11"><text x="20" y="24">the page, 8 bytes per row</text><text x="420" y="24">the literal</text><text x="560" y="24">its delta</text></g>
+  <g stroke="currentColor" fill="none">
+    <rect x="20" y="36" width="44" height="26" class="fill-acc" fill-opacity="0.35"/><rect x="64" y="36" width="308" height="26" class="fill-sheet"/>
+    <rect x="20" y="68" width="44" height="26" class="fill-acc" fill-opacity="0.35"/><rect x="64" y="68" width="308" height="26" class="fill-sheet"/>
+    <rect x="20" y="100" width="44" height="26" class="fill-acc" fill-opacity="0.35"/><rect x="64" y="100" width="308" height="26" class="fill-sheet"/>
+    <rect x="20" y="132" width="44" height="26" class="fill-acc" fill-opacity="0.35"/><rect x="64" y="132" width="308" height="26" class="fill-sheet"/>
+  </g>
+  <g text-anchor="middle" font-weight="700"><text x="42" y="54">10</text><text x="42" y="86">20</text><text x="42" y="118">30</text><text x="42" y="150">40</text></g>
+  <g font-size="11"><text x="80" y="54">7 more bytes, new</text><text x="80" y="86">the same 7 bytes: a match</text><text x="80" y="118">the same 7 bytes: a match</text><text x="80" y="150">the same 7 bytes: a match</text></g>
+  <g><text x="440" y="86">20</text><text x="440" y="118">30</text><text x="440" y="150">40</text></g>
+  <g class="acc" font-weight="700"><text x="560" y="86">20 - 10 = 10</text><text x="560" y="118">30 - 20 = 10</text><text x="560" y="150">40 - 30 = 10</text></g>
+  <text x="420" y="180" font-size="11">all different</text><text x="560" y="180" font-size="11" class="acc">all the same</text>
+</svg>
+</div>
+<figcaption>Bytes in hex, lowest byte first. As they are, the literals have nothing in common. As differences to the byte 8 before, there is only one value.</figcaption>
+</figure>
 
-`last` is the offset of the sequence before, 1 for the first, so for `dt = 3` the byte is 4 back for
-`last` 1 or 2, 6 back for `last` 3, and `last` back from 4 on. Any other `dt` makes the page invalid.
+A Huffman code cannot do anything with 10, 20, 30, 40, as each comes up once. But if the literal is stored as the difference to the byte 8 places
+before it, all of them are 10, and the code gets very short. Counters, sizes, addresses: memory is full of fields that differ only a
+little from their neighbour.
 
-Only the first `x` bytes of the page have no byte `x` before them; every other literal is a delta,
-the first literals of a sequence too. `out[p - x]` is a byte the decoder has already written, as it is
-in the page: a byte of the match before, of an earlier sequence, or an earlier literal of the same
-sequence; the last sequence is no different.
+The decoder reverses it when it writes the literal: it adds the byte that is $x$ places before, modulo 256. That byte is already there. The question is only which $x$. One
+byte in the header says it for the whole page, and there are 3 choices:
 
-Why deltas: memory pages are full of 4- and 8-byte fields, whose bytes are often those of the field before or differ from them by a
-little, as counters, sizes and addresses of objects in a row do, and the byte after a match often
-differs only a little from the byte the match would have copied next. As deltas, such literals become a
-few small values, which a literal table codes in fewer bits
-([`docs/format.md`](https://github.com/martinus/seqlz/blob/main/docs/format.md#literals-as-deltas)).
-A delta, not a XOR: a field that grows by 1 from `0x0f` to `0x10` has a delta of 1, but `0x0f` XOR
-`0x10` is `0x1f`, every bit the carry flipped. The first form of `e`, on 21st October 2026, XORed the
-literals; the subtraction replaced it the same day, before it was merged ([chapter 6](#ch-decisions--deltas)).
+| value | distance $x$ | for |
+| --- | --- | --- |
+| 1 | 4 | 32-bit fields |
+| 2 | 8 | 64-bit fields and pointers |
+| 3 | the last offset, or the smallest multiple of it that is at least 4 | records of any size |
 
-[The page of 512 pointers](#ch-matcher--back) at level 3 begins with
-`{{delta.ptr.l3.head}}`: `h` says {{delta.ptr.l3.n}} coded literals, `t = {{delta.ptr.l3.t}}` is code
-{{delta.ptr.l3.code}} with `w = {{delta.ptr.l3.w}}` and `e = 1`, byte {{delta.ptr.l3.dt_at}} is
-`dt = {{delta.ptr.l3.dt}}`, so `x = 8`, and 6 bytes of sizes follow. Its first literals,
-`{{delta.ptr.plain}}`, are stored as `{{delta.ptr.deltas}}`: the first sequence is
-{{delta.ptr.rec.0.ll}} literals from byte 0, of which the first 8 have no byte 8 before them and stay as
-they are, and its last, `0x20` at byte 8, is stored minus `out[0] = 0x10`. The second sequence is 1
-literal at byte {{delta.ptr.rec.1.pos}}, the first of its sequence, and the decoded delta `0x10` is
-added to `out[8] = 0x20`, the low byte of the pointer before, which gives `0x30`.
+The third one is the most interesting. If the matches come from 24 bytes back, then the page most likely has records of 24 bytes, and a literal is most
+similar to the byte 24 before. The match that ended just before the literal copied from there, and the byte that it would have copied next is exactly that
+one. So the best guess for the byte is known, and it was wrong, or the match would have been longer. But often it was only a little wrong.
+
+The distance is at least 4 for a practical reason. The decoder wants to add 4 bytes at once, and that works only when the 4 bytes before are
+finished.
+
+Only literals in the first $x$ bytes of the page have nothing before them, and are stored as they are.
+
+::: why Why a difference and not an XOR
+XOR is the first idea for "what has changed", and it was also the first version. But it does badly with counting. From `0x0f` to
+`0x10` is a difference of 1, while the XOR is `0x1f`, as the carry flips 5 bits. Differences of small steps are small, XORs are not.
+:::
+
+In a real page it looks like this. [The page of 512 pointers](#ch-matcher--back) at level 3 starts with `{{delta.ptr.l3.head}}`. The third byte is `t`, and its top bit says that there are deltas. The byte after it is
+{{delta.ptr.l3.dt}}, a distance of 8. Its first literals are `{{delta.ptr.plain}}`, and they are stored as `{{delta.ptr.deltas}}`.
 @assert delta.ptr.l3.w == 6 and delta.ptr.l3.dt == ch06.DELTA_8 and delta.ptr.rec[0].pos == 0 and delta.ptr.rec[1].ll == 1 and delta.ptr.rec[1].pos == 16 and delta.ptr.plain[:2] == "10" and delta.ptr.plain[24:26] == "20" and delta.ptr.deltas[24:26] == "10" and delta.ptr.plain[:23] == delta.ptr.deltas[:23] and delta.ptr.fast.before[:2] == "10" and delta.ptr.fast.ref[:2] == "20" and delta.ptr.fast.after[:2] == "30"
+
+## A literal table of the page's own {#ch-format--own}
+
+[Chapter 2](#ch-compression--formats) said that a page is too small to describe its own codes. That is true for the average page. It is not true for a page that
+has 3000 literals and is unlike anything in the training. There, 80 bytes of description can save 200.
+
+So level 3 may do it for the literals, and only for them. The tokens stay with the fixed table. Table number 8 in `t` says that the page brings its own, and the description stands
+right behind the stream sizes.
+
+### Describing a table in few bits
+
+What has to be described are 256 code lengths, one for each byte value. The codes follow from them [as always](#ch-compression--canonical-codes). As
+plain numbers of 4 bits that would be 128 bytes. The description gets it down to about half a byte for each byte value that has a code, and it does so with the same means as the rest of
+the format: a small fixed Huffman code, called `OWN`. It walks through the byte values from 0 to 255, and each symbol says one of two things:
+
+- **"The next byte value has a code of $l$ bits"**, for $l$ from 1 to 10.
+- **"The next so many byte values have no code"**, a run. A text page e.g. has none of the control characters, and no byte above 127.
+
+The lengths come up most, and most of them are 7 to 10, so these get codes of 2 and 3 bits.
+@assert own.len[8] == own.len[9] == 2 and own.len[6] == own.len[7] == 3 and own.symbols == 19
+
+A run can have any length up to 255. It is sent like the [long lengths](#ch-format--length-values) of the bitstream: the symbol says how many bits the number has, and the bits
+below the top one follow. E.g. a run of 5, `101` in binary, is the symbol for "3 bits" and then `01`.
+
+::: why Not a new idea
+Sending a number as its width and then its bits is the
+[Elias gamma code](https://en.wikipedia.org/wiki/Elias_gamma_coding). That one writes the width with as many zeros. Here the width is
+a symbol of the Huffman code, together with the code lengths. So one symbol says both that this is a run and how wide it is, and nothing has to
+be spent on telling the two apart.
+:::
+
+### The end needs no mark
+
+How does the decoder know that the list is over? From the [complete code](#ch-compression--complete). Each length $l$ takes
+$2^{-l}$ of the space of all codes. When the sum reaches exactly 1, there is no space for another code. So the table must be complete, and all byte values after
+this one have no code. It is the same thought as at [the end of a page](#ch-format--end): what can be known is not sent.
+
+It is also a check. If the sum goes over 1, or the byte values run past 255, the page is damaged.
+
+### The text page with its own table
+
+The page of random words from [level 2](#ch-format--text) uses 12 letters and the space. With a table of its own it takes {{own.text.len}} bytes instead of {{ch04.text.len}}. Its description
+is only {{own.text.dbytes}} bytes:
+
+@anim owndesc wide The {{own.text.dbytes}} bytes, one symbol of `OWN` per step. The byte values get their lengths or a run skips them, and the lengths fill the code space until the code is complete. Then the canonical codes. From the real compressor at level 3.
+@assert own.text.rows == 20 and own.text.last_row == 19 and own.text.d[19].space == 1024 and own.text.d[18].space < 1024 and own.text.with_code == 13
+
+The space, `l` and `u` get 3 bits, the other letters 4. A literal takes {{own.enc.bits_per_lit}} bits now, where the best fixed table needed {{own.enc.set_bits_per_lit}}.
+@assert own.text.clen["20"] == own.text.clen["6c"] == own.text.clen["75"] == 3 and own.text.b_bytes == ch04.text.b_bytes
+
+This page is an ideal case. A real page with a table of its own has a description of 60 to 120 bytes.
+
+### What it costs to read
+
+The decoder cannot use the lengths directly. It needs a decode table with 1024 entries, and it has to build it for this one page and throw it away after. That takes time, and it is the reason why
+not every page of level 3 gets a table. The compressor asks for a minimum number of literals and a minimum saving ([which pages](#ch-literals-enc--own)). How the table is built quickly, without looking at any entry twice, is in
+[`read_own_table()`](#ch-literals-dec--own).
+
+A description can be damaged as well, so it can run past the end of the compressed page. The decoder reads zeros there. Zeros are a valid symbol, a
+length. So the list still fills up the space and ends, and the check afterwards sees that it was too long.
