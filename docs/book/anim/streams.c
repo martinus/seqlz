@@ -2,8 +2,8 @@
 /*
  * streams.c: the data of the animation "streams" in chapter 13. Compresses chapter 16's page with
  * coded literals and prints, as JSON, its literals in page order with the code length each has in the
- * page's literal table, the stream sizes of the header, and what seqlz_decode_literals() writes after the
- * literals in its last step. Fails if anything disagrees with seqlz_decompress().
+ * page's literal table, the stream sizes of the header, and what the last step of seqlz_decode_literals()
+ * decodes behind the literals. Fails if anything disagrees with seqlz_decompress().
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +21,7 @@ static int fail(const char* what) {
 
 int main(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], raw[2 * SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
-    static u8 scratch[SEQLZ_SCRATCH];
+    static u8 scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     unsigned int n, n_raw, n_lit, set, width, i, k, bits[SEQLZ_LIT_STREAMS] = {0};
     unsigned int sz[SEQLZ_LIT_STREAMS];
@@ -75,10 +75,26 @@ int main(void) {
     printf("],\"sz\":[");
     for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
         printf("%s%u", i ? "," : "", sz[i]);
-    /* the last step decodes into out[k + i] for all 8 streams, k = n_lit - r */
+    /*
+     * the last step decodes one literal from each of the 8 streams: those without one left look up the
+     * bits behind their last code. The decoder then writes zeros over these bytes, so they are looked up
+     * here again.
+     */
     printf("],\"spare\":[");
-    for (k = n_lit; k < n_lit - n_lit % 40U % 8U + 8U; k++)
-        printf("%s%u", k > n_lit ? "," : "", scratch[k]);
+    {
+        unsigned int r = n_lit % 40U % 8U, at = 8U * SEQLZ_LIT_HEADER(width);
+
+        for (i = 0; i < SEQLZ_LIT_STREAMS; at += 8U * sz[i], i++) {
+            unsigned int bit = at + bits[i];
+
+            if (i < r)
+                continue;
+            printf("%s%u",
+                   i > r ? "," : "",
+                   seqlz_tables.lit[set].decode[get_unaligned_be64(comp + bit / 8U) << bit % 8U >> (64U - SEQLZ_LIT_BITS)] >>
+                       8);
+        }
+    }
     printf("]}\n");
     return 0;
 }

@@ -10,13 +10,13 @@ which [Part III](book:#f-seqlz_lengths-h-l2) and [Part IV](book:#f-seqlz_lengths
 How to read the token rows: a token is `ll + 16 * (ml - 4) + 512 * class`, so one row of 16 numbers
 is one match length and one offset class, with `ll` 0 to 15 from left to right
 ([the token](book:#ch-format--token)). Each offset class takes 32 rows, `ml` 4 to 35 from top to
-bottom. [Class 0](#b23), [class 1](#b55), [class 2](#b87), [class 3](#b119), [class 4](#b151),
-[class 5](#b183), then [the escape](#b215) and the [`ll`](#b217) and [`ml`](#b221) tables.
+bottom. [Class 0](#b20), [class 1](#b52), [class 2](#b84), [class 3](#b116), [class 4](#b148),
+[class 5](#b180), then [the escape](#b212) and the [`ll`](#b214) and [`ml`](#b218) tables.
 @more {#ch-codes--what-the-token-table-looks-like} The shortest token codes, and why `ll + ml` is 8
 16 lengths per line, so token `s` is at line `{{ch08.inc.tok_line}} + s / 16`: line
 {{ch08.inc.tok49_line}} has tokens 48 to 63, and its second number, token 49, is {{tok.len.49}}. Line
 {{ch08.inc.esc_line}} is the escape, {{tok.len.3072}}.
-@assert ch08.inc.tok_line + 3 == 26 and ch08.inc.esc_line == ch08.inc.tok_line + 192
+@assert ch08.inc.tok49_line == ch08.inc.tok_line + 3 and ch08.inc.esc_line == ch08.inc.tok_line + 192
 
 Of the 3072 tokens, {{ch08.tok.coded}} have a code of their own, {{tok.with_code}} codes with the
 escape. The shortest:
@@ -38,16 +38,16 @@ token 576, no literals and 8 bytes from offset 2, class 1: a run of one 16-bit v
 
 
 @intro 2
-The 8 literal tables of level 2, from [line 228](#b226): 256 code lengths each, one per byte value,
+The 8 literal tables of level 2, from [line 225](#b223): 256 code lengths each, one per byte value,
 16 per line. A page with coded literals names one of them, and the compressor picks the one that codes
 the page's literals in the fewest bits. Each table was trained on a group of pages whose literals look
 alike: text, binary data with many `0x00` bytes, machine code, and so on.
 @intro 3
-Level 3's one table here, from [line 377](#b377): the 19 code lengths of `OWN`, the fixed code in
+Level 3's one table here, from [line 374](#b374): the 19 code lengths of `OWN`, the fixed code in
 which a page writes a literal table of its own ([the format](book:#ch-format--own)).
 ## Where the numbers come from
 
-@@ 1-22
+@@ 1-19
 `gen-seqlz-lengths.py` writes this file from `bench/seqlz_counts.txt`: how often each symbol occurred
 on about 1.1 million training pages from a phone and a desktop. It turns the counts into the best
 prefix code whose longest code has 11 bits, by package-merge, which is Huffman's idea with a length
@@ -103,39 +103,39 @@ escape {{tok.len.3072}} bits`, and `1.0`, the Kraft sum of a complete code.
 
 ## The token table, by offset class
 
-@@ 23-54
-Class 0, the repeat offset: the offset of the match before, in 0 bits. Line 26 has tokens 48 to 63,
+@@ 20-51
+Class 0, the repeat offset: the offset of the match before, in 0 bits. Line 23 has tokens 48 to 63,
 `ml` 7; its second number is token 49, 1 literal and 7 bytes, with 4 bits one of the two shortest token
 codes. That is the sequence of an array of pointers whose lowest byte differs.
 
 The first column is all 0: with no literals, a match at the same offset would have been part of the
-match before, so such tokens hardly occur, and none got a code. Line 54 is `ml` 35 or more, a length value follows.
+match before, so such tokens hardly occur, and none got a code. Line 51 is `ml` 35 or more, a length value follows.
 
-@@ 55-86
+@@ 52-83
 Class 1, the single offset 2 in 1 bit: runs of 16-bit values. Every token here with a code has no
-literals, `ll` 0. Line 59, token 576, is 8 bytes of a repeated 16-bit value, 6 bits.
+literals, `ll` 0. Line 56, token 576, is 8 bytes of a repeated 16-bit value, 6 bits.
 
-@@ 87-118
+@@ 84-115
 Class 2, an offset of 1 to 255 in 8 bits. Its first column, no literals, has a code in every row: a
 match right after a match, at a new near offset. The class's shortest codes have 7 bits, e.g. token
 1040, 5 bytes. The last column, `ll` 15, has codes in 14 of the 32 rows: it stands for every literal
 run of 15 or more.
 
-@@ 119-150
+@@ 116-147
 Class 3, any offset, 12 bits. The same picture as class 2, codes from 7 bits on, so a
 sequence here takes at least 19 bits before its literals and length values.
 
-@@ 151-182
+@@ 148-179
 Class 4, multiples of 8 below 256 in 5 bits: the pointers and 8-byte fields of memory. Token 2097,
-line 154, has the other 4-bit code: 1 literal and 7 bytes from a new offset, the same shape as token 49.
+line 151, has the other 4-bit code: 1 literal and 7 bytes from a new offset, the same shape as token 49.
 
-@@ 183-214
+@@ 180-211
 Class 5, multiples of 8 up to 2040 in 8 bits. The same shapes as class 4, with codes 1 or 2 bits longer:
 tokens 2594, 2609 and 2624, where `ll + ml` is 8, have 6 bits.
 
 ## The escape and the length values
 
-@@ 215-216
+@@ 212-213
 Symbol 3072, the escape, has 4 bits, as short as the most frequent token. The 2432 tokens without a
 code are each rare, but together they are frequent: about 15 of about 205 sequences per page on
 desktop pages, 10 of 170 on phone pages. An escaped token costs 4 + 12 bits. The format allows at most
@@ -146,20 +146,20 @@ On 14th October 2026, on 20 000 pages of each dump, with `seqlz_find()` and the 
 same-filled pages left out.
 @end
 
-@@ 217-220
+@@ 214-217
 `ll`'s length values, for literal runs of 15 or more: symbols 0 to 15 are the values themselves, 16 to
 23 the values 16 to 4095, one power of 2 each, with plain bits after the code. The shortest codes, 3
 bits, are the values 0 and 1 (`ll` 15 and 16) and the ranges 16 to 31 and 32 to 63. Every symbol has a code, also one
 that never occurred: the generator adds 1 to every count.
 
-@@ 221-225
+@@ 218-222
 `ml`'s, for matches of 35 bytes or more, `ml - 35`. Symbol 16, the values 16 to 31, has 2 bits:
 matches of 51 to 66 bytes are the most frequent range of long ones. Codes of length values are at most 8 bits, a
 decode table of 256 entries.
 
 ## Eight tables, one per kind of page
 
-@@ 226-228
+@@ 223-225
 The 8 literal tables of level 2, as code lengths: one byte per byte value, 16 per line, so line `n` of
 a table is the bytes `16 * n` to `16 * n + 15`. The compressor picks, per page, the table that codes
 the page's literals in the fewest bits, and names it in the low bits of byte 2
@@ -171,10 +171,10 @@ Each table belongs to a group of training pages that k-means found
 same counts as the token table. The generator adds 1 to every count, so a byte that never occurred in a group still
 gets a code, of 10 bits: the encoder needs a code for any byte zram hands it.
 
-@@ 229-246
-Table 0, text. The space, `0x20`, and `e`, `0x65`, have the shortest codes, 4 bits; `\n` (line 230, the 11th
-number) has 5. Line 236 is `` ` `` and `a` to `o`, 4 to 8 bits except `` ` `` and `j`. The bytes from `0x80` on,
-lines 238 to 245, are all 10 bits: rare in this group.
+@@ 226-243
+Table 0, text. The space, `0x20`, and `e`, `0x65`, have the shortest codes, 4 bits; `\n` (line 227, the 11th
+number) has 5. Line 233 is `` ` `` and `a` to `o`, 4 to 8 bits except `` ` `` and `j`. The bytes from `0x80` on,
+lines 235 to 242, are all 10 bits: rare in this group.
 @more {#ch-codes--table-0-line-17} The bytes `0x60` to `0x6f` of table 0, byte by byte
 Line {{ch08.litinc.line60}} is the bytes `0x60` to `0x6f`, the backtick and `a` to `o`, with their
 code lengths in table 0:
@@ -188,30 +188,30 @@ The other 7 tables differ: tables 1 and 4 give `0x00` 2 bits, table 7 gives `0xf
 {{lit.7.len.255}} bits. Every table has codes of 10 bits.
 @end
 
-@@ 247-264
+@@ 244-261
 Table 1, binary data: `0x00` has 2 bits, a quarter of the code space, then `0x01` at 5 bits and
 small numbers and powers of 2 at 6.
 
-@@ 265-300
+@@ 262-297
 Table 2: upper-case letters, `_` and digits at 5 and 6 bits. Table 3: text again, `e` at 4 bits, with
 `0x00` at 5 bits among the letters.
 
-@@ 301-336
+@@ 298-333
 Table 4: `0x00` at 2 bits, then lower-case letters. Table 5: tab and the digits at 4 bits, numbers
 written as text.
 
-@@ 337-354
+@@ 334-351
 Table 6: `0x00` at 3 bits, `0xff` at 4, then `0x48`, `0x89` and `0x8b` at 5: bytes that are common in x86-64
 machine code, where `0x48` is the prefix of a 64-bit operation and `0x89` and `0x8b` are `mov`.
 
-@@ 355-376
+@@ 352-373
 Table 7: `0xff` at 2 bits, the last number of the table, and everything else 7 to 10 bits:
 pages with many `0xff` bytes. [The measurement](book:#ch-codes--lit-sets-file) has why 8 tables and
 not 16.
 
 ## The code OWN
 
-@@ 377-383
+@@ 374-380
 The 19 code lengths of `OWN`, the fixed code in which a level 3 page writes a literal table of its
 own. Symbols 0 to 9 are the lengths 1 to 10. The first line's 2, 2 at positions 8 and 9 say that
 lengths 9 and 10 are the most frequent in such tables: most byte values are rare on such a page.

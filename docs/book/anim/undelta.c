@@ -68,7 +68,7 @@ static void frame(const char* kind, unsigned int seq, unsigned int at, unsigned 
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     unsigned int n, i, h = 0, s, k, dist = 4, lit = 0, end;
 

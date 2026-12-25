@@ -110,7 +110,7 @@ on arm64. What `port.py` still changes:
 - **The levels' `#if`s resolved**: `resolve_levels()` keeps the code under `#if SEQLZ_LEVELS >= n`
   for the levels the copy has, all three, and drops the `#if`, `#else` and `#endif` lines and the
   default of `SEQLZ_LEVELS`, so a reviewer reads plain C. The kernel series adds one level per patch
-  ([`SEQLZ_LEVELS`](linux-seqlz.h.html#b30)).
+  ([`SEQLZ_LEVELS`](linux-seqlz.h.html#b23)).
 
 Every textual replacement goes through `must()` or `cut()`, which assert that the text occurs exactly as
 often as expected, so a change in `src/` that moves such a text stops `port.py` instead of writing a copy
@@ -230,7 +230,7 @@ the streams of the split differently.
   <g font-size="11" text-anchor="middle">
     <text x="263" y="342">the matcher's hash table, {{size.state|grp}} bytes</text>
     <text x="263" y="357">kmalloc-8k: {{ch15.mem.cctx_gets|grp}} bytes, every level</text>
-    <text x="565" y="342">the scratch, {{const.SCRATCH|grp}} bytes</text>
+    <text x="565" y="342">decompression, {{const.MEM_DECOMPRESS|grp}} bytes</text>
     <text x="565" y="357">kmalloc-8k: {{ch15.mem.dctx_gets|grp}} bytes, levels 2 and 3</text>
   </g>
   <g font-size="12">
@@ -247,8 +247,8 @@ The contexts without the split, and `seqlz_destroy()`, which both forms share:
 @listing tools/kernel-port/backend_seqlz.c {{ch15.backend.create.a}}-{{ch15.backend.create.b}}
 
 What counts per CPU is what the allocator hands out ([chapter 1](#ch-zram--work-memory)). A struct of the
-hash table and the scratch side by side was {{size.state}} + {{const.SCRATCH}} =
-{{ch15.state_plus_scratch|grp}} bytes, above `KMALLOC_MAX_CACHE_SIZE`, and `kvzalloc()` took 16 KiB for it.
+hash table and the scratch side by side was {{size.state}} + {{const.MEM_DECOMPRESS}} =
+{{ch15.state_plus_dctx|grp}} bytes, above `KMALLOC_MAX_CACHE_SIZE`, and `kvzalloc()` took 16 KiB for it.
 Shared, it is the larger of the two, {{size.state}} bytes from `kmalloc-8k`. `lz4` asks `vmalloc()` for 16 416 bytes, which is
 5 pages, 20 480
 ([plan.md](https://github.com/martinus/seqlz/blob/main/docs/plan.md#33-per-cpu-workspace-is-real-memory-on-a-phone)):
@@ -259,7 +259,7 @@ sleep, which is fine when a CPU comes up. Two
 `SEQLZ_MEM_COMPRESS` and `SEQLZ_MEM_DECOMPRESS` at most `KMALLOC_MAX_CACHE_SIZE`: larger, `kzalloc()`
 would take pages of a higher order straight from the page allocator, which can fail under
 fragmentation when a CPU comes up.
-@assert const.SCRATCH <= size.state <= 8192 < ch15.state_plus_scratch <= 16384
+@assert const.MEM_DECOMPRESS <= size.state <= 8192 < ch15.state_plus_dctx <= 16384
 
 ::: why One allocation for both is safe because of zram's mutex
 Commit `6063362` ([#154](https://github.com/martinus/seqlz/issues/154)) gives two reasons. zram holds
@@ -591,14 +591,15 @@ names it.
 @@ 89-99
 Coded literals cannot be copied out of the compressed page as raw ones are: the decoder first decodes
 all of them into this buffer, the scratch, and then runs the sequences over it
-([Part III](book:#part-level-2)). It is a page and 16 bytes, {{const.SCRATCH|grp}}. With the hash table that is
-{{ch15.state_plus_scratch|grp}} bytes per CPU, which `kmalloc()` hands out as
+([Part III](book:#part-level-2)). At level 3 a page's own decode table lies behind them, {{const.MEM_DECOMPRESS|grp}} bytes
+in all. With the hash table that is
+{{ch15.state_plus_dctx|grp}} bytes per CPU, which `kmalloc()` hands out as
 {{ch15.mem.split_gets|grp}}, below `lz4`'s 20 480.
 @more {#ch-zram-glue--fast-lit} The 16 spare bytes, and what the split cost in memory
 The 16 spare bytes cover two things: the reads of the decoder's 16-byte copies, and the last step
 of `seqlz_decode_literals()`, which writes up to 8 bytes past the last literal. So `seqlz-2` has
-{{size.state}} bytes per CPU for compression and {{const.SCRATCH}} for decompression,
-{{ch15.state_plus_scratch|grp}} bytes, which `kmalloc()` hands out as {{ch15.mem.split_gets|grp}}. The
+{{size.state}} bytes per CPU for compression and {{const.MEM_DECOMPRESS}} for decompression,
+{{ch15.state_plus_dctx|grp}} bytes, which `kmalloc()` hands out as {{ch15.mem.split_gets|grp}}. The
 harness's one context before the split was a struct of both, also {{ch15.mem.struct_gets|grp}} bytes
 handed out, so the split cost seqlz no memory. The kernel's backend without the split shares one
 allocation between the two ([the backend](#ch-zram-glue--backend)).
@@ -611,8 +612,8 @@ works in the same two buffers.
 `seqlz_compress_block()` writes the raw literals first and codes them over the raw ones in the same buffer
 where that pays, so the same 2 pages of output suffice. Level 3's table of the page's own is worked
 out in the compression context, behind the copy of the literals
-([the work memory](#ch-literals-enc--the-work-memory)), and decoded into the output page and the
-scratch ([own table](#ch-literals-dec--own)); the records for the deltas go into the output buffer,
+([the work memory](#ch-literals-enc--the-work-memory)), and decoded behind the literals in the
+decompression context ([own table](#ch-literals-dec--own-table-memory)); the records for the deltas go into the output buffer,
 and the deltas into the compression context ([the records](#ch-encoder--records)).
 @end
 

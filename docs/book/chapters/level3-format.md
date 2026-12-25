@@ -143,7 +143,7 @@ the last symbol in its byte is not 0, or if $3 + w + e + d$ is beyond `len`. `se
 past the end of the page, and a code of zeros, `{{own.code.8}}`, is a length. So a table that runs past
 the end of the page still fills the code space after a while, and the last of those checks rejects it.
 How the encoder chooses the lengths and which pages get a table is in [`seqlz_code_own()`](#ch-literals-enc--own); how the decoder builds a decode table from them
-without any memory of its own, in [`read_own_table()`](#ch-literals-dec--own).
+in [`read_own_table()`](#ch-literals-dec--own).
 
 ## Literals as deltas {#ch-format--deltas}
 

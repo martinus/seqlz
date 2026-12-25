@@ -348,7 +348,7 @@ A lane must not pass 255, or it carries into the next table's lane. 25 codes of 
 at most 250, so the encoder adds at most 25 literals into one word, then spreads its lanes into
 16-bit ones and starts again. At level 2
 every 7th literal is priced this way to pick the table, at level 3 every 11th;
-[the animation](seqlz_compress_literals.c.html#b275) shows the adds and the move into the 16-bit lanes on a
+[the animation](seqlz_compress_literals.c.html#b273) shows the adds and the move into the 16-bit lanes on a
 real page.
 @more {#ch-internal--lit-cost} `0x00` and `e` priced in all 8 tables with one add
 <figure class="diagram">
@@ -417,7 +417,7 @@ has a {{lit.0.len.101}}-bit code, fits text. For these two literals table {{ch07
 
 A word has 8 lanes of 8 bits, one per fixed table, so `lit_cost` works for exactly 8 tables, which
 an assert in [`seqlz_format.h`](seqlz_format.h.html#b170) holds fixed. Level 3 prices its deltas the same
-way, with one word per choice of delta ([the sums](seqlz_compress_literals.c.html#b482)).
+way, with one word per choice of delta ([the sums](seqlz_compress_literals.c.html#b480)).
 @end
 
 ## A page's own table
@@ -429,7 +429,7 @@ with codes of 2 or 3 bits, so 8 bits often hold two whole, and `quad[]` returns 
 
 E.g. `quad[0xd1]`: the 8 bits are a run of 1, then the length 9, then the length 10. The first ends
 after 6 bits, the second after 8. `OWN_QUAD_NONE`, 11, is no length: it marks a missing second one, and
-the decoder handles it without a branch ([`read_own_table()`](seqlz_decompress_literals.c.html#b260)). A
+the decoder handles it without a branch ([`read_own_table()`](seqlz_decompress_literals.c.html#b259)). A
 run longer than 7 gets only bit 31, and the decoder takes its symbol from `decode[]`.
 @anim ownread How the decoder reads a page's own table with quad[]
 @more {#ch-internal--own} `quad[0xd1]` and `quad[0xfc]`, field by field

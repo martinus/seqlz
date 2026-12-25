@@ -237,14 +237,15 @@ int main(void) {
     fact_num("ch15.endian.own", s);
     fact_num("ch15.endian.runs", 600 * SEQLZ_LEVEL_MAX);
 
-    fact_num("ch15.state_plus_scratch", sizeof(struct seqlz_state) + SEQLZ_SCRATCH);
-    fact_num("ch15.mem.union", sizeof(struct seqlz_state) > SEQLZ_SCRATCH ? sizeof(struct seqlz_state) : SEQLZ_SCRATCH);
+    fact_num("ch15.state_plus_dctx", sizeof(struct seqlz_state) + SEQLZ_MEM_DECOMPRESS);
+    fact_num("ch15.mem.union",
+             sizeof(struct seqlz_state) > SEQLZ_MEM_DECOMPRESS ? sizeof(struct seqlz_state) : SEQLZ_MEM_DECOMPRESS);
     fact_num("ch15.mem.union_gets",
-             allocated(sizeof(struct seqlz_state) > SEQLZ_SCRATCH ? sizeof(struct seqlz_state) : SEQLZ_SCRATCH));
-    fact_num("ch15.mem.struct_gets", allocated(sizeof(struct seqlz_state) + SEQLZ_SCRATCH));
+             allocated(sizeof(struct seqlz_state) > SEQLZ_MEM_DECOMPRESS ? sizeof(struct seqlz_state) : SEQLZ_MEM_DECOMPRESS));
+    fact_num("ch15.mem.struct_gets", allocated(sizeof(struct seqlz_state) + SEQLZ_MEM_DECOMPRESS));
     fact_num("ch15.mem.cctx_gets", allocated(sizeof(struct seqlz_state)));
-    fact_num("ch15.mem.dctx_gets", allocated(SEQLZ_SCRATCH));
-    fact_num("ch15.mem.split_gets", allocated(sizeof(struct seqlz_state)) + allocated(SEQLZ_SCRATCH));
+    fact_num("ch15.mem.dctx_gets", allocated(SEQLZ_MEM_DECOMPRESS));
+    fact_num("ch15.mem.split_gets", allocated(sizeof(struct seqlz_state)) + allocated(SEQLZ_MEM_DECOMPRESS));
     fact_num("ch15.mem.tables_gets", allocated(sizeof(struct seqlz_tables)));
     fact_num("ch15.tables_kb", (sizeof(struct seqlz_tables) + 500) / 1000);
     snprintf(buf, sizeof buf, "0x%xU", SEQLZ_RAW_NIBBLES);

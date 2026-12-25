@@ -32,7 +32,7 @@ static unsigned int run_bits(unsigned int run) {
 
 /* returns the steps that took two lengths */
 static unsigned int one_page(const char* id, void (*make)(u8*), int comma) {
-    static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE + 16], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE + 16], scratch[SEQLZ_MEM_DECOMPRESS];
     static u8 lt_page[SEQLZ_BLOCK_SIZE], bucket[SEQLZ_SCRATCH], real_bucket[SEQLZ_SCRATCH];
     static u16 lt[1U << SEQLZ_LIT_BITS];
     static struct seqlz_state st;

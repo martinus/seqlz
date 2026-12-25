@@ -132,7 +132,7 @@ own. A page that did not fit, and level 1, return `len` as it is.
 `seqlz_code_literals()` uses `st->literals`, the matcher's 8 KiB table as bytes through the union in
 `struct seqlz_state` ([what lies where](#ch-header--state)). It writes the coded streams into slots
 there and copies them over the raw literals once all are read
-([the slots](seqlz_compress_literals.c.html#b312)). The page is written with raw literals first, so it
+([the slots](seqlz_compress_literals.c.html#b310)). The page is written with raw literals first, so it
 has to fit that way, also where its coded form would be smaller.
 
 A made-up page of words, of the letters `etaoinshrdlu` and spaces, is {{words.len}} bytes at level 1
@@ -155,8 +155,8 @@ level outside 1 to `SEQLZ_LEVEL_MAX` is `-EINVAL`.
 The `static_assert`s tie the interface's numbers to the codec's. The work memory is the matcher's
 state. The interface's levels start at 1 as the codec's do, so `seqlz_compress()` passes `level` on
 unchanged; the levels above are checked where a build has them
-([`seqlz_internal.h`](seqlz_internal.h.html#b154)). The 32 bytes that `seqlz_compress()`'s kernel-doc
-names ([`linux/seqlz.h`](linux-seqlz.h.html#b57)) are `ENC_ROOM`, so the documentation cannot drift
+([`seqlz_internal.h`](seqlz_internal.h.html#b158)). The 32 bytes that `seqlz_compress()`'s kernel-doc
+names ([`linux/seqlz.h`](linux-seqlz.h.html#b65)) are `ENC_ROOM`, so the documentation cannot drift
 from the encoder.
 
 ::: kernel EXPORT_SYMBOL_GPL

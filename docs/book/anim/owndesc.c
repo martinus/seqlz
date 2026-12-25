@@ -18,7 +18,7 @@ static unsigned int bit_at(const u8* p, unsigned int i) {
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE + 16], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE + 16], scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     unsigned int first[17] = {0}, count[17] = {0}, sym_of[17][SEQLZ_OWN_SYMBOLS], len[256] = {0};
     unsigned int n, w, at = 0, b = 0, space = 0, s, l, k, rows = 0, d, next[17] = {0}, code[256] = {0};

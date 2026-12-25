@@ -320,7 +320,7 @@ counters of [the deltas' animation](#anim-undelta) is {{counter.coded.len}} byte
 ## seqlz_decompress(): the literals first {#ch-trace--decode}
 
 zram's backend calls `seqlz_decompress(src, {{ch16.coded.len}}, dst, wrkmem)` with the per-CPU scratch of
-{{const.SCRATCH}} bytes as `wrkmem` ([`decode_block()`](#ch-decode)). Bit 7 of byte 2 is 0, so it runs the copy of
+{{const.MEM_DECOMPRESS}} bytes as `wrkmem` ([`decode_block()`](#ch-decode)). Bit 7 of byte 2 is 0, so it runs the copy of
 `decode_block()` without deltas. That prefetches the token and length tables, finds the
 top bit of `{{ch16.coded.u16}}` set and `n_lit = {{ch16.lits}}`, and [`seqlz_decode_literals()`](#ch-literals-dec)
 reads table {{ch16.lt.set}} and width {{ch16.lt.width}} from byte 2,
@@ -475,7 +475,7 @@ static unsigned int value_bits(const struct value_table *vt, unsigned int v,
 int main(void)
 {
 	static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE],
-		scratch[SEQLZ_SCRATCH];
+		scratch[SEQLZ_MEM_DECOMPRESS] __attribute__((aligned(8)));
 	static struct seqlz_state st;
 	static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
 	unsigned int n, i, k, pos = 0, last = 1, total = 0, n_lit = 0;

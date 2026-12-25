@@ -125,7 +125,7 @@ sense given here.
 - **kernel-doc**: the kernel's comment format for functions, which `scripts/kernel-doc` checks.
   [The kernel's interface](#ch-zram-glue--interface)
 - **`kmalloc()`, `vmalloc()`, `kvzalloc()`**: `kmalloc()` hands out objects of powers of 2 up to 2 pages,
-  {{const.SCRATCH}} bytes as 8 KiB; `vmalloc()` whole pages, contiguous in virtual addresses only;
+  {{const.MEM_DECOMPRESS}} bytes as 8 KiB; `vmalloc()` whole pages, contiguous in virtual addresses only;
   `kvzalloc()` tries the first, falls back to the second, and zeroes. [Chapter 1](#ch-zram--work-memory)
 @assert ch15.mem.dctx_gets == 8192
 - **KUnit, UML**: the kernel's unit test framework, run in User-Mode Linux, the kernel as an ordinary

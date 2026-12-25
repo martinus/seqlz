@@ -44,6 +44,7 @@ int main(void) {
     fact_num("const.LEN_SYMBOLS", SEQLZ_LEN_SYMBOLS);
     fact_num("const.TOKEN_SYMBOLS", SEQLZ_TOKEN_SYMBOLS);
     fact_num("const.SCRATCH", SEQLZ_SCRATCH);
+    fact_num("const.MEM_DECOMPRESS", SEQLZ_MEM_DECOMPRESS);
     fact_num("const.MAX_SEQUENCES", SEQLZ_MAX_SEQUENCES);
     fact_num("size.lengths", sizeof(struct seqlz_lengths));
     fact_num("size.state", sizeof(struct seqlz_state));

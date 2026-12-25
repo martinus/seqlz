@@ -115,7 +115,7 @@ static unsigned int kmalloc_size(unsigned int n) {
 }
 
 static void zram(void) {
-    unsigned int cctx = sizeof(struct seqlz_state), dctx = SEQLZ_SCRATCH;
+    unsigned int cctx = sizeof(struct seqlz_state), dctx = SEQLZ_MEM_DECOMPRESS;
     unsigned int both = cctx > dctx ? cctx : dctx;
 
     fact_num("ch01.LIT_CODED_MIN", SEQLZ_LIT_CODED_MIN);

@@ -19,7 +19,7 @@ from pathlib import Path
 # does not end on its line.
 DECODE_STOPS = [
     "n_lit = hdr & (SEQLZ_LIT_CODED - 1U);",
-    "q = seqlz_decode_literals(s, src_len, n_lit, scratch, d,",
+    "q = seqlz_decode_literals(s, src_len, n_lit, scratch, &delta);",
     "lit = scratch;",
     "lit = s + SEQLZ_HEADER;",
     "d_fast = d_end - FAST_BLOCK_ROOM;",

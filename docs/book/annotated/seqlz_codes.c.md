@@ -217,7 +217,7 @@ undefined.
 `OWN` is the fixed code in which a level 3 page writes its own literal table
 ([format](book:#ch-format--own)). Its 19 symbols: 0 to 9 are the code lengths 1 to 10, 10 to 18 a run
 of bytes without a code. Its lengths are not in `struct seqlz_lengths`: `seqlz_own_lengths` is
-generated into `seqlz_lengths.h`, after the literal tables ([there](seqlz_lengths.h.html#b377)). The
+generated into `seqlz_lengths.h`, after the literal tables ([there](seqlz_lengths.h.html#b374)). The
 codes are built as in [`build_lit()`](#b112), with the symbol in the low byte of a decode entry. A
 length of 0 is rejected here: the encoder may need any of the 19 symbols, and the loop would read
 `next[0]`, which `first_codes()` never sets.

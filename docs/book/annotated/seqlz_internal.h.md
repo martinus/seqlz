@@ -13,8 +13,8 @@ A reading order:
 
 1. The compressor: [its hash table](#b39), [a token's number](#b45), its [length values](#b57) and
    [offset classes](#b77), and [its per-CPU state](#b100).
-2. The decoder: [`seqlz_prefetch_lines()`](#b122), which asks for the tables before a page is decoded.
-3. Level 2's block, [from line 154](#b154), and level 3's, [from line 196](#b196).
+2. The decoder: [`seqlz_prefetch_lines()`](#b126), which asks for the tables before a page is decoded.
+3. Level 2's block, [from line 158](#b158), and level 3's, [from line 208](#b208).
 @more {#ch-header--compressor} The three levels side by side, measured
 A **level** is what zram calls the knob a user sets per device, `level=` in
 `/sys/block/zram0/algorithm_params` ([the backend](#ch-zram-glue--backend)). seqlz's three levels
@@ -33,13 +33,13 @@ bytes and 16.8 µs, level 3 897.5 bytes and 20.4 µs
 Level 3 had a matcher of its own until that day ([why it went](#ch-matcher--lazy)).
 @end
 @intro 2
-Level 2's block of the file, [from line 154](#b154): the constants of the coded
+Level 2's block of the file, [from line 158](#b158): the constants of the coded
 literals, the decoder's scratch, and the two functions of the literal files that the main files call.
-And [one member](#b111) of the compressor's state, the bytes where the literal coder writes its
+And [one member](#b112) of the compressor's state, the bytes where the literal coder writes its
 streams.
 @intro 3
-Level 3's block, [from line 196](#b196): its minimum for coded literals, the records the
-encoder writes for the deltas, and the two functions of level 3's literals. And [the member](#b115) of
+Level 3's block, [from line 208](#b208): its minimum for coded literals, the records the
+encoder writes for the deltas, and the two functions of level 3's literals. And [the member](#b116) of
 the compressor's state that makes room for the work of a table of the page's own.
 
 ## The head of the file
@@ -322,11 +322,11 @@ int main(void)
 
 ## The compressor's state
 
-@@ 100-110
+@@ 100-111
 The compressor's work memory, one per CPU, since zram compresses on every CPU at once. At level 1 it
 is the matcher's hash table and nothing else, 8 KiB for 4 KiB pages. It is a union because levels 2
 and 3 reuse those bytes once the matcher is through the page and the table is garbage
-([level 2's member](#b111), [level 3's](#b115)).
+([level 2's member](#b112), [level 3's](#b116)).
 @more {#ch-header--state} What lies where in `struct seqlz_state`
 At level 1 the struct is the hash table, {{size.state}} bytes. A `static_assert` in
 `seqlz_compress_literals.c` checks that the hash table alone has room for a page, so the union stays
@@ -341,23 +341,23 @@ In a kernel without zram's split contexts the hash table and the decoder's scrat
 of 8 KiB per CPU; with the split they are two allocations of 8 KiB ([the backend](#ch-zram-glue--backend)).
 @end
 
-@@ 111-114
+@@ 112-115
 Level 2's member, the same bytes as a page of `u8`. Once the matcher is done, the literal coder writes
 the coded streams there, in slots, and then copies them over the raw literals in `dst`, see
 `code_slots()` ([the slots](book:#ch-literals-enc--overview)).
 
-@@ 115-118
+@@ 116-119
 Level 3's member. `work` adds no byte: `(sizeof(u16) << SEQLZ_HASH_BITS) / sizeof(u64)` is the
 table's size in `u64`s. What it adds is alignment. The `u16`s of the table align the union to 2
 bytes, a `u64` to 8, and level 3 puts `struct own_work`, with `u32` members, behind the deltas in
 `literals` ([what lies where](#ch-header--state)).
 
-@@ 119-121
+@@ 120-125
 The end of the union and of the struct: one allocation per CPU, whatever the level.
 
 ## Prefetching the tables
 
-@@ 122-135
+@@ 126-139
 When a swap-in comes, whatever ran since the last one may have pushed the decoder's tables out of the
 caches, and each first lookup into a line is then a miss of about 100 ns. Prefetches issued back to
 back let these misses overlap ([prefetches](book:#ch-cpu--prefetch)).
@@ -403,7 +403,7 @@ the A76 they once cost 1.2 µs, and for a while only in-order cores prefetched t
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
 @end
 
-@@ 136-147
+@@ 140-151
 The cast is there because the harness compiles this header as C++, where `void *` does not convert to
 `const u8 *` by itself. The inner loop has constant bounds, and the compiler unrolls it to 8
 `prefetch()` calls in a row: `prfm` on arm64, `prefetcht0` on x86-64.
@@ -432,19 +432,19 @@ tools that get it from `malloc()` do not have. On x86-64 the extra prefetch made
 bench; it was not measured on the phone (commit `bafef14`).
 @end
 
-@@ 148-153
+@@ 152-157
 The loop's last round prefetches up to `q + size - 64` only when `size` is a multiple of 512;
 otherwise it would prefetch lines behind the table. These asserts stop the build if the token table
 or a length table stops being one, e.g. with length codes of at most 6 bits: 64 entries of 4 bytes,
-256 bytes. Level 2 adds [the same assert](#b177) for the literal tables. `sizeof_field(type, member)`
+256 bytes. Level 2 adds [the same assert](#b189) for the literal tables. `sizeof_field(type, member)`
 is the kernel's `sizeof(((type *)0)->member)`.
 
-@@ 154-154
-Level 2's constants, up to line 194.
+@@ 158-158
+Level 2's constants, up to line 206.
 
 ## Coded literals
 
-@@ 155-161
+@@ 159-165
 The encoder codes the literals only if `coded + coded_min < n - n / 16`: `n` literals, `coded` the
 bytes of the 8 streams, and `coded_min` {{ch11.coded_min}}. E.g. 1000 literals may take at most
 {{ch11.ex.1000.l2}} bytes coded, 100 literals at most {{ch11.ex.100.l2}}.
@@ -455,50 +455,57 @@ number. It also covers the larger header, at most 13 bytes more than the 2 of a 
 literals, `3 + 12`. A `static_assert` in `seqlz_compress_literals.c` checks that, because the coded
 literals are written over the raw ones ([why that is safe](book:#ch-literals-enc--in-place)).
 
-@@ 162-171
-The scratch is the decoder's work memory, one per CPU: 4112 bytes. The loop over the sequences then
-reads the decoded literals from it as if they were raw, with the same 16-byte copies. For raw
-literals the bytes after them in the compressed page are the 16 bytes of slack.
+@@ 166-177
+Coded literals are decoded into a buffer of their own first, all of them, before the loop over the
+sequences starts. The loop then reads them as if they were raw, with the same 16-byte copies, so the
+hot loop needs no second version. Such a copy can start at the last literal and read up to 15 bytes
+past it. With raw literals the page's own bitstream lies there. In the buffer something has to lie
+there too, and that is what the `SEQLZ_LIT_ROOM` bytes more are for.
 
-The assert ties it to the interface: a caller allocates `SEQLZ_MEM_DECOMPRESS` bytes per CPU for
-decoding, and only pages with coded literals need them.
+The asserts tie the buffer to the interface: a caller allocates `SEQLZ_MEM_DECOMPRESS` bytes per CPU,
+and this is where the two numbers must agree.
 
-@@ 172-176
+@@ 178-180
+At level 3 the buffer has a second part, the decode table of a page's own literal table, behind the
+literals ([why it lies there](book:#ch-literals-dec--own)).
+
+@@ 181-183
+A build without level 3 needs only the literals' part.
+
+@@ 184-188
 The decoder of the coded literals refills a stream with 8 bytes, then decodes several literals before
 the next refill. 64 bits minus up to 7 bits already used in the first byte, minus one marker bit
 ([the sentinel](book:#ch-literals-dec--sentinel)), leave 56. With codes of at most 10 bits that is
 `56 / 10 = 5` literals per stream and round, 40 for all 8 streams.
 
-@@ 177-185
+@@ 189-197
 `LIT_STREAM_MAX` is the worst case of one stream: 512 literals of a 4 KiB page with 10-bit codes,
 `(512 * 10 + 7) / 8 = 640` bytes. The first assert proves the stream's size field, at most 12 bits
 wide, holds it, so the encoder needs no check per page.
 
 The last assert is the literal tables' for `seqlz_prefetch_lines()`, as [the token's and the length
-values'](#b148).
+values'](#b152).
 
-@@ 186-195
+@@ 198-207
 The two functions of the literal files that the main files call at level 2.
 `seqlz_code_literals()` codes the literals with one of the fixed tables. `seqlz_decode_literals()`
-decodes all coded literals into the scratch and returns where the bitstream starts. Two of its
-parameters are for level 3: `dst`, the output page, where level 3 builds a page's own literal table
-before the loop over the sequences writes the page ([own table](book:#ch-literals-dec--own)), and
-`delta`, which says which delta the literals are.
+decodes all coded literals into the scratch and returns where the bitstream starts. `delta` is for
+level 3: it says whether the literals are differences to an earlier byte, and to which one.
 
 ## Deltas and a table of the page's own
 
-@@ 196-196
-Level 3's part of the file, up to line 215.
+@@ 208-208
+Level 3's part of the file, up to line 227.
 
-@@ 197-198
+@@ 209-210
 Level 3's minimum for coding the literals, {{ch11.coded_min_own}} instead of level 2's
-{{ch11.coded_min}}, [`SEQLZ_LIT_CODED_MIN`](#b155): level 3 trades more time for bytes.
+{{ch11.coded_min}}, [`SEQLZ_LIT_CODED_MIN`](#b159): level 3 trades more time for bytes.
 With a page's own table, the bytes of its description count as coded too. E.g. 1000 literals may
 take at most {{ch11.ex.1000.l3}} bytes coded at level 3, against {{ch11.ex.1000.l2}} at level 2, and
 100 literals {{ch11.ex.100.l3}} against {{ch11.ex.100.l2}}. The minimum also covers the header with the delta's byte, at most 14 bytes more
 than the 2 of raw literals. [Why these bytes](book:#ch-literals-enc--51) has the measurements.
 
-@@ 199-209
+@@ 211-221
 Level 3 decides on deltas once for the whole page, and only after the last sequence does it know which
 delta is cheapest. For that it needs each literal's position and the offset of the sequence before,
 which plain literals do not carry, so the encoder writes a 6-byte record for each sequence with
@@ -518,11 +525,11 @@ in `dst`: on [the page of pointers](#ch-matcher--back), level 3 finds {{delta.pt
 @assert delta.ptr.rec_bytes == delta.rec * delta.ptr.recs
 @end
 
-@@ 210-215
+@@ 222-227
 Level 3's two functions of the literal coder: `seqlz_delta_literals()` turns the literals into deltas
 after the matcher, `seqlz_code_own()` codes them, with a fixed table or the page's own.
 `dst_cap` is how many bytes `d` has, for the 5 slots that
-[may go behind the page](seqlz_compress_literals.c.html#b1017).
+[may go behind the page](seqlz_compress_literals.c.html#b1015).
 
-@@ 216-217
+@@ 228-229
 The end of the include guard.

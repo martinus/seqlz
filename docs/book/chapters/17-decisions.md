@@ -629,10 +629,10 @@ dump
 
 What counts is what `kmalloc()` and `vmalloc()` hand out ([chapter 1](#ch-zram--work-memory)): `lz4` asks
 `vmalloc()` for 16 416 bytes and gets 5 pages, 20 480 bytes. seqlz needs {{size.state}} bytes of hash
-table to compress and {{const.SCRATCH}} bytes of scratch to decompress, never at the same time and keeping
+table to compress and {{const.MEM_DECOMPRESS}} bytes of work memory to decompress, never at the same time and keeping
 nothing from one page to the next, so the kernel's backend gives each CPU one union of
 {{ch15.mem.union}} bytes ([the backend](#ch-zram-glue--backend)). As one struct of
-{{ch15.state_plus_scratch|grp}} bytes it would have come as 16 KiB. With zram's contexts split, as a series
+{{ch15.state_plus_dctx|grp}} bytes it would have come as 16 KiB. With zram's contexts split, as a series
 of 5th October 2026 proposes, it is two allocations of 8 KiB each, a split that changed no codec's time in
 the VM
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zrams-contexts-split-into-compression-and-decompression-the-same-time-in-the-vm-the-same-memory-for-seqlz)).
@@ -703,7 +703,7 @@ less than half its time
 | the entropy first, then the code | building the code on every page | many pages leave after one pass over 256 counts ([the estimate](#ch-literals-enc--entropy)) |
 | code lengths from $f \cdot 2^l \ge n$, repaired in 16 buckets | a Huffman code | no sort and no tree; a few bits more on some pages |
 | the description in byte order, in a fixed code `OWN` | 256 lengths, or the bytes and their lengths | a byte value costs no bits, only its length ([Part IV](#ch-format--own)) |
-| the decode table built in the output page | in work memory | no byte more per CPU ([own table](#ch-literals-dec--own)) |
+| the decode table built in work memory | in the output page | the output page can be a program's own buffer, which it may write to during the read ([why](#ch-literals-dec--own-table-memory)) |
 
 The description was measured six ways, bytes per table of the page's own, counted offline on the tables
 level 3 made on three samples of 20 000 pages, each way with a code built for it, the mean over the

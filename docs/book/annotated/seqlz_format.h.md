@@ -401,17 +401,17 @@ would have copied next, as the byte 6 back is with offset 3. An offset of 4 or m
 it is.
 @end
 
-@@ 223-252
+@@ 223-248
 A block's own table goes in byte order, so a byte value costs no bits of its own, only its length or
 its part of a run. E.g. a run of 32 is `0b100000`, 6 bits: symbol `SEQLZ_OWN_RUN + 6 = 15`, then the
 5 bits below the top one, `00000`. The code of these symbols, `seqlz_own_lengths`, is fixed and
-generated into `seqlz_lengths.h` after the 8 literal tables ([the file](seqlz_lengths.h.html#b377)).
+generated into `seqlz_lengths.h` after the 8 literal tables ([the file](seqlz_lengths.h.html#b374)).
 Most byte values of such a table get long codes, so the length 10 has a {{own.len.9}}-bit code
 there, and the length 1 one of {{own.len.0}} bits. A table takes 0.4 to 0.5 bytes per byte value
 with a code, 40 to 100 bytes on most blocks that have one
 ([`docs/format.md`](https://github.com/martinus/seqlz/blob/main/docs/format.md#a-blocks-own-literal-table)),
 and the encoder sends one only where it saves at least `OWN_SAVES_MIN`, 32 bytes, against the best
-fixed table, its description included ([the encoder](seqlz_compress_literals.c.html#b641)).
+fixed table, its description included ([the encoder](seqlz_compress_literals.c.html#b639)).
 
 The `static_assert`: code 8, the block's own table, comes right after the 8 fixed ones, and the decoder rejects
 every code above it. A 9th fixed table would need code 8 itself, and the build would stop.

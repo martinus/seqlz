@@ -158,7 +158,7 @@
       if (t.indexOf('len = TOK_ML(tok)') === 0) return 'len = ' + e.ml + ' bytes of match' + (e.ml === C.ML_CAP + 4 ? ', the largest the token holds: a length value adds more.' : '.');
       if (t.indexOf('if (!tok_has_value(tok)') === 0) {
         var taken = is(n, 'tok = next_token_fast'), why = [];
-        var litFast = page.coded ? C.SCRATCH - C.FAST_LIT_ROOM : page.comp.length - C.HEADER - C.FAST_LIT_ROOM;
+        var litFast = page.coded ? page.nLit : page.comp.length - C.HEADER - C.FAST_LIT_ROOM;
         var inFast = page.comp.length >= C.FAST_IN_ROOM ? page.comp.length - C.FAST_IN_ROOM : 0;
         if (e.value) why.push('a length value follows');
         if (d > C.PAGE - C.FAST_BLOCK_ROOM) why.push('d = ' + d + ' is within ' + C.FAST_BLOCK_ROOM + ' bytes of the end');

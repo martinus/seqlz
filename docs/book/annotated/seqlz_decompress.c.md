@@ -10,11 +10,11 @@ coded literals are decoded in another file,
 C wants a helper before its caller, so the file reads bottom up. A reading order that follows the
 call:
 
-1. [`seqlz_decompress()`](#b684), the only function zram calls.
+1. [`seqlz_decompress()`](#b682), the only function zram calls.
 2. [`decode_block()`](#b417): the header, the literals, and the three limits of the fast path.
-3. The loop: [escape](#b565), [offset](#b581), [fast path](#b593), [slow path](#b635), [end checks](#b681).
-4. The helpers, as the loop reaches them: [`next_token_fast()`](#b378),
-   [`copy_match_fast()`](#b322), [`copy_literals()`](#b36), [`copy_match()`](#b94), the
+3. The loop: [escape](#b565), [offset](#b581), [fast path](#b593), [slow path](#b633), [end checks](#b679).
+4. The helpers, as the loop reaches them: [`next_token_fast()`](#b379),
+   [`copy_match_fast()`](#b323), [`copy_literals()`](#b36), [`copy_match()`](#b94), the
    [bit reader](#b149).
 
 The step-through under [the loop](#b565) runs the real `decode_block()` on two pages, one statement
@@ -66,7 +66,7 @@ than when the same page was decoded just before
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 The refill's branch is gone from the fast path ([the refill without its branch](#ch-decode--refill-branch)).
 The next largest are [the fast path's condition](#b593), about 23 misses per page, and the test
-`off >= 8` of [`copy_match_fast()`](#b322), 19. The condition misses once for every sequence with a
+`off >= 8` of [`copy_match_fast()`](#b323), 19. The condition misses once for every sequence with a
 length value, which is data, and four ways around it were slower
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-fast-paths-condition-its-22-misses-per-page-are-the-length-values-four-ways-around-them-slower-not-kept)).
 One copy for every offset instead of the test took out 12 misses per page and cost 10 to 19 instructions
@@ -80,7 +80,7 @@ which core it is.
 Level 2 adds coded literals to `decode_block()`, in three places. [`delta`](#b475) is a variable for
 level 3 that `seqlz_decode_literals()` fills in, 0 in a build without level 3. [The call](#b503) to `seqlz_decode_literals()` decodes
 the coded literals into the scratch, `wrkmem`, before the loop starts. And [the bit reader and the
-literals](#b523) then start where it says: the bitstream right after the coded literals, the literals
+literals](#b522) then start where it says: the bitstream right after the coded literals, the literals
 in the scratch. The loop is level 1's: it copies literals from `lit` and does not care whether they were
 raw or coded.
 @intro 3
@@ -90,9 +90,9 @@ deltas. This file adds the earlier bytes back, in the page, right after a sequen
 and before its match, which may copy from them.
 
 The code: [`add4()` and `add8()`](#b220), which add 4 or 8 bytes at once, and the functions built on
-them, from [`delta_dist()`](#b241) to [`copy_undelta_fast()`](#b300). In `decode_block()`:
-[`delta_fixed`](#b478), the distance picked once per page; the calls on [the fast path](#b619), [the slow
-path](#b644) and [for the last sequence](#b676). And [`seqlz_decompress()`](#b687), which runs a second
+them, from [`delta_dist()`](#b241) to [`copy_undelta_fast()`](#b301). In `decode_block()`:
+[`delta_fixed`](#b478), the distance picked once per page; the calls on [the fast path](#b617), [the slow
+path](#b642) and [for the last sequence](#b674). And [`seqlz_decompress()`](#b685), which runs a second
 copy of the loop for pages with deltas, so that pages without them run none of this code.
 @more Why the deltas stay inside the page
 `undelta_literals()` writes the literals just copied and, where `d_end - d` is at least `nl + 15`, up to
@@ -152,7 +152,7 @@ Offsets below 8 avoid it: they store one register again and again, with no load 
 
 @@ 36-66
 The literal copy of the slow path and of the last sequence; the fast path copies its literals with one
-`copy16()` of its own ([line 618](#b593)). It copies too much on purpose, a wild copy
+`copy16()` of its own ([line 616](#b593)). It copies too much on purpose, a wild copy
 ([chapter 3](book:#ch-cpu--wild-copy)): 3 literals cost the same two loads and two stores as 16, and
 the bytes past `nl` are wrong only until the match and the sequences after it write over them.
 
@@ -169,8 +169,8 @@ than 16 literals. This is the wild copy of [chapter 3](#ch-cpu--wild-copy).
 
 Two limits make it safe. The 16 bytes written must fit into the page, `d_end - d >= 16`, and the 16
 bytes read must be readable, `lit_bound - lit >= 16`. For raw literals `lit_bound` is the end of the
-compressed page, and the bytes after the literals are the bitstream; for coded ones it is the end of
-the scratch, which has 16 spare bytes for this. The callers, the slow path of `decode_block()` and its
+compressed page, and the bytes after the literals are the bitstream; for coded ones it is 16 bytes
+behind the last literal, where the decoder has put zeros for this. The callers, the slow path of `decode_block()` and its
 last sequence, have checked that the `nl` literals are there and fit into the page.
 @end
 
@@ -325,7 +325,7 @@ values, one after the other without regard to bytes ([the bitstream](#ch-format-
 the top bits are real.
 
 `count` is an `int` on purpose. Reading past the end gives zeros and makes `count` negative, and one
-check at [the end of the page](#b681) catches that, instead of a check on every read. Wrong bits can
+check at [the end of the page](#b679) catches that, instead of a check on every read. Wrong bits can
 make wrong lengths and offsets, never a wrong memory access: each one is checked where it is used.
 
 @@ 165-178
@@ -548,7 +548,7 @@ XOR it replaced was 1.
 
 @@ 241-251
 How far back the byte is that a literal is a delta to. For `SEQLZ_DELTA_4` and `SEQLZ_DELTA_8` it is
-`delta_fixed`, which [`decode_block()` picks once per page](#b513). For `SEQLZ_DELTA_LAST` it comes
+`delta_fixed`, which [`decode_block()` picks once per page](#b512). For `SEQLZ_DELTA_LAST` it comes
 from the offset of the sequence before, and is at least 4 ([the format](book:#ch-format--deltas),
 [its values](book:#ch-internal--delta-last)). Both restoring functions below start with it. Picked from
 `delta` in every sequence, the distance took two tests per sequence instead of one
@@ -562,7 +562,7 @@ from `p - 1` to `p + 2`, restored by the first a moment before; an `add8()` woul
 goes the same way for a whole page of `SEQLZ_DELTA_4` or `SEQLZ_DELTA_8`; only `SEQLZ_DELTA_LAST`
 changes `dist` from sequence to sequence. Both restoring functions take their steps from here.
 
-@@ 271-299
+@@ 271-300
 This runs in the page itself, right after the literals are copied and before the match: a delta can be
 to a byte a match wrote, and the match after may copy from these literals
 ([the deltas in the loop](book:#ch-decode--deltas)).
@@ -600,7 +600,7 @@ again.
 @assert delta.ptr.rec[0].ll == 9 and delta.ptr.rec[0].pos == 0 and delta.ptr.pick == ch06.DELTA_8 and delta.ptr.plain == "10 00 56 34 12 7f 00 00 20 30 40 50" and delta.ptr.deltas == "10 00 56 34 12 7f 00 00 10 10 10 10"
 @end
 
-@@ 300-321
+@@ 301-322
 The fast path takes 16 bytes of literals whatever `nl` is, so it restores all 16 with one
 [`undelta16()`](#b252): no loop, no branch on `nl`, and no check of room, since the fast path runs only
 with 64 bytes of room in the page ([the rooms](#b417)). It reads the deltas where they are and writes only
@@ -664,7 +664,7 @@ more and was not kept ([explored-designs.md](https://github.com/martinus/seqlz/b
 
 ## Helpers of the fast path
 
-@@ 322-345
+@@ 323-346
 A fast match is 4 to 34 bytes and has 40 bytes of room, so two branches on `len` pick 2, 4 or 5
 `copy8()`s: 16 bytes for a match of up to 16, 32 for 17 to 32, 40 for 33 and 34. Copying 40 bytes
 always, without the branches, was slower: the extra loads read bytes the stores just before them
@@ -686,7 +686,7 @@ wrote
 :::
 @end
 
-@@ 346-363
+@@ 347-364
 Below offset 8: the pattern register, stored 5 times without a loop. The smallest step is 5, so 5
 stores cover at least 28 bytes, with step 8 they cover 40, every fast match. The loop runs only for a
 longer match with a step of 5 or 6; with step 7 the five stores already cover every fast match. The
@@ -706,9 +706,9 @@ slower in the kernel VM with gcc and clang
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
 @end
 
-@@ 364-377
+@@ 365-378
 The token read for the first sequence and after a slow one; the fast path has
-[`next_token_fast()`](#b378). The top 11 bits index the 2048 entries of `seqlz_tables.token.decode`
+[`next_token_fast()`](#b379). The top 11 bits index the 2048 entries of `seqlz_tables.token.decode`
 directly, with no check: the token code is [complete](book:#ch-compression--complete), so every 11-bit
 value starts with the code of some token or of the escape. One entry has `ll`, `ml`, the code's length,
 and how many offset bits follow and how to scale them ([its bits](book:#ch-internal--token-entry)).
@@ -729,7 +729,7 @@ The format of then had other tables and another bit order.
 :::
 @end
 
-@@ 378-407
+@@ 379-408
 Called at the top of the fast path, so a fast sequence looks up the next token before it copies
 anything: on the Cortex-A55, which runs instructions in order, the copies run while the entry is on its
 way ([in-order cores](book:#ch-cpu--in-order)).
@@ -759,7 +759,7 @@ offset bits, the second one before its own `next_token_fast()` refills.
 The peek at the next token needs 11 of them, and after the first sequence at least
 {{ch14.fast_after_one}} are left. An escape refills on its own before its 12 bits, which only adds
 bits. After a slow sequence, whose `next_token()` guarantees only {{ch14.need}}
-bits, `skip = 0` restarts the schedule ([the slow path's end](#b649)). The load has its two
+bits, `skip = 0` restarts the schedule ([the slow path's end](#b647)). The load has its two
 preconditions from the fast path's condition: `br.p <= in_fast` leaves 8 bytes of input, and the bounds
 above keep `count` at 0 or more.
 @end
@@ -783,7 +783,7 @@ slower and kept a loop of its own until 10th October 2026, when every core got t
 :::
 @end
 
-@@ 408-416
+@@ 409-416
 With these three, the fast path's condition is one compare per buffer ([the limits](#b541)) and its
 copies check nothing. The price: a sequence takes the slow path when fewer than 64 bytes of the page
 are left, fewer than 16 before `lit_bound`, or fewer than 8 bytes of input after the bit reader's `p`,
@@ -821,7 +821,7 @@ the {{ch14.room.page}} of `FAST_BLOCK_ROOM`. The compiler checks that with the `
     <text x="540" y="200" font-size="11">lit_end</text>
     <text x="620" y="214" font-size="11" text-anchor="end">lit_fast = lit_bound - 16</text>
     <text x="680" y="200" font-size="11" text-anchor="end">lit_bound</text>
-    <text x="20" y="232" font-size="11">raw literals: lit_bound = s_end, the bitstream lies behind lit_end; coded: lit_bound = scratch + {{const.SCRATCH}}</text>
+    <text x="20" y="232" font-size="11">raw literals: lit_bound = s_end, the bitstream lies behind lit_end; coded: 16 zero bytes, lit_bound = lit_end + 16</text>
     <text x="10" y="262" font-weight="bold">the bitstream, br.p to s_end</text>
     <rect x="20" y="272" width="630" height="24" class="fill-sheet" stroke="currentColor"/>
     <text x="30" y="289">bytes not yet in the register</text>
@@ -849,10 +849,10 @@ bytes stops the build here; without the `static_assert` it would take a fuzzer t
 
 @@ 443-465
 @anchor ch-decode
-`check_block_end()` is for the last line of the decoder and explained [there](#b681).
+`check_block_end()` is for the last line of the decoder and explained [there](#b679).
 
 `decode_block()` decodes one page; the panel under this note has its loop as a flowchart. The last
-parameter, `deltas`, is for level 3's literals ([Part IV](#b687)). Pages of levels 1 and 2 run it with
+parameter, `deltas`, is for level 3's literals ([Part IV](#b685)). Pages of levels 1 and 2 run it with
 `false`, a constant, so its `if (deltas)` lines compile to nothing.
 @more {#ch-decode--paths} The loop as a flowchart, and how often each path runs
 `decode_block()` is the whole decoder: the header, the literals raw or decoded, then one loop over the
@@ -896,12 +896,12 @@ return values, 0 or `-EINVAL`, are those of
 
 @@ 475-477
 `delta` is for level 3, whose literals can be deltas to earlier bytes of the page
-([Part IV](#b687)). [`seqlz_decode_literals()`](#b503) takes a pointer to it from level 2 on, and a
+([Part IV](#b685)). [`seqlz_decode_literals()`](#b503) takes a pointer to it from level 2 on, and a
 build without level 3 sets it to 0.
 
 @@ 478-481
 `delta_fixed`, the distance of the deltas when it is the same for the whole page, 4 or 8. It is set
-[once from `delta`](#b513), the field of the header that [`seqlz_decode_literals()`](#b503) reads.
+[once from `delta`](#b512), the field of the header that [`seqlz_decode_literals()`](#b503) reads.
 
 @@ 482-501
 {{ch14.pf.token}} prefetches for the token table and {{ch14.pf.len}} for each length table go out
@@ -925,28 +925,27 @@ kernel VM and on the phone
 @@ 502-502
 Bit 15 of the header picks the layout: set, the literals are coded, which is level 2's.
 
-@@ 503-512
+@@ 503-511
 Coded literals are decoded into the scratch first, by
 [`seqlz_decode_literals()`](book:#ch-literals-dec). It returns where the bitstream starts, or `NULL`
 for an invalid page. Only these pages need the scratch: zram at level 1 writes only raw literals and
 may call the decoder without one ([the backend](book:#ch-zram-glue--backend)).
 
-The function also gets `d`, the output page, for level 3's literal table of the page's own: it builds
-that table there, before the loop writes over it ([own table](book:#ch-literals-dec--own)).
-
-@@ 513-522
+@@ 512-521
 Picked here, the test that remains in [`delta_dist()`](#b241) goes the same way for the whole page.
 On the Mi 9T on 31st October 2026, one decode per page seen once, a page with deltas mispredicted 31.1
 branches more than the same page without them on the A76 before this and 27.2 after, 71.2 and 61.4 on
 the A55 ([what the deltas cost](#ch-literals-dec--undelta-cost)).
 
-@@ 523-526
+@@ 522-526
 From here on the loop does not know that the literals were coded: `lit`, `lit_end` and `lit_bound`
 point into the scratch, and the bit reader starts at `q`, where `seqlz_decode_literals()` stopped.
 @more {#ch-decode--lit-bound} Where `lit_bound` is for coded literals
-Coded literals end at `lit_end` in the scratch, and `lit_bound` is the end of the scratch,
-`SEQLZ_SCRATCH` bytes after its start, 16 bytes more than the most literals a page has, for the 16-byte
-copies. `seqlz_decode_literals()` also gets `&delta`, for the byte that says which delta.
+Coded literals end at `lit_end` in the scratch, and `lit_bound` is 16 bytes behind that: the zeros that
+`seqlz_decode_literals()` wrote. It is not the end of the scratch. Behind the zeros lie literals of an
+earlier page, and with the limit at the buffer's end a damaged page could copy them into the output before
+the decoder notices the damage. `seqlz_decode_literals()` also gets `&delta`, for the byte that says
+which delta.
 @end
 
 @@ 527-530
@@ -968,8 +967,8 @@ just a number below `br.p`, and the fast path is not taken.
 `unsigned long` has the size of a pointer on every architecture the kernel has. With a short input the
 limits are below `lit` and `br.p`, which never point before byte 2 of the input, so the fast path,
 whose refill loads 8 bytes unchecked, is not taken: in a page of 9 bytes `in_fast` is `s + 1`, and
-`br.p` is at least `s + 2`. The same holds for `lit_bound - 16` with raw literals. The scratch of coded
-literals always has its 16 bytes of room.
+`br.p` is at least `s + 2`. The same holds for `lit_bound - 16` with raw literals. With coded literals
+`lit_fast` is `lit_end` itself.
 
 Until 23rd October 2026 a `?:` set `in_fast` to 0 for an input shorter than 8 bytes, which the compare
 already covered (commit `3ae2e09`).
@@ -1127,7 +1126,7 @@ the entry had 2 bytes, and the decoder computed the class, the offset bits and t
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
 @end
 
-@@ 593-618
+@@ 593-616
 Most sequences go here. The condition: no length value follows (one bit of the entry), and the three
 limits. The body: the next token first, 16 bytes of literals, the offset check, the match.
 
@@ -1158,7 +1157,7 @@ The offset check on numbers: with 24 bytes written, `off = 24` gives `23 >= 24`,
 Leaving out the check of `nl` against the literals left saved 3 instructions per sequence on 3rd
 October 2026 (commit `5c769f5`). A page whose tokens claim more literals than its header has moves `lit`
 past `lit_end` and copies the bytes behind the literals, still inside `lit_bound`. The next slow
-sequence checks `lit > lit_end` first ([the slow path](#b635)), and only the slow path ends the loop,
+sequence checks `lit > lit_end` first ([the slow path](#b633)), and only the slow path ends the loop,
 so the page is rejected.
 
 ::: warn The check that moved
@@ -1172,20 +1171,20 @@ it, AddressSanitizer reported a heap overflow in that test
 :::
 @end
 
-@@ 619-624
-On a page with deltas, [`copy_undelta_fast()`](#b300) takes the place of the plain copy: it adds the
+@@ 617-622
+On a page with deltas, [`copy_undelta_fast()`](#b301) takes the place of the plain copy: it adds the
 earlier bytes on the way. It runs before `last` becomes this sequence's offset, because the distance of
 `SEQLZ_DELTA_LAST` comes from the offset of the sequence before. [The animation of the
 deltas](#anim-undelta) steps through its four `add4()` on a page of counters.
 
-@@ 625-625
+@@ 623-623
 The literals without deltas: 16 bytes, whatever `nl` is, at most 14.
 
-@@ 626-634
+@@ 624-632
 The offset check, the match, and back to the top with the next token already looked up. The
 `continue` skips the slow path's end test, so only a slow sequence can end the loop.
 
-@@ 635-643
+@@ 633-641
 The slow path, with every check. `nl == 15` means a length value follows.
 
 The order of the checks matters: `lit > lit_end` first, else `lit_end - lit` wraps and any `nl`
@@ -1202,15 +1201,15 @@ checked for it here; it said what the decoder knew already and cost about 1.2 by
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-last-sequence-without-a-token-12-bytes-per-page-less-kept)).
 @end
 
-@@ 644-647
+@@ 642-645
 On a page with deltas, [`undelta_literals()`](#b271) restores the `nl` literals, in steps of 16 bytes
-that may run up to 15 bytes past them. As on [the fast path](#b619), this comes before `last`
+that may run up to 15 bytes past them. As on [the fast path](#b617), this comes before `last`
 changes.
 
-@@ 648-648
+@@ 646-646
 The literals are in the page now.
 
-@@ 649-670
+@@ 647-668
 A match length of 35 in the token means a length value follows. With it `len` can be longer than a
 page, which the check of room catches. `last` is set before the checks; when they fail it no longer
 matters.
@@ -1224,7 +1223,7 @@ more than a page; `len > d_end - d` rejects it before [`copy_match()`](#ch-dec-b
 @assert ch14.max_len > 4096
 @end
 
-@@ 671-675
+@@ 669-673
 The last sequence: the literals left, exactly the room left in the page. The count needs no check
 here: on both ways to `last_literals` it is the room left, and `lit` is at most `lit_end`
 ([why](#ch-decode--last-copy)).
@@ -1243,7 +1242,7 @@ kernel VM, at the edge of what the boots differ by
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-last-sequence-without-a-token-12-bytes-per-page-less-kept)).
 @end
 
-@@ 676-680
+@@ 674-678
 On a page with deltas, [`undelta_literals()`](#b271) restores the last sequence's literals as any
 sequence's. It needs no guard: its count is the room left in the page, as for
 [the copy before it](#ch-decode--last-copy).
@@ -1253,7 +1252,7 @@ the last bytes go one at a time. Until 22nd October 2026 the call had a guard `l
 `min()` of the two counts, which changed nothing on either way to `last_literals` (commit `753a707`).
 @end
 
-@@ 681-683
+@@ 679-681
 [`check_block_end()`](#b443): the page has to end where its bits end: fewer than 8 bits left, every byte read, and the padding bits
 zero. A negative `count` wraps to a large `unsigned int`, so one compare checks both ends of its range.
 
@@ -1278,10 +1277,10 @@ from `br->end[-1]` and not from the register, which would be a shift by `64 - co
 
 ## seqlz_decompress()
 
-@@ 684-686
+@@ 682-684
 The entry point.
 
-@@ 687-698
+@@ 685-696
 Level 3: deltas exist only with coded literals, flagged in bit 7 of byte 2; with raw literals
 byte 2 is a literal. Byte 2 is read only if the page has one, `src_len > 2`. Each call passes a
 constant to `decode_block()`, so the compiler makes two copies of the loop, and a page without deltas
@@ -1307,11 +1306,11 @@ the deltas read another 0.13 to 0.24 µs slower on the A76 and 0.34 to 0.46 µs 
 :::
 @end
 
-@@ 699-704
-It is the kernel's `seqlz_decompress()` itself, declared in [`linux/seqlz.h`](linux-seqlz.h.html#b79):
-`wrkmem`, the kernel's name for work memory, is the buffer of coded literals, `SEQLZ_SCRATCH` bytes,
-and a `static_assert()` in [`seqlz_internal.h`](seqlz_internal.h.html#b162) checks that the
-interface's `SEQLZ_MEM_DECOMPRESS` is that size, from level 2 on. The
+@@ 697-702
+It is the kernel's `seqlz_decompress()` itself, declared in [`linux/seqlz.h`](linux-seqlz.h.html#b87):
+`wrkmem`, the kernel's name for work memory, is the buffer of coded literals with, at level 3, a page's
+own decode table behind it. A `static_assert()` in [`seqlz_internal.h`](seqlz_internal.h.html#b166)
+checks that the interface's `SEQLZ_MEM_DECOMPRESS` is the size of both. The
 export makes it callable from a module, zram's backend among them
 ([`EXPORT_SYMBOL_GPL`](book:#ch-zram-glue--api)); `MODULE_LICENSE()` and `MODULE_DESCRIPTION()` are the
 module's, once for the whole module. Outside the kernel [`linux/export.h`](book:#ch-linux) and `linux/module.h`

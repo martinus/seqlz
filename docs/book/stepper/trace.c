@@ -62,7 +62,7 @@ static void stepper_step(int line,
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     static const struct {
         const char* id;
@@ -79,7 +79,7 @@ int main(void) {
            SEQLZ_BLOCK_SIZE,
            SEQLZ_SCRATCH,
            FAST_BLOCK_ROOM,
-           FAST_LIT_ROOM,
+           SEQLZ_LIT_ROOM,
            FAST_IN_ROOM,
            SEQLZ_TOKEN_BITS,
            SEQLZ_LL_CAP,

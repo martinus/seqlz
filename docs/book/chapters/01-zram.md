@@ -273,7 +273,7 @@ context, allocated when the device is set up and kept as long as it exists, whet
 swaps or not.
 
 `kmalloc()` hands out physically contiguous memory from caches of powers of 2, up to
-`KMALLOC_MAX_CACHE_SIZE`, 8 KiB with 4 KiB pages: a request of {{const.SCRATCH}} bytes gets
+`KMALLOC_MAX_CACHE_SIZE`, 8 KiB with 4 KiB pages: a request of {{const.MEM_DECOMPRESS}} bytes gets
 {{ch01.dctx_kmalloc}} bytes. A larger request gets a power of 2 of whole pages: 61 440 bytes get 16 pages,
 65 536 bytes. `vmalloc()` maps whole pages into a contiguous range of addresses: 16 416 bytes take 5
 pages, 20 480 bytes. `kvmalloc()` tries the first and falls back to the second.
@@ -294,7 +294,7 @@ work memory per CPU is 32 KiB of RAM that is never free, on the device where RAM
 counts it, spread over the pages in zram: with 1 GiB in zram those 32 KiB are 0.1 bytes per page, with
 64 MiB 2 bytes
 ([`docs/plan.md` §3.3](https://github.com/martinus/seqlz/blob/main/docs/plan.md#33-per-cpu-workspace-is-real-memory-on-a-phone)).
-seqlz needs {{size.state}} bytes for the matcher's table while it compresses and {{const.SCRATCH}}
+seqlz needs {{size.state}} bytes for the matcher's table while it compresses and {{const.MEM_DECOMPRESS}}
 bytes for the decoded literals while it decompresses. zram holds the stream's mutex for either, and
 neither keeps anything from one page to the next, so the kernel backend puts both into one union of {{ch01.union}} bytes, which `kmalloc()` hands out as
 exactly {{ch01.union_kib}} KiB. With the split streams they are two allocations,
