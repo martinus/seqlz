@@ -52,8 +52,8 @@ It could be a single loop for all levels, with an `if` for the records. The firs
 The `if` always goes the same way, so the CPU predicts it perfectly. Still, levels 1 and 2 got about 6%
 slower on the phone
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
-There are not enough registers in this loop, and each additional variable pushes another one into
-memory, also if it is not used.
+Most likely it is the registers. This loop needs all it can get, and each additional variable pushes
+another one into memory, also if it is not used.
 
 So now there are two copies, and each level pays only for what it uses. [The
 decoder](#ch-decode--deltas) does the same. The cost is a bit more machine code.
