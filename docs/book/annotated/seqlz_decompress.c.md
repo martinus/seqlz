@@ -620,7 +620,7 @@ It is rounded up to {{ch14.room.page}}.
     <text x="540" y="200" font-size="11">lit_end</text>
     <text x="620" y="214" font-size="11" text-anchor="end">lit_fast = lit_bound - 16</text>
     <text x="680" y="200" font-size="11" text-anchor="end">lit_bound</text>
-    <text x="20" y="232" font-size="11">raw literals: lit_bound = s_end, the bitstream lies behind lit_end; coded: 16 zero bytes, lit_bound = lit_end + 16</text>
+    <text x="20" y="232" font-size="11">behind lit_end: the bitstream (raw literals), or 16 zero bytes (coded ones)</text>
     <text x="10" y="262" font-weight="bold">the bitstream, br.p to s_end</text>
     <rect x="20" y="272" width="630" height="24" class="fill-sheet" stroke="currentColor"/>
     <text x="30" y="289">bytes not yet in the register</text>

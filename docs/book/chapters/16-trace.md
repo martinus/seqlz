@@ -402,8 +402,8 @@ behind them. The page now has {{ch16.coded.len}} bytes:
     <text x="{{ch16.fig.c.x8}}" y="96" text-anchor="middle">{{ch16.lt.start.7}}</text>
     <text x="{{ch16.fig.c.x9}}" y="110" text-anchor="middle">{{ch16.lt.end}}</text>
     <text x="700" y="96" text-anchor="middle">{{ch16.coded.len}}</text>
-    <line x1="20" y1="80" x2="20" y2="160" stroke="currentColor" stroke-dasharray="3 3"/>
-    <line x1="{{ch16.fig.c.x1}}" y1="80" x2="520" y2="160" stroke="currentColor" stroke-dasharray="3 3"/>
+    <line x1="20" y1="118" x2="20" y2="160" stroke="currentColor" stroke-dasharray="3 3"/>
+    <line x1="{{ch16.fig.c.x1}}" y1="118" x2="520" y2="160" stroke="currentColor" stroke-dasharray="3 3"/>
     <rect x="20" y="160" width="100" height="34" class="fill-acc" stroke="currentColor"/>
     <rect x="120" y="160" width="50" height="34" class="fill-acc" stroke="currentColor"/>
     <rect x="170" y="160" width="350" height="34" class="fill-acc" stroke="currentColor"/>

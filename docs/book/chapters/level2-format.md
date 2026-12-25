@@ -72,7 +72,7 @@ When the top bit of the count `n` is set, the literals are coded, and there are 
   <rect x="508" y="40" width="44" height="30" class="fill-acc" stroke="currentColor" fill-opacity="0.3"/>
   <text x="530.0" y="60" text-anchor="middle" font-weight="bold">{{ch04.text.t_bit.0}}</text>
   <path d="M203 78 V84 H241 V78" fill="none" stroke="currentColor"/>
-  <text x="222.0" y="102" text-anchor="middle" font-weight="bold">e = {{ch04.text.t_bit.7}}</text>
+  <text x="222.0" y="102" text-anchor="middle" font-weight="bold">Δ = {{ch04.text.t_bit.7}}</text>
   <text x="222.0" y="119" text-anchor="middle">t &gt;&gt; 7</text>
   <path d="M247 78 V84 H373 V78" fill="none" stroke="currentColor"/>
   <text x="310.0" y="102" text-anchor="middle" font-weight="bold">w - 5 = {{ch04.text.w5}}</text>

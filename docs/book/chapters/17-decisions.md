@@ -523,7 +523,7 @@ zram at the same time.
 
 ### A table of the page's own, but not for each page {#ch-decisions--own}
 
-Above I wrote that a page is too small to bring its own table, and that is still right for most of them.
+We said above that a page is too small to bring its own table, and that is still right for most of them.
 But a page with many literals that fit none of the 8 tables is different: there a table of its own can
 save much more than its description takes. This was built three times and dropped each time before it
 was kept

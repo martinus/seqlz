@@ -405,7 +405,7 @@ priced them in several ways:
   <g font-size="11">
     <text x="613" y="29">30.7</text><text x="564" y="59">25.8</text><text x="557" y="89">25.1</text><text x="542" y="119">23.6</text>
     <text x="300" y="150" text-anchor="middle">0</text><text x="400" y="150" text-anchor="middle">10</text><text x="500" y="150" text-anchor="middle">20</text><text x="600" y="150" text-anchor="middle">30</text>
-    <text x="475" y="168" text-anchor="middle">compressed size, % of the page</text>
+    <text x="475" y="168" text-anchor="middle">memory in zsmalloc, % of the pages</text>
   </g>
 </svg>
 </div>
