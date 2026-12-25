@@ -34,7 +34,7 @@ When the top bit of the count `n` is set, the literals are coded, and there are 
   <rect x="544" y="16" width="156" height="36" class="fill-acc" stroke="currentColor" fill-opacity="0.35"/><text x="622" y="38" text-anchor="middle">the sequences</text>
   <g font-size="11">
     <text x="20" y="76">2 bytes</text><text x="100" y="76">1 byte:</text><text x="100" y="91">which table,</text><text x="100" y="106">how wide the sizes are</text>
-    <text x="300" y="76">8 streams: literal k is in stream k mod 8</text>
+    <text x="216" y="76">8 streams, literal k in stream k mod 8</text>
     <text x="544" y="76">as at level 1</text>
   </g>
 </svg>
