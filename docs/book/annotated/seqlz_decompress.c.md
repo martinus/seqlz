@@ -318,7 +318,7 @@ stayed
 @@ 149-164
 @anchor ch-dec-basics--bit-reader
 After the literals comes the bitstream: per sequence the token's code, the offset bits and the length
-values, one after the other without regard to bytes ([the bitstream](#ch-format--bitstream)).
+values, one after the other without regard to bytes ([the top bit first](#ch-compression--msb)).
 
 `bits` is left-aligned: the next bit of the stream is bit 63, so the next `n` bits are
 `bits >> (64 - n)`, and a code indexes its table with the top bits directly. `count` says how many of

@@ -13,7 +13,7 @@ The answer is that a CPU spends a large part of its time waiting, and there are 
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
     <rect x="150" y="20" width="60" height="24" class="fill-sheet"/><rect x="560" y="20" width="60" height="24" class="fill-sheet"/>
-    <rect x="150" y="86" width="60" height="24" class="fill-sheet"/><rect x="330" y="86" width="60" height="24" class="fill-sheet"/>
+    <rect x="150" y="86" width="60" height="24" class="fill-sheet"/><rect x="330" y="86" width="84" height="24" class="fill-sheet"/>
     <rect x="150" y="152" width="70" height="24" class="fill-sheet"/><rect x="250" y="152" width="70" height="24" class="fill-sheet"/><rect x="350" y="152" width="70" height="24" class="fill-sheet"/><rect x="450" y="152" width="70" height="24" class="fill-sheet"/>
     <path d="M220,164 H246 M320,164 H346 M420,164 H446"/>
     <path d="M241,160 L246,164 L241,168 M341,160 L346,164 L341,168 M441,160 L446,164 L441,168"/>
@@ -23,11 +23,11 @@ The answer is that a CPU spends a large part of its time waiting, and there are 
   </g>
   <g font-size="11" text-anchor="middle">
     <text x="180" y="36">load</text><text x="385" y="36">the bytes come from RAM: hundreds of cycles</text><text x="590" y="36">use</text>
-    <text x="180" y="102">branch</text><text x="270" y="102">wrong path</text><text x="360" y="102">right path</text>
+    <text x="180" y="102">branch</text><text x="270" y="102">wrong path</text><text x="372" y="102">right path</text>
     <text x="185" y="168">lookup</text><text x="285" y="168">lookup</text><text x="385" y="168">lookup</text><text x="485" y="168">lookup</text>
   </g>
   <g font-size="11">
-    <text x="400" y="102">15 to 20 cycles thrown away</text><text x="530" y="168">each needs the one before</text>
+    <text x="424" y="102">15 to 20 cycles thrown away</text><text x="530" y="168">each needs the one before</text>
     <text x="150" y="62">the decoder asks for its tables early</text><text x="150" y="128">the decoder avoids branches that nobody can guess</text>
     <text x="150" y="194">the literals are split into 8 chains that run side by side</text>
   </g>
