@@ -228,8 +228,9 @@ static void ch13(void) {
     const struct seqlz_tables* t = fact_tables();
     unsigned int n = fact_compress((letters_page(page), page), src, 1), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
                  nk = 0, starts[8], round0_bits = 0, last7 = 0;
-    const u8 *start[8], *ip[8], *q, *end = src + n;
-    u64 b[8], total, b_codes = 0;
+    const u8 *start[8], *ip[8], *q, *end = src + n, *last = end - LIT_REFILL_ROOM;
+    u64 b[8], b_codes = 0;
+    unsigned int total;
     const u16* lt;
     u8 h[SEQLZ_SIZE_BITS_MAX + 4U] = {0};
 
@@ -244,7 +245,10 @@ static void ch13(void) {
     fact_num("ch13.width", width);
     fact_num("ch13.mask", (1U << width) - 1U);
     fact_hex("ch13.size_hex", src + SEQLZ_LIT_HEADER(0), width);
-    total = lit_stream_sizes(src + SEQLZ_LIT_HEADER(0), width, q, sz, start);
+    total = lit_stream_sizes(src + SEQLZ_LIT_HEADER(0), width, sz);
+    start[0] = q;
+    for (k = 1; k < 8; k++)
+        start[k] = start[k - 1] + sz[k - 1];
     memcpy(h, src + SEQLZ_LIT_HEADER(0), width);
     for (k = 0; k < 8; k++) {
         unsigned int at = k * width / 8U, sh = k * width % 8U, le = get_unaligned_le32(h + at);
@@ -278,7 +282,7 @@ static void ch13(void) {
             const u8* before = ip[i];
             u64 old = b[i];
 
-            b[i] = lit_refill(&ip[i], b[i], end);
+            b[i] = lit_refill(&ip[i], b[i], last, end);
             if (i == 7)
                 last7 = (unsigned int)(ip[7] - src);
             if (i == 0 && k == 0) {
@@ -363,7 +367,7 @@ static void ch13(void) {
     fact_num("ch13.steps", steps);
     fact_num("ch13.rest_r", r);
     for (i = 0; i < 8; i++) {
-        b[i] = lit_refill(&ip[i], b[i], end);
+        b[i] = lit_refill(&ip[i], b[i], last, end);
         if (i == 7)
             last7 = (unsigned int)(ip[7] - src);
     }
@@ -392,6 +396,7 @@ static void ch13(void) {
     fact_num("ch13.s7.last_refill", last7);
     fact_num("ch13.s7.before_end", n - last7);
     fact_num("ch13.s7.tail", n - last7 < 8);
+    fact_num("ch13.refill_room", LIT_REFILL_ROOM);
     fact_num("ch13.last_lit", k);
     fact_num("ch13.last_lit_byte", page[k]);
     fact_num("ch13.extra_first", k + r);

@@ -32,7 +32,7 @@ literal tables that's at least {{ch08.counts4k.lit_min_pages|grp}} pages each. I
 order, so there is no way back to a page.
 @end
 
-@@ 12-23
+@@ 12-24
 How do you find 8 tables when you don't know what kinds of pages there are? With an algorithm called *k-means*.
 It is simple:
 
@@ -45,8 +45,9 @@ It gets better in each round, but it doesn't always find the best solution. It d
 it's done 32 times from different tables, and the best result is used. [Here you
 see](seqlz_lengths.h.html#b223) what came out.
 
-One sentence in the comment is not true any more, "The most used table comes first". Table 1 has more
-pages than table 0. For the format the order doesn't matter.
+For the format the order of the tables doesn't matter. After a new training they are sorted so that each
+is as similar as possible to the one that had its number before. This makes it easy to see what has
+changed.
 @more {#ch-codes--lit-sets-file} Why 8 tables, and not 1 or 64?
 More tables always make the pages smaller, but it's less and less. A single table already gets more than
 half of what 64 can do, and with 8 it's nearly 90%
@@ -58,7 +59,7 @@ page that's not in the cache got slower, and it wasn't worth it
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8)).
 @end
 
-@@ 24-26
+@@ 25-27
 The header has the data, and this file makes sure that it's in the program only once. The kernel
 includes the header directly.
 @more {#ch-codes--fixed} Why aren't the tables made for each device?

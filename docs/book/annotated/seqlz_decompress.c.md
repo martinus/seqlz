@@ -47,10 +47,9 @@ Here is the argument, for any bytes and any `src_len`:
   the length of each copy.
 - **Time.** Each round of the loop writes a match of at least 4 bytes, so after {{ch14.max_rounds}}
   rounds the page is full. A page's own table at level 3 has a
-  [bound](seqlz_decompress_literals.c.html#b174) as well.
-- **Things C does not define.** No shift is by 64 or more. In this file no pointer is ever made that
-  points outside of its buffer, also not one that is only compared. The literal decoder is less strict:
-  in a damaged page the pointer of a stream can end up behind the input, but nothing is read through it.
+  [bound](seqlz_decompress_literals.c.html#b194) as well.
+- **Things C does not define.** No shift is by 64 or more, and no pointer is ever made that points
+  outside of its buffer, also not one that is only compared.
 @assert ch14.max_rounds == 1024
 
 An argument like this can be wrong, so there are other checks too. [Fuzzers](#ch-zram-glue--fuzzing) ran
