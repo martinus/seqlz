@@ -31,8 +31,9 @@ The panels in this file use one example, the **page of letters**: {{ch11.letters
 `etaoinshrdlu` and the space, and after that only zeros. It starts with `{{ch11.first24}}`.
 
 The matcher finds a single match, all the zeros. So there are {{ch11.n}} literals, and just {{ch11.bs}}
-bytes of bitstream. Level 2 makes {{letters.coded.len}} bytes out of {{letters.len}}. Level 3 gets the
-same result, because so few literals are not enough for a table of its own.
+bytes of bitstream. Level 2 makes {{letters.coded.len}} bytes out of {{letters.len}}. Level 3 needs just
+as many, because so few literals are not enough for a table of its own. But it looks at other literals
+to choose, and takes table {{ch11.full.set}}.
 @assert ch11.n == ch11.letters + 1 and ch11.off == 1
 
 <figure class="diagram">
@@ -826,8 +827,8 @@ text page](#ch-literals-enc--own), some of them:
 In the last column, `l` and `u` are one bit shorter than at first. How this happens comes in [the next
 block](#ch-literals-enc--repair).
 
-`q > OWN_GAIN_MAX` and the like are only for rounding errors, and for very rare bytes which would need
-more than 10 bits. They get 10, as the decoder's table can't do more.
+The limits of `q` are only for rounding errors, and for very rare bytes which would need more than 10
+bits. They get 10, as the decoder's table can't do more.
 @end
 
 @@ 759-782

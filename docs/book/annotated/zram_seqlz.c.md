@@ -362,8 +362,8 @@ compare this line.
 | --- | --- |
 | `format` | `clang-format` 21.1.8 on every `.c`, `.h` and `.cpp` |
 | `test` | `seqlz_test` built 3 ways: gcc debug with sanitizers, clang release, gcc release on arm64 |
-| `fuzz` | `fuzz/smoke.sh 60` with ASan and UBSan, and with MSan |
-| `same-bytes` | `test/seqlz_endian.c` on x86-64, 32-bit x86 and s390x, outputs diffed |
+| `fuzz` | `fuzz/smoke.sh 60` with ASan and UBSan, also built with only levels 1 and 2, and with MSan |
+| `same-bytes` | `test/seqlz_endian.c` on x86-64, 32-bit x86 and s390x, outputs diffed; the generated tables on s390x; `test/levels.sh` with gcc and clang |
 | `docs` | `tools/seqlz-ref/check.sh` and `tools/check-links.py` |
 | `book` | this book, `docs/book/build.py --check` and `lint.py`; `pages` publishes it from `main` |
 | `kernel-port` | `check.sh` for x86-64 (gcc), arm64, arm and s390 (clang) |
@@ -392,9 +392,10 @@ seqlz doesn't need one: its tables already know what a typical page looks like. 
 the kernel [it's an error](book:#ch-zram-glue--backend-params).
 @more {#ch-zram-glue--head} Couldn't a dictionary have better tables?
 That was the idea once. Someone could train tables with the pages from their own phone, and give them to
-zram. But when it was measured, this [saved too little](#ch-codes--fixed). So the tables are fixed, and
-this has a big advantage: a page can always be read, and nobody has to know with which tables it was
-written.
+zram. But when it was measured, this [saved too
+little](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are).
+So the tables are fixed, and this has a big advantage: a page can always be read, and nobody has to know
+with which tables it was written.
 @end
 
 @@ 10-17

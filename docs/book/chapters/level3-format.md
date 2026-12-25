@@ -111,7 +111,8 @@ is only {{own.text.dbytes}} bytes:
 The space, `l` and `u` get 3 bits, the other letters 4. A literal takes {{own.enc.bits_per_lit}} bits now, where the best fixed table needed {{own.enc.set_bits_per_lit}}.
 @assert own.text.clen["20"] == own.text.clen["6c"] == own.text.clen["75"] == 3 and own.text.b_bytes == ch04.text.b_bytes
 
-This page is an ideal case. A real page with a table of its own has a description of 60 to 120 bytes.
+This page is an ideal case. A real page with a table of its own mostly has a description of 40 to 100
+bytes.
 
 ### What it costs to read
 

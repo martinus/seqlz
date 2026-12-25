@@ -8,7 +8,7 @@ build time, and writes the finished tables [as C code](book:#ch-codes--kernel). 
 fast. What matters is that a table is never wrong, because a wrong table is found only when the pages
 are already broken. That's why there are more checks here than one would expect.
 
-All of it is a single idea, used four times:
+All of it is a single idea, used for each kind of table. In the order of the file:
 
 1. [`first_codes()`](#b24) finds the first code of each length, and checks that the lengths make sense.
 2. [`build_token()`](#b58) gives each symbol its code, and fills the part of the decode table that

@@ -64,6 +64,7 @@ level 2 run, and don't know that anything is different.
 The [deltas](book:#ch-format--deltas) are not handled here. This file only reads which kind it is and
 passes it on. The bytes to add are bytes of the page, and [only the main loop has
 them](seqlz_decompress.c.html#b220).
+
 ## The stream reader
 
 @@ 1-14
@@ -282,7 +283,8 @@ checks have moved out of the loop. All together, building a table takes about a 
 @@ 225-239
 A bit reader for just one stream. It works like [the one for the
 sequences](seqlz_decompress.c.html#b149), and refills when there are fewer than 16 bits, the most that
-one step can use.
+one step can use. The mask clears the bits that are loaded but not counted yet. The reader for the
+sequences leaves them in, as the next refill writes the same bits again.
 @anim ownread The loop, one lookup per step, on two real pages
 
 @@ 240-258
@@ -304,10 +306,10 @@ again two shifts, by 1 and by 63.
 @@ 259-273
 The normal case: one lookup, up to two lengths.
 
-There is a small trap. The first length can be the last one of the whole table. Then what comes after it
-are just zeros that fill the byte, and must not be read as a second length. But a branch for that would
-be hard to predict. So the second length becomes "none", and the code runs as always: the byte goes into
-row 11, where nobody looks, and nothing is counted.
+There is a small trap. The first length can be the last one of the whole table. Then the zeros that fill
+the byte come after it, and after them already the first stream. This must not be read as a second
+length. But a branch for that would be hard to predict. So the second length becomes "none", and the
+code runs as always: the byte goes into row 11, where nobody looks, and nothing is counted.
 @more {#ch-literals-dec--the-loop-up-to-two-lengths-per-lookup} Example: the table of the text page, step by step
 | step | `top` | `quad[top]` | what the step does | `b` | `space` |
 | --- | --- | --- | --- | --- | --- |
@@ -359,8 +361,8 @@ The page has its own table, so build it now. The two tables needed for that are 
 real swap-in they are probably not in the cache.
 @more {#ch-literals-dec--own-table-memory} A surprising place where the table must not be
 There is a lot of memory just waiting: the page that we should fill. Nothing gets written there before
-all literals are decoded. So why not build the table there, and save 2 KiB for each CPU? This was done
-for a while. And it was wrong.
+all literals are decoded. So why not build the table there, and need 2 KiB less for each CPU? This was
+done for a while. And it was wrong.
 
 The page may belong to a program. When it reads from a zram device with `O_DIRECT`, the kernel gives
 zram the program's own buffer, and the page is decompressed directly into it. Another thread of the
@@ -391,7 +393,7 @@ call this.
 @more {#ch-literals-dec--main} Arrays here, variables in the loop
 Most of the code works with the 8 streams as arrays, because it is short and easy to read. Only the main
 loop has everything in single variables, `b0` to `b7`. With an array the compiler wants to store each
-change back into memory. This is a pity to look at, but it makes a difference
+change back into memory. This is not nice to look at, but it makes a difference
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
 @end
 
@@ -409,7 +411,8 @@ came back, with a comment.
 
 @@ 396-446
 The heart of it. Refill all 8 streams, then take 5 literals from each. This is 40 literals, and there
-isn't a single branch in it that depends on the data.
+isn't a single branch in it that depends on the values of the literals. The check for the end of the
+input goes the same way nearly always.
 
 The literals come out in the right order: stream 0 has literal 0, 8, 16, and so on. So in each step 8
 neighbours are written.

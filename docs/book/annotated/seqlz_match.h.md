@@ -181,7 +181,7 @@ They lose for the same reason. The matcher runs at a few cycles per position, an
 can predict what happens next: a miss, then a miss, then a miss. Every better search adds questions like
 "is this one longer than that one?", and the answer depends on the data. So the CPU guesses, is often
 wrong, and one wrong guess costs as much as several positions. Searching harder costs a lot of time for
-2% or 3% of the memory. There are cheaper ways to save that, e.g. in the literals
+2% to 4% of the memory. There are cheaper ways to save that, e.g. in the literals
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
 
 **It has two candidates**, because they are good at different things. The repeat offset finds the next
@@ -383,7 +383,7 @@ It helped in only 2 of 100 matches, and there by a byte or two. But the question
 of them, and before the length could be counted. Without it, `seqlz-2` writes a page 7% faster on the
 phone's big core
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-without-its-step-back-writes-66-faster-on-the-a76-and-1-to-2-in-the-vm-kept)).
-At level 1 the pages got about 1% larger, as there each byte that is not in a match costs 8 bits. How
+At level 1 the pages got up to 1.3% larger, as there each byte that is not in a match costs 8 bits. How
 such a late match looks like is shown [below](#ch-matcher--late).
 @end
 @more {#ch-matcher--lazy} The lazy step that level 3 had

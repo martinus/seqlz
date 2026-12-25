@@ -4,7 +4,7 @@ Parts II to IV explained each function on its own. This chapter takes one page a
 all of them, in the order they run: compressed with `seqlz-2`, stored in zram, and decompressed again.
 If you remember only roughly what each part does, here you can see how they work together.
 
-Every number comes from a small program that calls the real code. It is [at the
+The sequences, the bits and the sizes come from a small program that calls the real code. It is [at the
 end](#ch-trace--program), so you can change the page and watch what happens. Four animations of the book
 use the same page: [the matcher finds the sequences](#stepper-match), [the encoder writes
 them](#f-seqlz_encoder-h-b15), [the cache lines the decoder touches](#anim-lines), and [the decoder
@@ -55,10 +55,11 @@ zram calls `seqlz_compress()` with the page, a buffer of two pages, the work mem
 matcher clears its hash table and starts at position 1 ([why not at 0](#ch-matcher--plan)).
 
 At first it finds nothing. The hash table is empty, and the repeat offset, which is 1 at the start of a
-page, only matches when a byte repeats. At position {{ch16.s.0.ll}} it does, there the zeros of the
-header begin. They go on up to byte {{ch16.e0.zeros_to}}. So the first sequence is {{ch16.s.0.ll}}
-literals and a match of {{ch16.s.0.ml}} bytes with offset {{ch16.s.0.off}}: copy the byte before,
-{{ch16.s.0.ml}} times.
+page, only matches where the same byte comes at least 5 times in a row. The zeros of the header are the
+first such place. They begin at byte 13, so at position {{ch16.s.0.ll}} the byte before is a zero as
+well, and it matches. They go on up to byte {{ch16.e0.zeros_to}}. So the first sequence is
+{{ch16.s.0.ll}} literals and a match of {{ch16.s.0.ml}} bytes with offset {{ch16.s.0.off}}: copy the
+byte before, {{ch16.s.0.ml}} times.
 @assert ch16.s[0].ll == 14 and ch16.s[0].off == 1
 
 ## The encoder writes it down {#ch-trace--emit}
@@ -84,7 +85,7 @@ before, the record before. The offset is a multiple of 8, so it is stored divide
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 150" role="img" aria-label="Three records of the page byte by byte, with literals marked: in record 2 one byte of the pointer, the pid, state, priority and name are literals, the rest is a copy; in record 3 only 7 bytes are literals">
+<svg viewBox="0 0 720 150" role="img" aria-label="Three records of the page byte by byte, with literals marked: in record 2 one byte of the pointer, the pid, state, priority and name are literals, the rest is a copy; in record 3 only 9 bytes are literals">
 <text x="154" y="14" font-size="11" text-anchor="middle">next</text>
 <text x="274" y="14" font-size="11" text-anchor="middle">pid</text>
 <text x="334" y="14" font-size="11" text-anchor="middle">state</text>
@@ -289,7 +290,7 @@ before, the record before. The offset is a multiple of 8, so it is stored divide
 <rect class="fill-sheet" x="184" y="124" width="20" height="14" stroke="currentColor" stroke-width="0.7"/><text x="210" y="135" font-size="11">part of a match</text>
 </svg>
 </div>
-<figcaption>Records 2 and 3, byte by byte, numbers in hex. What is the same as in an earlier record is a copy, only the rest is stored. The last 3 zeros are literals because a match needs at least 4 bytes.</figcaption>
+<figcaption>Records 2 and 3, byte by byte, numbers in hex. Where at least 4 bytes in a row are the same as earlier in the page they are a copy, the rest is stored. This is why the last 3 zeros of record 3 are literals.</figcaption>
 </figure>
 @assert ch16.s[5].pos == 128 and ch16.s[5].ll == 1 and ch16.s[5].ml == 7 and ch16.s[6].ll == 15 and ch16.s[6].ml == 9
 @assert ch16.s[7].pos == 160 and ch16.s[7].ll == 2 and ch16.s[7].ml == 6 and ch16.s[8].ll == 1 and ch16.s[8].ml == 7
@@ -297,13 +298,15 @@ before, the record before. The offset is a multiple of 8, so it is stored divide
 - **Pointers.** All records are close to each other in memory, so the upper bytes of all the pointers
   are the same. One or two low bytes are literals, the others are a match. This is the case in real
   pages as well, and there are a lot of pointers in memory.
-- **Small numbers.** Only the lowest byte of the pid is new. The bytes after it are the same as in the
-  record 3 before, which has the same state. So the offset is {{ch16.s.8.off}}, 3 records.
+- **Small numbers.** In record 3 only the lowest byte of the pid is new. The bytes after it are the same
+  as in record 0, which has the same state. So the offset is {{ch16.s.8.off}}, 3 records. No record
+  before record 2 has its state, so there the pid, the state and the priority are literals.
 - **Names.** `systemd` is new and becomes literals. Of `sshd` the `d` is not a literal: together with
   the zeros after it, it is the same as the end of `systemd`. The matcher has no idea what a name is.
 
 Here are the first 14 sequences and the last 3, with the bits each one takes. `cl` is the offset class,
-and an `e` marks a token that was escaped:
+and an `e` marks a token that was escaped. The columns after that are bits: `code` for the token, the
+second `off` for the offset, `values` for the length values, and `bits` is the sum:
 
 @output ch16-trace 2,4,6,8-23
 
@@ -314,9 +317,9 @@ Look at a few of them:
 - **Sequences 5, 8 and 11** have the same token: one literal, 7 bytes, a multiple of 8. This is a
   pointer or a number with one new byte. In the training pages this was so frequent that the token has a
   code of only {{ch16.s.5.clen}} bits.
-- **Sequence 12** shows what greedy means. The record's name is `kworker/1:2`, and the matcher takes
-  `kworker/` from `kworker/0:1` right away. It does not know if there is something better elsewhere, and
-  does not look.
+- **Sequence 12** takes a part of a name. The record's name is `kworker/1:2`, and the matcher copies
+  `kworker/` from `kworker/0:1`. The match ends at the first byte that is different, and `1:2` becomes
+  the literals of the next sequence.
 - **Sequence 178** is all the zeros at the end, {{ch16.s.178.ml}} bytes in {{ch16.s.178.bits}} bits. The
   offset is 2 and not 1 as you would expect. The matcher takes the position its hash table has, and for
   zeros 2 bytes back is as good as 1.
@@ -356,8 +359,8 @@ tables fits best? [`seqlz_code_literals()`](#ch-literals-enc) finds out with a s
 @output ch16-trace 27-35
 
 You may have expected table 0, as it is the one for text. But a quarter of the literals are not text,
-they are bytes of pointers and pids. Table {{ch16.lt.set}} is a bit worse for the letters and better for
-these.
+they are bytes of pointers, small numbers and names. Table {{ch16.lt.set}} is a bit worse for the
+letters and better for these.
 @assert ch16.lt.set == 3 and 5 * ch16.part[2].lits < 4 * ch16.lits and 3 * ch16.part[2].lits > 2 * ch16.lits
 
 Is it worth it? The [rule](#ch-literals-enc--rule) wants the literals to get at least $\frac{1}{16}$ and
@@ -472,10 +475,10 @@ damaged and the decoder returns an error.
 ## The loop over the sequences {#ch-trace--loop}
 
 **Sequence 0 takes the slow path.** The decoder takes the next 11 bits and looks them up in the token
-table. They start with the escape, so the token itself is in the next {{ch17.escape_bits}} bits. It has
-a length value too, and this is one more lookup. Then the {{ch16.s.0.ll}} literals are copied from the
-work memory, with a single copy of 16 bytes. Copying {{ch16.s.0.ml}} times the byte before is a match
-that overlaps itself, and is done [8 bytes at a time](#ch-dec-basics--copies).
+table. They start with the escape, so the token itself is in the next {{ch17.escape_bits}} bits. Then
+the {{ch16.s.0.ll}} literals are copied from the work memory, with a single copy of 16 bytes. The match
+is too long for the token, so one more lookup reads its length value. Copying {{ch16.s.0.ml}} times the
+byte before is a match that overlaps itself, and is done [8 bytes at a time](#ch-dec-basics--copies).
 
 **Sequence 2 takes the fast path**, like most of them. There is no length value, and enough room in all
 the buffers. So there is one lookup, one copy of 16 bytes for the literal, two of 8 bytes for the match,
@@ -769,8 +772,8 @@ gcc -O2 -Wall -Wextra -I$R/src -o trace trace.c dec_counted.c \
 ::: try Change the page
 Replace the `memcpy()` of the text in `make_page()` with `(void)text;`, and the page has
 {{ch16.nt.lits}} literals, a bitstream of {{ch16.nt.bytes}} bytes, and stays at {{ch16.nt.len}} bytes
-with raw literals: no table saves enough. Change `N_REC`, the names or the pointer step, and watch the
-sequences, the classes and the size class move.
+with raw literals: no table saves enough. Change `N_REC`, the names or the pointer step, and watch how
+the sequences, the offset classes and the length change.
 :::
 
 This page was built for the walk through the code. Do not take its sizes as typical ones, for these

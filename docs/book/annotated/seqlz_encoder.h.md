@@ -278,8 +278,9 @@ How do you write 13 bits to memory? The obvious way is a loop that writes each b
 But the number of complete bytes is different each time, so the loop would be hard to predict.
 
 So this always stores 8 bytes, no matter how many of them count. Then it moves the position by the
-number of complete bytes. The rest was written as well, but is overwritten by the next flush. It is one
-store and no branch, for any number of bits.
+number of complete bytes. The rest was written as well, but is overwritten by the next flush. So it does
+no harm either when there are no bits at all and it stores old ones. It is one store and no branch, for
+any number of bits.
 @anim accum The accumulator, put by put and flush by flush, for a real page
 @more {#ch-encoder--flush} Example: a byte that is written twice
 On [the page of pointers](#ch-matcher--back) the first sequence has {{ch10.ptr.s1.cnt}} bits,
@@ -321,8 +322,9 @@ The entry was made when seqlz was built, in [`build_token()`](seqlz_codes.c.html
 ## encode_seq(), one sequence
 
 @@ 153-167
-Everything here is inlined into the matcher's loop, once for each caller. In the copy for levels 1 and
-2, `with_rec` is `false` and the first block is not there.
+Everything here is inlined into the matcher, and the matcher exists twice: once for levels 1 and 2, and
+once for level 3. In the copy for levels 1 and 2, `with_rec` is `false` and the first block is not
+there.
 
 `top` and `need` prepare the room check: what grows towards the bitstream, and by how much. For levels 1
 and 2 this is simply the literals.
@@ -348,7 +350,7 @@ If the comparison were unsigned, this would be a huge number, the check would sa
 of room, and the encoder would write over its own data.
 
 The first version had exactly this bug. Two pages out of a phone sample could not be decompressed any
-more. There is a test for it now that compresses into buffers of any size
+more, and the test that compresses into buffers of any size failed
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
 @end
 
@@ -506,7 +508,7 @@ do not overlap. They only do when the page nearly fills the buffer.
 
 With an overlap, the copy would overwrite bytes that it still has to read. So it is done in two steps
 there: first turn the bytes around where they are, then move them. It is slower, but it is right, and in
-zram this practically never happens.
+zram, with its buffer of two pages, it never happens.
 @more {#ch-encoder--reverse} 8 bytes turned around with 3 instructions
 Load 8 bytes as little endian, and the byte with the highest address is at the top of the number. Store
 the number as big endian, and the top byte gets the lowest address. So the 8 bytes are now in reverse

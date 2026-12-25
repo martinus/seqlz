@@ -181,11 +181,12 @@ Here is a trap that the project fell into itself. Branch predictors have become 
 4 KiB, all of its branches, from decoding it a single time. So when a benchmark decodes the same page twice, the second time
 is not the time of a decoder. It is the time of a decoder that knows the answer.
 
-On the Ryzen, a page that comes for the first time costs seqlz about 200 wrong guesses, and right after
-that only 90. At 17 cycles each, this explains nearly the whole difference between the benchmark and the real page fault, which had been a riddle
-for a while
+When this was found, a page that came for the first time cost seqlz about 200 wrong guesses on the
+Ryzen, and right after that only 90. At 17 cycles each, this explained nearly the whole difference
+between the benchmark and the real page fault, which had been a riddle for a while
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-A swap-in sees every page once. Since then the project measures it that way: 20 000 different pages, one after the other.
+A swap-in sees every page once. Since then the project measures it that way: 20 000 different pages, one
+after the other.
 
 ### Three ways to get rid of a branch
 

@@ -66,8 +66,8 @@ might be some literals left at the end.
 The matcher without the encoder. The tables were trained with this: run it over all the pages, and count
 what comes out.
 
-`level` doesn't do anything here any more. Level 3 had [its own matcher](#ch-matcher--lazy) until
-December 2026, now all levels use the same.
+`level` is only checked here, it doesn't change the result any more. Level 3 had [its own
+matcher](#ch-matcher--lazy) until December 2026, now all levels use the same.
 
 @@ 64-94
 The encoder without the matcher. With it you can make pages that seqlz itself would never write. They

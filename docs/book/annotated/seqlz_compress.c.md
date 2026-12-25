@@ -32,7 +32,8 @@ In the kernel there are no such two headers. `port.py` pastes their content into
 there nobody else needs it.
 
 @@ 17-34
-This is all of level 1. The three calls are inlined, so what comes out is a single large loop.
+This is all of level 1. The start of the encoder and the matcher are inlined, so the work is a single
+large loop. `encoder_finish()` runs once, after it.
 
 The check at the start is there because the encoder always wants to have some room left, and with less
 than this it could not even begin. The comment tells you why it is here and not in the caller, where it

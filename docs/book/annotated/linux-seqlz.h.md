@@ -8,7 +8,7 @@ to bring it. For zram this is important. It compresses pages because there is no
 the worst moment to ask for some.
 @intro 2
 Only the default changes: when level 2 is there, it's the default. And now the decompressor needs
-[memory as well](#b17).
+[memory as well](#b44).
 
 ## Blocks, bounds and work memory
 

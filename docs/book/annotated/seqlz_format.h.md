@@ -155,11 +155,13 @@ all others were a tiny bit longer than necessary.
 
 @@ 126-137
 @anchor ch-header--lengths
-All tables of the format, stored in the shortest possible way: only the length of each code. The [codes
-themselves follow from that](book:#ch-compression--canonical-codes), and so does everything else.
+The three tables that every page needs, stored in the shortest possible way: only the length of each
+code. The [codes themselves follow from that](book:#ch-compression--canonical-codes), and so does
+everything else.
 
-These lengths can never change. If they did, no page that was written before could be read any more. For
-zram this is no problem because its pages don't survive a reboot, but there might be other users.
+If these lengths change, no page that was written before can be read any more. For zram this is no
+problem, because its pages don't survive a reboot. Anyone who stores pages for longer has to keep the
+old lengths.
 @anim table From code lengths to a decode table and back
 
 ## Offset classes

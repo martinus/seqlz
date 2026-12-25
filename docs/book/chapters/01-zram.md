@@ -117,13 +117,12 @@ the background, and nobody notices if it takes a microsecond longer. Only when m
 different: a page is read back inside a page fault, always, and the program that touched it stands still
 until the last byte is there. So for the same number of microseconds, reading hurts more than writing.
 
-There is a second difference, and it is easy to miss. The page was swapped out *because* nobody used it.
-So its compressed bytes are in none of the CPU's caches when it is needed again, and neither are, most of the
-time, the tables of the decoder. Every first access to them goes to RAM and takes about as long as a few hundred
-instructions. A benchmark that decodes the same page in a loop never sees this, as after the first
-round everything is in the cache. What counts for zram is the **cold read**, and the decoder of seqlz has
-several parts that only make sense when you think of a cold cache. [Chapter 3](#ch-cpu--cache) comes back
-to it.
+There is a second difference, and it is easy to miss. The page was swapped out *because* nobody used it. So its
+compressed bytes are in none of the CPU's caches when it is needed again, and neither are, most of the time, the
+tables of the decoder. Every first access to them goes to RAM and takes about as long as 1000 instructions. A
+benchmark that decodes the same page in a loop never sees this, as after the first round everything is in the
+cache. What counts for zram is the **cold read**, and the decoder of seqlz has several parts that only make
+sense when you think of a cold cache. [Chapter 3](#ch-cpu--cache) comes back to it.
 
 ::: measured The codec is only half of a swap-in
 A swap-in is more than decompression: the CPU enters the kernel, the kernel finds the swap entry, gets a free page
@@ -365,11 +364,13 @@ is always how many bytes a change saves for the time it adds, and whether a neig
 already the cheaper way to get the same.
 
 ::: warn A benchmark that reads each page several times is too kind to the decoder
-Reading a page again and again trains the CPU's branch predictor on that very page
-([chapter 3](#ch-cpu--branches)). In a real swap-in each page is seen once, and `seqlz-2` then guesses
-about 110 branches more wrong per page
-([explored-designs.md, "The decoder in a fault, found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-The times above are of real page faults, so they have this in them. Older numbers in the repository often do not.
+Reading a page again and again trains the CPU's branch predictor on that very page ([chapter
+3](#ch-cpu--branches)). In a real swap-in each page is seen once, and when this was found, on 7th
+October 2026, `seqlz-2` guessed about 110 branches more wrong per page ([explored-designs.md, "The
+decoder in a fault,
+found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+The times above are of real page faults, so they have this in them. Older numbers in the repository
+often do not.
 :::
 
 ## What zram's demands lead to {#ch-zram--consequences}

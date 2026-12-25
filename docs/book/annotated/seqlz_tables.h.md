@@ -271,14 +271,14 @@ For the encoder it is `{{ch07.lit_e.enc}}`.
 
 @@ 119-127
 Which of the 8 tables is the best for a page? For that one has to add up the code lengths of the
-literals, for each table. But the encoder needs only one addition per literal, because all 8 lengths are
-packed into one number.
+literals, for each table. But the encoder needs only one addition for each literal it looks at, because
+all 8 lengths are packed into one number.
 
 How this is used is explained [in the encoder](book:#ch-literals-enc--lanes).
 @more {#ch-internal--lit-cost} Example: two literals, one addition
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 170" role="img" aria-label="The lit_cost words of bytes 0x00 and 0x65, eight 8-bit lanes each, and their sum, where lane 3 is the smallest">
+<svg viewBox="0 0 720 170" role="img" aria-label="The lit_cost words of bytes 0x00 and 0x65, eight 8-bit lanes each, and their sum, where lane 4 is the smallest">
   <g font-size="11">
     <text x="230" y="16" text-anchor="middle">table 7</text>
     <text x="290" y="16" text-anchor="middle">table 6</text>
@@ -400,7 +400,7 @@ The two for length values.
 | `token.enc` | {{ch07.off.token_enc}} | {{ch07.size.token_enc}} | encoder, every sequence |
 | `lit[0]` to `lit[7]` | {{ch07.off.lit|grp}} | $8 \times {{ch07.size.lit_table}} = {{ch07.size.lit|grp}}$ | decoder: one `decode`; encoder: one `enc` |
 | (padding) | {{ch07.off.pad|grp}} | {{ch07.pad}} | |
-| `lit_cost` | {{ch07.off.lit_cost|grp}} | {{ch07.size.lit_cost}} | encoder, every literal |
+| `lit_cost` | {{ch07.off.lit_cost|grp}} | {{ch07.size.lit_cost}} | encoder, for a sample of the literals |
 | `own` | {{ch07.off.own|grp}} | {{ch07.size.own}} | encoder and decoder, a page's own table |
 | `ll` | {{ch07.off.ll|grp}} | {{ch07.size.value_table}} | both, for long literal runs |
 | `ml` | {{ch07.off.ml|grp}} | {{ch07.size.value_table}} | both, for long matches |

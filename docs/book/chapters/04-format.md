@@ -233,10 +233,11 @@ sequence needs no token, and a page of nothing but literals has no bitstream at 
 
 In the example it is 0 literals for 0 bytes: the match of `z` reached the end of the page.
 
-There is a second rule for the end. The bits have to end where the bytes of the page end: fewer than 8 bits may be left over, all of them 0.
-This is not needed to decode anything. It is there because zram has no checksum. When a page was damaged, the decoder reads wrong tokens, and it is very unlikely that
-it then uses up exactly all literals, fills exactly 4096 bytes, and stops exactly at the last bit. So the strict end finds most damage, with one comparison per
-page and no additional byte.
+There is a second rule for the end. The bits have to end where the bytes of the page end: fewer than 8 bits may be left over, all of them 0. This is
+not needed to decode anything. It is there because zram has no checksum. When a page was damaged, the decoder reads wrong tokens, and it is very
+unlikely that it then uses up exactly all literals, fills exactly 4096 bytes, and stops exactly at the last bit. So the strict end finds a good part
+of the damage to the tokens, with one comparison per page and no additional byte. It is no checksum, though: a wrong literal is just a wrong byte in
+the page, and nobody notices.
 
 ## The example, bit by bit {#ch-format--byte-by-byte}
 

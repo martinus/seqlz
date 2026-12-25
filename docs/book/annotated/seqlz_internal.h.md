@@ -318,7 +318,7 @@ of the input [the copy has to be careful](seqlz_decompress.c.html#b36).
 @@ 126-139
 A page is swapped in every now and then, and in between other programs use the cache. So when the
 decoder starts, its tables are probably not in the cache. Each line has to come from memory, which takes
-as long as a few hundred instructions.
+about as long as 1000 instructions.
 
 The trick is to ask for all lines at once. The memory can deliver many of them at the same time, but
 only if it is asked in time.
@@ -355,8 +355,9 @@ Why the last `prefetch(end - 1)`? A table of 2048 bytes has 32 cache lines, but 
 exactly at the beginning of one. If it starts in the middle it touches 33, and the loop would miss the
 last.
 @more {#ch-dec-basics--end-line} Can't the tables simply be aligned?
-They could, but then everyone who allocates them has to do it right too. The tests and tools use
-`malloc()`, which doesn't guarantee it. One more prefetch per table is simpler.
+They could, but it is not enough to align the whole struct. The literal and the length tables don't
+start at a multiple of 64 inside of it, so each of them would need its own padding. One more prefetch
+per table is simpler.
 @assert ch12.ml.mod == ch12.ll.mod and ch12.tok.mod == 0 and ch12.ll.last_entry - ch12.ll.first_extra + 1 == ch12.ll.tail and ch12.lit.last_entry - ch12.lit.first_extra + 1 == ch12.lit.tail and ch12.lit.mod % 8 != 0
 
 It is also not very important. The last entries of a table belong to the longest codes, and these are
@@ -373,7 +374,7 @@ From here on, everything is for coded literals.
 ## Coded literals
 
 @@ 159-165
-Coding must save at least that many bytes, plus 1/16 of the literals. Otherwise the page is better off
+Coding must save more than that many bytes plus 1/16 of the literals. Otherwise the page is better off
 with raw ones. The number was [found by measuring](book:#ch-literals-enc--51).
 
 E.g. 1000 literals may take at most {{ch11.ex.1000.l2}} bytes when they are coded, and 100 literals at

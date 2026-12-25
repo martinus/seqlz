@@ -48,8 +48,9 @@ Here is the argument, for any bytes and any `src_len`:
 - **Time.** Each round of the loop writes a match of at least 4 bytes, so after {{ch14.max_rounds}}
   rounds the page is full. A page's own table at level 3 has a
   [bound](seqlz_decompress_literals.c.html#b174) as well.
-- **Things C does not define.** No shift is by 64 or more, and no pointer is ever made that points
-  outside of its buffer, also not one that is only compared.
+- **Things C does not define.** No shift is by 64 or more. In this file no pointer is ever made that
+  points outside of its buffer, also not one that is only compared. The literal decoder is less strict:
+  in a damaged page the pointer of a stream can end up behind the input, but nothing is read through it.
 @assert ch14.max_rounds == 1024
 
 An argument like this can be wrong, so there are other checks too. [Fuzzers](#ch-zram-glue--fuzzing) ran
@@ -99,6 +100,9 @@ Both functions write in steps of 16 bytes, and so past the last literal. This is
 everywhere else in this file, and it is safe for the same reasons. The fast path has enough room, and
 `undelta_literals()` takes the larger steps only where the page has 15 more bytes. What gets written
 there is garbage, and the match and the next sequences overwrite it before anyone reads it.
+
+And what about the start of the page, where nothing is `dist` bytes before? `undelta_literals()` starts
+at the first literal that has such a byte, and the ones before it stay as they are.
 @end
 
 ## Copies
@@ -368,7 +372,7 @@ way round. The bitstream has only {{ab.b.bytes}} bytes, so a single refill byte 
 @end
 
 @@ 191-197
-Taking bits is a shift and a subtraction. The cast is what lets `count` go below zero.
+Taking bits is a shift and a subtraction. `count` is an `int`, so it can go below zero.
 
 @@ 198-219
 A token can only say "15 literals or more". How many more follows as a [length
@@ -452,7 +456,7 @@ Then steps of 16 bytes, if there is room also past the last literal. This way th
 remaining bytes, which would run a different number of times for each sequence.
 @more Is the byte `dist` back always finished?
 It has to be, otherwise we would add a delta instead of a byte. It is either before this sequence, and
-then it was finished some time ago. Or it is a literal of this same sequence, and then a previous step
+then it was finished some time ago. Or it is a literal of this same sequence, and then a previous word
 has just finished it, as the loop goes forward.
 
 This is also why the distance is never below 4, the size of the smallest word.
@@ -496,9 +500,9 @@ one through `copy_undelta_fast()`.
 @anim undelta The first bytes of the page of counters, one copy, `add4()`, byte or match per step: the deltas copied into the page, the bytes 4 before added back word by word, then the fast path's 16 bytes, read from the scratch. Every byte is one the real `seqlz_decompress()` had in the page at that step, recorded with a hook on its `add4()`, or a delta still in the scratch.
 @end
 @more {#ch-literals-dec--undelta-cost} What the deltas cost
-More than one would expect from so few literals. Each word needs bytes that the word before it has just
-written, so the words can't run at the same time. And the additions are done for 16 bytes, also when
-there is just one literal.
+More than one would expect from so few literals. With a small distance each word needs bytes that the
+word before it has just written, so the words can't run at the same time. And the additions are done for
+16 bytes, also when there is just one literal.
 
 Two changes made it better, and both removed branches: steps of 16 bytes instead of a loop over what is
 left, and picking the distance once for the whole page
@@ -568,7 +572,8 @@ So two sequences always fit, with a few bits to spare. An escaped token needs 12
 its own refill.
 
 After a slow sequence we can't be sure about the 56 bits. This is why the slow path sets `skip` to 0:
-the next fast sequence starts with a refill.
+the next fast sequence starts with a refill. The bits of that sequence itself are there, because
+`next_token()` has checked for them.
 @end
 @more {#ch-decode--refill-branch} A branch that only looked harmless
 The check "are there still 23 bits left" was here before. It saves a load, and in the kernel it had made
@@ -584,7 +589,7 @@ For one loop on all CPUs [that was accepted](#ch-decisions--one-loop-for-all-cor
 @end
 
 @@ 409-416
-How much room does the fast path need? If these are known, a single comparison for each buffer is
+How much room does the fast path need? Once this is known, a single comparison for each buffer is
 enough, and no copy has to check anything.
 
 The price is that everything near the end of the page has to go through the slow path. That's only the

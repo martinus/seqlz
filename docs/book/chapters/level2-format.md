@@ -10,8 +10,9 @@ one of **8 fixed tables**, the literals are in **8 streams**, and they are coded
 
 ## A choice of 8 tables {#ch-format--tables2}
 
-One fixed table for all literals would be a bad compromise, as the literals of a text and those of machine code have little in common. A table made for each page fits best, but
-the page has to describe it, and that takes 60 bytes or more. In between are 8 trained tables, and the page says in 3 bits which one it uses.
+One fixed table for all literals would be a bad compromise, as the literals of a text and those of machine code have little in common. A table made
+for each page fits best, but the page has to describe it, and that takes 40 bytes or more. In between are 8 trained tables, and the page says in 3
+bits which one it uses.
 
 The tables were trained in groups: pages whose literals look alike went into one group, and each group got the best code for all of its literals. So there is one that is good for
 text, one for data with many zeros, and so on. Nobody decided that by hand. The compressor tries them all and takes the one with the fewest bits, and thanks to a
