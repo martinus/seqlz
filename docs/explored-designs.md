@@ -412,7 +412,10 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 - 2026-12-24 **measurement** [Neighbouring pages that come back together](#neighbouring-pages-that-come-back-from-swap-together-on-the-mi-9t-30-of-4-and-105-of-16-in-the-app-that-is-opened-26-and-77-in-the-rest): Mi 9T, 25 apps, 3 runs with seqlz-3. Of blocks wholly in swap the opened app used 3.02 of 4 pages (16 KiB), 5.50 of 8, 10.51 of 16 (64 KiB), the rest of the system 2.64, 4.44, 7.69. Break-even with the PC's fault times for seqlz-2: 2.7 and 9.0. Code: tools/phone-apps/nbr.c, nbr.py, NBR=1 run.sh. Now: current. Untried: large folios on a phone; other codecs.
 - 2026-12-24 **measurement** [Swap-in of 16 and 64 KiB in one fault, prefetch of the next page](#swap-in-of-16-and-64-kib-in-one-fault-13-to-20-times-as-fast-per-page-as-4-kib-for-every-codec-if-all-pages-are-used-the-next-pages-prefetch-not-worth-it): Kernel VM, cold, us per page at 4 / 16 / 64 KiB per fault, desktop dump: lz4 3.36 / 2.14 / 1.75, seqlz-2 4.12 / 2.75 / 2.32, seqlz-3 4.27 / 2.89 / 2.47, zstd 3 6.79 / 5.36 / 4.86. Next page's compressed data prefetched: -1.1 to +1.4% cold, 1 to 5% slower in cache; Mi 9T A76 up to 3% slower, A55 4 to 6% faster with seqlz-2, but no more than the page's own prefetch gives (5 to 7%): not kept. Code: MODE=folio of tools/zram-vm/run.sh, folio.py, tools/zram-phone/prefetch/. Now: current. Untried: the page's own prefetch on in-order cores only, in the backend.
-- 2026-12-23 **measurement** [The app test, 10 runs per codec](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4): Mi 9T, 25 apps, 48 counted launches per run, about the same RAM for zram (666 to 694 MiB, seqlz-3 the least). lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3 per run: cold launches 41.4 / 43.7 / 23.6 / 16.0 / 7.8 / 16.3; kills 221 / 236 / 161 / 124 / 95 / 130; mean launch 1266 / 1319 / 952 / 820 / 716 / 1011 ms; kswapd 231 / 228 / 226 / 204 / 203 / 326 s; direct reclaim 2.3 / 2.5 / 2.6 / 1.8 / 2.5 / 15.5% of the freed pages. seqlz-3 against zstd 3: mean launch p = 0.010, cold p = 0.11. 4 of the 10 runs added after results were seen. Code: tools/phone-apps/. Now: current. Untried: a smaller hog; if zstd's time or its bytes lose the apps.
+- 2026-12-25 **measurement** [The app test, 20 runs per codec](#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4): Mi 9T, 25 apps, 1536 MiB locked, the 10 runs again and both together. lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3 over 20 runs: cold launches of 48 42.5 / 43.9 / 22.2 / 16.1 / 6.0 / 11.4; kills 231 / 242 / 157 / 128 / 99 / 121; mean launch 1272 / 1297 / 921 / 804 / 682 / 894 ms; kswapd 230 / 223 / 217 / 205 / 199 / 310 s. seqlz-3 against zstd 3 mean launch p = 0.001 in the new runs, <0.001 in all, gap 295 then 129 ms; seqlz-2 and zstd 3 not told apart. Code: tools/phone-apps/. Now: current.
+- 2026-12-24 **measurement** [Why zstd 3 opens apps slower than seqlz-3](#why-zstd-3-opens-apps-slower-than-seqlz-3-on-the-mi-9t-its-time-and-its-bytes-the-bytes-about-a-third-of-it-the-split-not-settled): Mi 9T, app test, 1536 MiB locked. Mean launch seqlz-3 / with zstd's bytes / zstd 3: 605 / 665 / 778 ms, 6 runs each; bytes 0.35 of the gap, 95% 0.04 to 0.87. seqlz-3 / slowed / zstd 3: 675 / 762 / 885 ms, 4 runs, the slowed one not as slow as zstd in the real test. Code: tools/zram-phone/glue-pad.patch, glue-slow.patch, tools/phone-apps/compare.py. Now: current. Untried: zstd with less work memory.
+- 2026-12-24 **measurement** [The app test with 1280 MiB locked](#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123): Mi 9T, 6 runs per codec, lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3: mean launch 1115 / 1123 / 845 / 663 / 645 / 751 ms, cold launches of 48 40.2 / 41.8 / 19.3 / 6.3 / 4.7 / 6.3, kswapd 209 / 191 / 198 / 179 / 184 / 266 s. seqlz-3 against zstd 3 mean launch p = 0.012, against seqlz-2 0.69. Flight mode swaps a third as much, codecs alike, not used. Code: tools/phone-apps/. Now: current.
+- 2026-12-23 **measurement** [The app test, 10 runs per codec](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4): Mi 9T, 25 apps, 48 counted launches per run, about the same RAM for zram (666 to 694 MiB, seqlz-3 the least). lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3 per run: cold launches 41.4 / 43.7 / 23.6 / 16.0 / 7.8 / 16.3; kills 221 / 236 / 161 / 124 / 95 / 130; mean launch 1266 / 1319 / 952 / 820 / 716 / 1011 ms; kswapd 231 / 228 / 226 / 204 / 203 / 326 s; direct reclaim 2.3 / 2.5 / 2.6 / 1.8 / 2.5 / 15.5% of the freed pages. seqlz-3 against zstd 3: mean launch p = 0.010, cold p = 0.11. 4 of the 10 runs added after results were seen. Code: tools/phone-apps/. Now: run again, 20 runs per codec in "The app test with 20 runs per codec" (25 Dec), which has the numbers to quote; a smaller hog and zstd's time against its bytes measured on 24 Dec.
 - 2026-12-22 **measurement** [The app test with today's seqlz-2](#the-app-test-again-with-todays-seqlz-2-32-cold-launches-in-3-runs-against-132-of-lz4-as-many-apps-kept-as-zstd-3-for-37-less-kswapd-time): Mi 9T, 25 apps, 3 runs per codec, 50 launches per run, disksize scaled to lzo's RAM at 2.5 GiB. Cold launches lz4 43/45/44, seqlz-2 11/6/15, zstd 3 11/7/11; killed processes 273 / 119 / 108 per run; kswapd 219 / 213 / 340 s; mean launch 1291 / 721 / 908 ms. zram's RAM 661 / 746 / 743 MiB, not equal; lz4 with 787 MiB still 44 cold. Code: tools/phone-apps/, unchanged. Now: 10 runs per codec, about equal RAM, all levels on 23 Dec ([10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
 - 2026-10-19 **measurement** [Write time on the Mi 9T by part, where zram runs](#write-time-on-the-mi-9t-by-part-and-where-zram-runs-there-level-1s-gap-to-lz4-is-the-encoders-arithmetic-96-of-the-writes-on-the-a76): harness, p3, write µs A55 / A76: lz4 16.9 / 7.63, seqlz-1 23.4 / 8.21, seqlz-2 27.2 / 8.48, seqlz-3 38.6 / 13.72. Level 1's matcher takes lz4's whole compress; the encoder about 65 to 74 instructions per sequence (5.8 / 1.3 µs), no cheaper as a second pass, a byte format or with fewer offset classes. zramlog of 17 Oct: 96% of the writes on the A76 (kswapd), 65% to 69% of the reads; weighted, write + 0.73 read seqlz-1 +11%, seqlz-2 +21%, seqlz-3 +76% over lz4. Killed: offset classes 1, 4, 5 removed, XOR literals against the last offset, 32-bit hash, sampled table choice. Code: offline, ~/seqlz-corpus/research/2026-10-17-tools/night/. Now: current. Untried: the Pixel 9a's core mix; 4 sub-histograms and level 3 without lit_cost().
 - 2026-10-23 **measurement** [Pixel 9a again with level 3's deltas](#the-pixel-9a-again-with-level-3s-deltas-seqlz-3-8-below-zstd-3-in-63-to-68-of-its-time): NDK r30 harness, X4 / A720 / A520, p3, `write + 0.73 * cold read`: level 3 10.57 / 12.94 / 40.79 µs at 874.9 bytes per page, `zstd` 3 16.75 / 19.13 / 65.16 at 951.4, `lz4` 5.52 / 6.26 / 14.92, `seqlz-1` 5.53 / 6.77 / 21.66, `seqlz-2` 6.27 / 7.81 / 25.29. Code: main 2d99419, tools/plot-cores.py a row per core. Now: Numbers again on 1 Nov with `c8f8c3f` ([1st November](#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts)). Untried: zram in the Pixel's kernel.
@@ -3842,9 +3845,156 @@ is why the app stands first. `seqlz-3` was the only codec.
 A first run is not counted: `nbr` then kept an entry for every page of each 2 MiB, 220 MB locked during a
 launch, and 32 of the launches were cold. It keeps the swapped pages only since, 13 to 14 MB.
 
+## The app test with 20 runs per codec: 6.0 cold launches of 48 with `seqlz-3`, 11.4 with `zstd` 3, 16.1 with `seqlz-2`, 43.9 with `lz4`
+
+Status: measurement, 2026-12-25. Now: current.
+
+*Do the results of [the 10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4) come again? Yes, 10 more runs per codec have the same order: `seqlz-3`
+opens apps faster than `zstd` 3 (p = 0.001) and `seqlz-2` (p = 0.019), and all levels are far ahead of `lz4` and `lzo`. The gap to `zstd` 3 is smaller than
+before, 129 ms per launch instead of 295. Over all 20 runs it is 212 ms, 95% interval 138 to 296, and `seqlz-3` was faster in 18 of 20 repetitions.*
+Code: `tools/phone-apps/run.sh`, `compare.py`.
+
+**Setup** as for the 10 runs, with the same modules, disksizes and 1536 MiB locked, 23:06 on 24 Dec to 18:40 on 25 Dec. The rules were written down before
+the first run: 10 repetitions whatever the numbers say in between, first the new runs alone, then all 20, with p values from runs shuffled within each series only.
+YouTube and YouTube Music had updated themselves between the two series. No launch hung this time.
+
+| mean of the new 10 runs | `lzo` | `lz4` | `seqlz-1` | `seqlz-2` | `seqlz-3` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| cold launches of 48 | 43.5 | 44.1 | 20.9 | 16.3 | 4.3 | 6.6 |
+| range of the runs | 41-45 | 43-45 | 7-34 | 2-31 | 0-13 | 2-14 |
+| processes killed or died | 241 | 249 | 154 | 133 | 102 | 111 |
+| all launches, mean | 1278 ms | 1274 ms | 891 ms | 787 ms | 649 ms | 777 ms |
+| all launches, median | 1041 ms | 1039 ms | 735 ms | 680 ms | 581 ms | 638 ms |
+| kswapd CPU | 230 s | 218 s | 208 s | 205 s | 195 s | 294 s |
+| share of direct reclaim in the freed pages, rounds 2 and 3 | 2.1% | 1.7% | 2.0% | 2.4% | 2.4% | 11.6% |
+| zram's `mem_used` at the end | 673 MiB | 684 MiB | 682 MiB | 676 MiB | 668 MiB | 679 MiB |
+
+| mean of all 20 runs | `lzo` | `lz4` | `seqlz-1` | `seqlz-2` | `seqlz-3` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| cold launches of 48 | 42.5 | 43.9 | 22.2 | 16.1 | 6.0 | 11.4 |
+| range of the runs | 26-45 | 39-45 | 6-37 | 2-35 | 0-22 | 0-39 |
+| processes killed or died | 231 | 242 | 157 | 128 | 99 | 121 |
+| all launches, mean | 1272 ms | 1297 ms | 921 ms | 804 ms | 682 ms | 894 ms |
+| range of the runs | 988-1458 | 1180-1593 | 650-1187 | 610-1146 | 542-954 | 671-1536 |
+| all launches, median | 1058 ms | 1079 ms | 750 ms | 670 ms | 585 ms | 708 ms |
+| kswapd CPU | 230 s | 223 s | 217 s | 205 s | 199 s | 310 s |
+
+Cold launches of the new runs, in the order of the repetitions:
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lzo` | 43 | 44 | 45 | 43 | 42 | 44 | 44 | 44 | 45 | 41 |
+| `lz4` | 45 | 45 | 43 | 44 | 45 | 43 | 43 | 44 | 44 | 45 |
+| `seqlz-1` | 7 | 13 | 29 | 8 | 24 | 33 | 16 | 34 | 22 | 23 |
+| `seqlz-2` | 25 | 12 | 8 | 9 | 5 | 24 | 29 | 31 | 18 | 2 |
+| `seqlz-3` | 5 | 3 | 5 | 1 | 2 | 13 | 8 | 5 | 0 | 1 |
+| `zstd` 3 | 3 | 3 | 11 | 3 | 4 | 6 | 14 | 13 | 7 | 2 |
+
+Two-sided permutation tests with 20 000 random shuffles, in brackets the same within the repetitions. Not corrected for the number of pairs.
+
+| p, the new 10 runs | cold launches | kills | mean launch | kswapd CPU |
+| --- | ---: | ---: | ---: | ---: |
+| `seqlz-3` against `zstd` 3 | 0.26 (0.17) | 0.076 (0.054) | 0.001 (0.004) | <0.001 (0.003) |
+| `seqlz-3` against `seqlz-2` | 0.003 (0.002) | 0.008 (0.008) | 0.019 (0.009) | 0.28 (0.27) |
+| `seqlz-2` against `zstd` 3 | 0.018 (0.013) | 0.056 (0.034) | 0.85 (0.82) | <0.001 (0.002) |
+
+| p, all 20 runs | cold launches | kills | mean launch | kswapd CPU |
+| --- | ---: | ---: | ---: | ---: |
+| `seqlz-3` against `zstd` 3 | 0.051 (0.005) | 0.012 (<0.001) | <0.001 (<0.001) | <0.001 (<0.001) |
+| `seqlz-3` against `seqlz-2` | <0.001 (<0.001) | <0.001 (<0.001) | 0.004 (<0.001) | 0.43 (0.29) |
+| `seqlz-2` against `zstd` 3 | 0.16 (0.060) | 0.47 (0.32) | 0.17 (0.091) | <0.001 (<0.001) |
+| `seqlz-2` against `seqlz-1` | 0.061 (0.068) | 0.007 (0.012) | 0.017 (0.024) | 0.098 (0.13) |
+| `lz4` against `lzo` | 0.17 (0.17) | 0.12 (0.14) | 0.46 (0.47) | 0.15 (0.14) |
+
+Every level against `lz4` and against `lzo` has p < 0.001 for the cold launches, the kills and the mean launch, over all 20 runs.
+
+**`zstd` 3 is what moved.** Its mean launch went from 1011 to 777 ms, that of `seqlz-3` from 716 to 649. In the first series 3 of 10 `zstd` runs had more than 30
+cold launches, now none has more than 14. Why is not known. For `seqlz-2` against `zstd` 3 this decides: ahead in the first series, 191 ms per launch, and level in this one, with more
+cold launches. Over all runs they can't be told apart, but `seqlz-2` needs a third less CPU time in `kswapd`.
+
+**Hung launches.** The first series has 6 runs that hung and were repeated. With them in place of their repeats the cold launches of all 20 are 41.5, 43.9, 23.0,
+15.7, 6.0 and 11.6, the mean launches 1256, 1297, 932, 795, 682 and 894 ms, and no verdict changes.
+
+**Time.** 126 runs of 19.6 minutes, the 6 repeats included: 41 hours on the phone.
+
+Not measured: a person using the phone; another phone. The size of the gaps belongs to this setup, as for the 10 runs.
+
+```sh
+tools/phone-apps/compare.py results results-more
+```
+
+## Why `zstd` 3 opens apps slower than `seqlz-3` on the Mi 9T: its time and its bytes, the bytes about a third of it, the split not settled
+
+Status: measurement, 2026-12-24. Now: current.
+
+*In the app test `seqlz-3` opens apps faster than `zstd` 3, and it is both smaller and faster. Which of the two is it? Two
+modules change one at a time. `seqlz-3` with `zstd`'s bytes and its own speed launches apps in 665 ms, `seqlz-3` itself in 605 and
+`zstd` 3 in 778: the bytes are 0.35 of the gap, 95% interval 0.04 to 0.87. `seqlz-3` made slower with its own bytes is between the
+two as well, 762 ms of 675 and 885, but it did not get as slow as `zstd` in the real test. So both count, the time probably more.*
+Code: `tools/zram-phone/glue-pad.patch`, `glue-slow.patch`, for `tools/zram-phone/glue.c`; `tools/phone-apps/compare.py`.
+
+**Setup** as in [the 10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4),
+1536 MiB locked, codecs in turns, 23 and 24 Dec. The rules were written down before each series.
+
+* `seqlz-pad-3` adds 48/1024 to the bytes of every page and drops them before the decoder. Its disksize is `zstd`'s.
+* `seqlz-slow-3` runs an empty loop after every page, so that on 6000 pages of p3 a write and a cold read take `zstd`'s time: 33.6 and
+  21.3 µs on the A76 at 2208 MHz, `zstd` 34.5 and 21.8, `seqlz-3` 12.3 and 9.1.
+
+| mean of the runs | `seqlz-3` | `seqlz-pad-3` | `zstd` 3 | `seqlz-3` | `seqlz-slow-3` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| runs | 6 | 6 | 6 | 4 | 4 | 4 |
+| all launches, mean | 605 ms | 665 ms | 778 ms | 675 ms | 762 ms | 885 ms |
+| range of the runs | 572-681 | 596-766 | 657-969 | 627-757 | 696-858 | 755-992 |
+| cold launches of 48 | 2.3 | 6.3 | 7.0 | 3.8 | 4.8 | 11.5 |
+| processes killed or died | 84 | 101 | 93 | 83 | 103 | 109 |
+| kswapd CPU | 185 s | 201 s | 294 s | 205 s | 252 s | 319 s |
+| pages freed by direct reclaim, rounds 2 and 3 | 2.0% | 2.5% | 11.3% | 2.3% | 5.7% | 13.3% |
+| compressed bytes of the pages in zram | 21.2% | 21.9% | 22.0% | 21.3% | 21.4% | 22.3% |
+
+Mean launch, exact permutation test, in brackets within the repetitions: `seqlz-3` against `zstd` 3 p = 0.004 (0.062) with 6 runs,
+`seqlz-pad-3` against `seqlz-3` 0.061 (0.094) and against `zstd` 3 0.039 (0.125).
+
+**What the two modules are not.** `seqlz-pad-3` had to stay within 5% of `seqlz-3`'s `kswapd` time and is at +8.5%. `seqlz-slow-3` had to get near
+`zstd`'s `kswapd` time and direct reclaim and got 41% and 31% of the way. In the calibration it is as slow as `zstd`, so `zstd` takes longer in the
+real test than on pages in a loop. A guess: its 188 KiB of work memory per CPU are warm in a loop and not between other work. Not measured.
+
+One run of the first series hung (`seqlz-3`, Maps) and was repeated. With the hung run in place of its repeat `seqlz-3` is at 628 ms, the share of
+the bytes at 0.25, its interval from -0.37 to 0.87. In the second one a run of each codec hung on YouTube and was repeated.
+
+Not measured: more runs; `zstd` with less work memory; another phone.
+
+## The app test with 1280 MiB locked instead of 1536: `seqlz-2` and `seqlz-3` equal, 663 and 645 ms per launch, `zstd` 3 751, `lz4` 1123
+
+Status: measurement, 2026-12-24. Now: current.
+
+*Does the order of the codecs hold with less memory pressure? All levels are ahead of `lz4` and `lzo` again (p = 0.002). `seqlz-3` opens
+apps faster than `zstd` 3 (p = 0.012), but keeps no more of them. `seqlz-2` and `seqlz-3` can't be told apart (p = 0.69), so `seqlz-3` pays only when
+memory is tighter than this. In flight mode the phone needs so little memory that no codec matters.* Code: `HOG=1280 tools/phone-apps/run.sh`.
+
+Setup as in [the 10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)
+but for `hog`, the same disksizes, 6 runs per codec as planned before, 23 and 24 Dec:
+
+| mean of 6 runs | `lzo` | `lz4` | `seqlz-1` | `seqlz-2` | `seqlz-3` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| all launches, mean | 1115 ms | 1123 ms | 845 ms | 663 ms | 645 ms | 751 ms |
+| range of the runs | 1022-1197 | 1028-1248 | 632-924 | 587-818 | 588-742 | 690-862 |
+| cold launches of 48 | 40.2 | 41.8 | 19.3 | 6.3 | 4.7 | 6.3 |
+| range of the runs | 35-44 | 38-45 | 4-26 | 0-19 | 1-18 | 2-11 |
+| processes killed or died | 221 | 232 | 145 | 109 | 96 | 102 |
+| kswapd CPU | 209 s | 191 s | 198 s | 179 s | 184 s | 266 s |
+| pages freed by direct reclaim, rounds 2 and 3 | 2.0% | 1.9% | 2.0% | 1.4% | 2.5% | 9.5% |
+
+7 runs hung and were repeated: `seqlz-1` 4, `lzo`, `seqlz-3` and `zstd` 3 one each, on YouTube, Photos, Maps and the gallery.
+
+**Flight mode**, to get rid of the hung launches and of what the network adds to the spread: 11 runs with 1536 MiB locked, online and offline in turns, 24 Dec, stopped before
+the planned 16. Offline 0.9 million pages are swapped out instead of 2.6, and `seqlz-3` and `zstd` 3 launch in 471 and 502 ms, 3 runs each. It
+is another, lighter test, probably as the apps load nothing. No launch hung in either mode, so it says nothing about that. The test stays online.
+
+Not measured: which `hog` gives the pressure of a phone in daily use.
+
 ## The app test with 10 runs per codec, all levels and `lzo`: 78 cold launches of 480 with `seqlz-3`, 160 with `seqlz-2`, 163 with `zstd` 3, 437 with `lz4`
 
-Status: measurement, 2026-12-23. Now: current.
+Status: measurement, 2026-12-23. Now: 10 more runs in [20 runs per codec](#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4), same order, a smaller gap between `seqlz-3` and `zstd` 3; quote those.
 
 *How many apps does each codec keep on the Mi 9T, and what does it cost, with enough runs to tell the codecs apart? All
 three levels keep more apps than `lz4` and the phone's own `lzo`: of 480 launches per codec 236 were cold with
@@ -3916,11 +4066,11 @@ YouTube, which slept in `epoll_wait`; the kernel's log had no error of zram. So 
 likely, but not shown. With the spoiled runs in place of their repeats the cold launches per run are 39.6, 43.7, 25.1, 15.0, 7.8 and 16.6 and
 no verdict changes: 16, 24, 5, 30, 22 and 17 cold launches in the spoiled runs.
 
-**Why `zstd` 3 keeps fewer apps than `seqlz-3`** is not settled by this. Its pages take 4% more bytes, and it is slower: `kswapd`
+**Why `zstd` 3 keeps fewer apps than `seqlz-3`** is not settled by this, two more series are in [Why `zstd` 3 opens apps slower](#why-zstd-3-opens-apps-slower-than-seqlz-3-on-the-mi-9t-its-time-and-its-bytes-the-bytes-about-a-third-of-it-the-split-not-settled). Its pages take 4% more bytes, and it is slower: `kswapd`
 took 1.7 times the CPU time per page freed in rounds 2 and 3 and did not keep up, so the apps freed 7 times as many pages themselves, in direct reclaim. That
 stalls them, and `lmkd` kills by stalls.
 
-Not measured: a person using the phone; less pressure, i.e. a smaller `hog`; another phone. It is one phone with Android 11 and one set of apps,
+Not measured: a person using the phone; another phone. Less pressure: [1280 MiB](#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123). It is one phone with Android 11 and one set of apps,
 every app gets a launch and 2 swipes, and the memory is set so tight that the apps do not fit with `lz4`. So the order of the codecs is the result, the
 size of the gap belongs to this setup.
 
