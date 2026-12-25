@@ -14,7 +14,8 @@
  * training pages, with the compressor's matcher: each page goes to the table
  * that codes its literals in the fewest bits, then each table becomes the
  * Huffman code of its pages' literals. Of 32 runs from other starting tables,
- * the one with the fewest bits is kept. The most used table comes first.
+ * the one with the fewest bits is kept. The order of the tables has no meaning:
+ * it is the one that differs the least from the tables before.
  *
  * The kernel includes its seqlz_lengths.h, with static tables, in
  * gen_seqlz_tables, the program that builds the tables, and in its KUnit test;

@@ -12,18 +12,39 @@
 #include "seqlz_internal.h"
 
 #if SEQLZ_LEVELS >= 2
+/* the most a refill needs from ip: it moves on by up to 7 bytes, and loads 8 */
+#define LIT_REFILL_ROOM (7U + 8U)
+
 /*
  * the 8 bytes at ip, zeros after end; only the last refills of a block need it,
  * so it stays out of the loop
  */
 static noinline __cold u64 lit_load_tail(const u8 *ip, const u8 *end)
 {
+	const long len = end - ip;
 	u8 b[8] = { 0 };
-	unsigned int k;
+	int k;
 
-	for (k = 0; k < 8U && ip + k < end; k++)
+	for (k = 0; k < 8 && k < len; k++)
 		b[k] = ip[k];
 	return get_unaligned_be64(b);
+}
+
+/*
+ * lit_refill() where *ip is past last: moves it on too, but never past end. A
+ * stream that used bits past end is not valid. It stays at end with at least
+ * one bit used, so that it fails lit_stream_ends(), also if it has no more
+ * codes.
+ */
+static noinline __cold u64 lit_refill_tail(const u8 **ip, unsigned int used,
+					   const u8 *end)
+{
+	if ((long)(used >> 3) > end - *ip) {
+		*ip = end;
+		used = 1;
+	}
+	*ip += used >> 3;
+	return (lit_load_tail(*ip, end) | 1U) << (used & 7U);
 }
 
 /*
@@ -37,19 +58,20 @@ static noinline __cold u64 lit_load_tail(const u8 *ip, const u8 *end)
  * reach the 1.
  *
  * Loads the next 8 bytes of a stream, returns its new bits and moves ip on.
+ * Up to last there is LIT_REFILL_ROOM before end, one check for both.
  * Past the stream's end the bytes belong to the next stream or the sequences: a
  * stream that used them fails the check of its size at the end of
  * seqlz_decode_literals().
  */
-static __always_inline u64 lit_refill(const u8 **ip, u64 bits, const u8 *end)
+static __always_inline u64 lit_refill(const u8 **ip, u64 bits, const u8 *last,
+				      const u8 *end)
 {
 	unsigned int used = (unsigned int)__builtin_ctzll(bits);
-	const u8 *p = *ip + (used >> 3);
 
-	*ip = p;
-	return ((end - p >= 8 ? get_unaligned_be64(p) : lit_load_tail(p, end)) |
-		1U)
-	       << (used & 7U);
+	if (*ip > last)
+		return lit_refill_tail(ip, used, end);
+	*ip += used >> 3;
+	return (get_unaligned_be64(*ip) | 1U) << (used & 7U);
 }
 
 /*
@@ -69,21 +91,20 @@ static __always_inline u64 lit_decode(u8 *out, u64 bits, const u16 *lt,
 }
 
 /*
- * The sizes of the 8 streams of coded literals, width bits each from p, and
- * where each starts, the first at q. Returns their sum. The sizes are copied
- * out of the block first, to h + 8: a 4-byte load at the last size's byte would
- * read past the header. Two loads of a fixed size copy them, the 4 bytes at p
- * and the 8 that end with p's last, which start in the block, as p is at least
- * SEQLZ_LIT_HEADER(0) bytes into it; a copy of width bytes would be a call.
+ * The sizes of the 8 streams of coded literals, width bits each from p. Returns
+ * their sum. The sizes are copied out of the block first, to h + 8: a 4-byte
+ * load at the last size's byte would read past the header. Two loads of a fixed
+ * size copy them, the 4 bytes at p and the 8 that end with p's last, which
+ * start in the block, as p is at least SEQLZ_LIT_HEADER(0) bytes into it; a
+ * copy of width bytes would be a call.
  */
 static_assert(SEQLZ_LIT_HEADER(0) + SEQLZ_SIZE_BITS_MIN >= 8U,
 	      "the 8 bytes up to the sizes' last are in the block");
-static __always_inline u64 lit_stream_sizes(const u8 *p, unsigned int width,
-					    const u8 *q, unsigned int *sz,
-					    const u8 **start)
+static __always_inline unsigned int
+lit_stream_sizes(const u8 *p, unsigned int width, unsigned int *sz)
 {
 	u8 h[8U + SEQLZ_SIZE_BITS_MAX + 4U] = { 0 };
-	u64 total = 0;
+	unsigned int total = 0;
 	unsigned int k;
 
 	put_unaligned_le64(get_unaligned_le64(p + width - 8U), h + width);
@@ -92,7 +113,6 @@ static __always_inline u64 lit_stream_sizes(const u8 *p, unsigned int width,
 		sz[k] = (get_unaligned_le32(h + 8U + k * width / 8U) >>
 			 (k * width % 8U)) &
 			((1U << width) - 1U);
-		start[k] = q + total;
 		total += sz[k];
 	}
 	return total;
@@ -232,8 +252,11 @@ static noinline const u8 *read_own_table(const struct own_table *own,
 					get_unaligned_be64(p + at) :
 					lit_load_tail(p + min(at, len), end);
 
-			bits = (bits | w >> avail) &
-			       ~(~0ULL >> (avail + 8U * n));
+			/*
+			 * also sets bits below those counted in avail: the next
+			 * refill loads the same bytes to the same place again
+			 */
+			bits |= w >> avail;
 			at += n;
 			avail += 8U * n;
 		}
@@ -367,6 +390,9 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 					 unsigned int *delta)
 {
 	const u8 *const end = s + src_len;
+	/* the last position with room for a refill; s: none has it */
+	const u8 *const last =
+		s + (src_len > LIT_REFILL_ROOM ? src_len - LIT_REFILL_ROOM : 0);
 	const u8 *ip[SEQLZ_LIT_STREAMS];
 	const u8 *start[SEQLZ_LIT_STREAMS];
 	unsigned int sz[SEQLZ_LIT_STREAMS];
@@ -375,7 +401,6 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	unsigned int width;
 	const u8 *q, *sizes;
 	const u16 *lt;
-	u64 total;
 
 	/*
 	 * The caller has checked n_lit already. Checked here too, so that the
@@ -386,13 +411,15 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	sizes = read_lit_header(s, src_len, scratch, &width, delta, &lt, &q);
 	if (!sizes)
 		return NULL;
-	total = lit_stream_sizes(sizes, width, q, sz, start);
-	for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
-		ip[i] = start[i];
-		b[i] = 1;
-	}
-	if ((u64)(q - s) + total > src_len)
+	/* before any pointer to a stream is made: all of them are in the block */
+	if (lit_stream_sizes(sizes, width, sz) > (size_t)(end - q))
 		return NULL;
+	for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
+		start[i] = q;
+		ip[i] = q;
+		b[i] = 1;
+		q += sz[i];
+	}
 	/*
 	 * Full rounds of SEQLZ_LIT_ROUNDS literals per stream, all 8 streams
 	 * side by side, each stream's ip and bits in a variable of its own, not
@@ -406,14 +433,14 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 
 		for (k = 0; k + SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS <= n_lit;
 		     k += SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS) {
-			b0 = lit_refill(&p0, b0, end);
-			b1 = lit_refill(&p1, b1, end);
-			b2 = lit_refill(&p2, b2, end);
-			b3 = lit_refill(&p3, b3, end);
-			b4 = lit_refill(&p4, b4, end);
-			b5 = lit_refill(&p5, b5, end);
-			b6 = lit_refill(&p6, b6, end);
-			b7 = lit_refill(&p7, b7, end);
+			b0 = lit_refill(&p0, b0, last, end);
+			b1 = lit_refill(&p1, b1, last, end);
+			b2 = lit_refill(&p2, b2, last, end);
+			b3 = lit_refill(&p3, b3, last, end);
+			b4 = lit_refill(&p4, b4, last, end);
+			b5 = lit_refill(&p5, b5, last, end);
+			b6 = lit_refill(&p6, b6, last, end);
+			b7 = lit_refill(&p7, b7, last, end);
 			for (j = 0; j < SEQLZ_LIT_ROUNDS; j++) {
 				unsigned int at = k + SEQLZ_LIT_STREAMS * j;
 
@@ -458,7 +485,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	steps = rest / SEQLZ_LIT_STREAMS;
 	r = rest % SEQLZ_LIT_STREAMS;
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
-		b[i] = lit_refill(&ip[i], b[i], end);
+		b[i] = lit_refill(&ip[i], b[i], last, end);
 	for (j = 0; j < steps; j++)
 		for (i = 0; i < SEQLZ_LIT_STREAMS; i++) {
 			unsigned int at = k + SEQLZ_LIT_STREAMS * j + i;
@@ -481,7 +508,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		if (!lit_stream_ends(start[i], sz[i], ip[i], b[i]))
 			return NULL;
-	return q + total;
+	return q;
 }
 
 static_assert(SEQLZ_LIT_ROOM == 2 * sizeof(u64),
