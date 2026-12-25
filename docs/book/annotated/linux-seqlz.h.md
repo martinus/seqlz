@@ -1,103 +1,91 @@
 # src/linux/seqlz.h
 
-The kernel's interface of seqlz, `include/linux/seqlz.h` in the kernel's copy: two functions, the
-sizes of their work memory, and the levels. zram's backend calls nothing else, and the kernel exports
-nothing else. It has the shape of `include/linux/lz4.h`: work memory sizes as constants, functions
-that take the work memory as a `void *`, and no tables. The tests and tools have more, in
-[`seqlz.h`](seqlz.h.html), which gets this one through `seqlz_internal.h`.
+All that the rest of the kernel gets to see: two functions, and how much memory they need. It looks a
+lot like the header of `lz4`, on purpose, because then everyone who knows that one knows this one too.
 
-The comments name all three levels, because the interface is the same for all of them. At level 1 the
-compressor needs its work memory, the decompressor none.
+What's *not* here is a function to create or free anything. seqlz never allocates memory, the caller has
+to bring it. For zram this is important. It compresses pages because there is no memory left, and that's
+the worst moment to ask for some.
 @intro 2
-Level 2's one line here: from level 2 on, the default level is 2. The rest of the file is level 1's
-and holds as it is. Among it is `SEQLZ_MEM_DECOMPRESS`, the decompressor's work memory, which level 2
-is the first level to need ([the block](#b17)).
+Only the default changes: when level 2 is there, it's the default. And now the decompressor needs
+[memory as well](#b17).
 
 ## Blocks, bounds and work memory
 
 @@ 1-12
 @anchor ch-zram-glue--interface
-Why a format that only its own kernel reads is enough: zram keeps its pages in memory, never on disk,
-so no other kernel ever reads a block. That is what lets a page carry no version and the tables be
-trained again from one kernel to the next ([no version](book:#ch-format--version)). The spec the
-comment names, `Documentation/staging/seqlz.rst`, is `docs/format.md`, which `port.py` writes into the
-kernel's tree.
+"Not a stable format" is a promise that is *not* given. That's unusual for a compressor. But a zram page
+lives only in memory, and it's always read by the same kernel that wrote it. So the format can still get
+better later, with no need to read the old one forever ([no version](book:#ch-format--version)).
 
 @@ 13-16
-The interface speaks of blocks of `SEQLZ_BLOCK_SIZE` bytes, not of `PAGE_SIZE`: a block is one memory
-page with 4 KiB pages, a quarter of one with 16 KiB pages. `SEQLZ_COMPRESS_BOUND` is the two pages zram
-hands the compressor ([why two pages always fit](book:#ch-encoder--two-pages)).
-@more The 16 KiB blocks of the userspace build, until 1st November 2026
-seqlz compresses blocks of 4 KiB whatever the page size. Until 1st November 2026 the userspace build
-also had blocks of 16 KiB, with tables of their own, which the kernel's copy never had.
+A block is always 4 KiB, no matter how large a page is. A larger page would need several blocks, but for
+now zram offers seqlz only on systems with 4 KiB pages.
+
+`SEQLZ_COMPRESS_BOUND` is two pages. This is what zram has anyway, and the encoder has a [proof that
+it's always enough](book:#ch-encoder--two-pages).
+@more There were blocks of 16 KiB once
+Until 1st November 2026, but only outside the kernel. [Chapter 6](#ch-decisions--16k) says why they are
+gone.
 @end
 
 @@ 17-22
-Constants, because zram allocates the work memory once per CPU when a device is set up, not per page,
-and keeps it as long as the device exists ([chapter 1](book:#ch-zram--work-memory)). The
-{{size.state|grp}} bytes for compressing are about half of `lz4`'s 16 416. Nothing in either buffer
-lives from one page to the next, so zram's backend can serve both from one allocation
-([the backend](book:#ch-zram-glue--backend)). A device at level 1 needs no decompression buffer at all:
-only coded literals are decoded into it ([Part III](book:#part-level-2)).
-`seqlz_compress.c` checks the first constant against `sizeof(struct seqlz_state)` with a
-`static_assert()`, level 2's part of `seqlz_internal.h` the second against the buffers the decoder uses.
+Why are these constants, and not calculated from the structs? zram doesn't know the structs, they are
+internal. So the numbers are here, and the compiler [checks that they are right](seqlz_internal.h.html).
+
+It's about half of what `lz4` needs, and it exists [once for each CPU](book:#ch-zram--work-memory), not
+for each page.
 
 @@ 23-37
-`SEQLZ_LEVELS` is the number of levels a build has: 3 unless the build says fewer, and anything but 1
-to 3 fails the build. A build with fewer levels has no code and no tables of the levels above, and its
-decoder takes their blocks for invalid. That is what lets the kernel's patch series add one level per
-patch, with every patch in between a codec that works ([the levels](book:#ch-header--compressor)).
-`port.py` writes the kernel's copy without the `#if` lines.
+For the patches to the kernel. Each level is a patch of its own, and after each of them the kernel has
+to compile and work. That way they can be reviewed one after the other, and level 3 could be left out by
+not taking the last patch.
+
+A decoder that only knows level 1 sees a page from level 2 as broken, and says so.
 
 @@ 38-43
-Level 3's blocks can bring a literal table of their own, and the decoder has to build it somewhere
-before it can use it. It goes behind the literals, in the same buffer, because the only other memory at
-hand is the output page, and that one can belong to somebody else
-([why not there](book:#ch-literals-dec--own-table-memory)).
+With level 3 a page can have its own literal table, and the decoder has to build it somewhere. It's put
+behind the literals. Why not into the output page, which isn't needed yet? Because [someone else might
+write to it](book:#ch-literals-dec--own-table-memory).
 
 @@ 44-50
-Without level 3, the buffer holds only the literals. `kmalloc()` rounds both sizes up to 8192 bytes, so
-the table costs a device no memory.
+And without level 3. In practice both need the same, because `kmalloc()` rounds up to 8 KiB.
 
 @@ 51-58
-The three levels, from the fastest to the smallest blocks.
+Larger number, smaller pages, more time. It's the same as with most compressors.
 
 @@ 59-60
-With level 2 built, the default is level 2: zram uses it for a device that sets no level
-([the backend's setup](book:#ch-zram-glue--backend-params)).
+Level 2 is a good compromise, so that's [what zram uses](book:#ch-zram-glue--backend-params) if nobody
+says something else.
 
 @@ 61-64
-A build of level 1 alone has only level 1, which is then the default. The top level is the number of
-levels built.
+With only one level there is not much to choose from.
 
 ## The two functions
 
 @@ 65-86
 @anchor ch-zram-glue--kerneldoc
-The comment is **kernel-doc**, the kernel's format for documenting functions, which
-`scripts/kernel-doc` parses and checks. The work memory is `struct seqlz_state`. It needs 8-byte
-alignment because level 3 keeps `u64`s in it; what `kmalloc()` returns has at least that.
+Comments that start with `/**` are for the documentation. The kernel has a script that reads them, and
+complains when a parameter is missing.
 
-- `Context: Any context` promises that the function may run where sleeping is not allowed. zram does
-  not need that: it calls the codec under a mutex. It holds because the codec never sleeps or
-  allocates.
-- `-E2BIG` can come early: the encoder stops as soon as fewer than {{ch15.enc_room}} bytes
-  (`ENC_ROOM`) plus the next literals are free ([the room check](book:#ch-encoder--room-check)). With
-  zram's 2 pages it never happens.
+"Any context" means that it can be called from everywhere, even from an interrupt. zram doesn't need
+this. But it costs nothing, because a function that doesn't sleep and doesn't allocate can simply be
+used everywhere.
 
-[The function](seqlz_compress.c.html#b98) is at the end of `seqlz_compress.c`.
+There is a long explanation about when `-E2BIG` might come too early. For zram [it can't
+happen](book:#ch-encoder--two-pages), but others might use smaller buffers.
 
 @@ 87-115
 @anchor ch-header--encode-decode
-"Safe for any input" is the codec's most important promise, constraint C6 of the plan and its one
-hard limit ([chapter 1](book:#ch-zram--safety)). zram stores no checksum, so a page damaged in memory
-reaches the decoder as it is. A decoder that wrote outside its buffers would turn a damaged page into a
-damaged kernel ([how the decoder keeps it](book:#ch-decode--safety)). Its time is bounded too, by the
-block size, not by `src_len`.
+"Safe for any input" is the most important sentence in this file. Why should the input be wrong, when
+the kernel has written it itself? Because memory can fail, and other parts of the kernel have bugs too.
+zram has [no checksum](book:#ch-zram--safety), so the decoder gets whatever is there. The page is lost
+then, but nothing else may be damaged ([how it does this](book:#ch-decode--safety)).
 
-`wrkmem` may be `NULL` for a device at level 1: a level 1 page has raw literals, which need no work
-memory, so the device saves that buffer per CPU ([the backend](book:#ch-zram-glue--backend)). There is
-no partial result: either `dst` holds the block, or the call returns `-EINVAL`.
+The paragraph about `O_DIRECT` is about something nasty. A program can read from the zram device
+directly into its own memory, and at the same time write to this memory. So what the decoder has just
+written there can be different a moment later. The result may be nonsense then, that's the program's own
+fault. But it must never be a problem for the kernel.
 
-[The function](seqlz_decompress.c.html) is in `seqlz_decompress.c`, the decoder itself. Before
-commit `aaa381e` the kernel's copy exported all of `seqlz.h`, 7 functions and the code lengths.
+At level 1, `wrkmem` can be `NULL`, because the literals are used [directly from the compressed
+page](book:#ch-zram-glue--backend).
