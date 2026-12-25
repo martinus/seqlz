@@ -23,7 +23,10 @@ For each chapter assigned to you, in this order of importance:
    one, by link) gets a short explanation or a link. A paragraph that is confusing gets rewritten.
    Contradictions with other chapters (e.g. a number or a reason given differently elsewhere): grep
    the other chapters, fix the one that is wrong, or report it if it is outside your chapters.
-4. **Voice.** STYLE.md's rules: no em/en dashes in prose, `e.g.`, no banned words, no hype, caveat
+4. **Why first.** A note or paragraph that says the same as the code or its comment, a measured number
+   whose size is not the point, history that explains nothing: cut it, or replace it with the reason
+   (STYLE.md, "The approach").
+5. **Voice.** STYLE.md's rules: no em/en dashes in prose, `e.g.`, no banned words, no hype, caveat
    last, plain words.
 
 Fix what you find directly in your assigned chapter files, with minimal, targeted edits that keep the

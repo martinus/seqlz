@@ -126,7 +126,7 @@ static void ch14_constants(void) {
     fact_num("ch14.fast_left", 56 - 2 * (SEQLZ_TOKEN_BITS + off));
     fact_num("ch14.fast_after_one", 56 - (SEQLZ_TOKEN_BITS + off));
     fact_num("ch14.room.page", FAST_BLOCK_ROOM);
-    fact_num("ch14.room.lit", FAST_LIT_ROOM);
+    fact_num("ch14.room.lit", SEQLZ_LIT_ROOM);
     fact_num("ch14.room.input", FAST_IN_ROOM);
     fact_num("ch14.fast_nl", SEQLZ_LL_CAP - 1);
     fact_num("ch14.fast_len", SEQLZ_ML_CAP - 1 + 4);
@@ -223,7 +223,7 @@ static void ch14_slow(void) {
 /* ---- chapter 13: the literal streams of chapter 11's page */
 
 static void ch13(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH],
+    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS],
         mine[SEQLZ_SCRATCH];
     const struct seqlz_tables* t = fact_tables();
     unsigned int n = fact_compress((letters_page(page), page), src, 1), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
@@ -377,10 +377,13 @@ static void ch13(void) {
         if (!lit_stream_ends(start[i], sz[i], ip[i], b[i]))
             die("ch13: a stream does not end");
 
-    /* the same as the real decoder, also the bytes behind the literals */
-    memset(scratch, 0, sizeof scratch);
-    if (seqlz_decompress(src, n, out, scratch) || memcmp(scratch, mine, k + 8) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
+    /* the same as the real decoder, which then writes zeros behind the literals */
+    memset(scratch, 0xaa, sizeof scratch);
+    if (seqlz_decompress(src, n, out, scratch) || memcmp(scratch, mine, n_lit) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
         die("ch13: the replica differs from seqlz_decompress()");
+    for (i = 0; i < SEQLZ_LIT_ROOM; i++)
+        if (scratch[n_lit + i])
+            die("ch13: no zeros behind the literals");
 
     fact_num("ch13.n", n);
     fact_num("ch13.bitstream", n - (unsigned int)(q + total - src));
@@ -524,7 +527,7 @@ static void ch14_token(const char* name, unsigned int s, unsigned int off) {
 }
 
 static void ch14(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
     const struct seqlz_tables* t = fact_tables();
     unsigned int n, s, i, fast = 0, slow = 0;
     u32 e;
@@ -559,7 +562,7 @@ static void ch14(void) {
         if (get_unaligned_le16(src) != 2)
             die("ch14: ab has not 2 literals");
         fact_num("ch14.ab.dfast", SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM);
-        fact_num("ch14.ab.lit_fast_below", FAST_LIT_ROOM - n);
+        fact_num("ch14.ab.lit_fast_below", SEQLZ_LIT_ROOM - n);
         seqlz_br_refill(&br);
         kstr("ch14.ab.bits", "0x%016llx", (unsigned long long)br.bits);
         fact_num("ch14.ab.count", br.count);

@@ -98,7 +98,7 @@ sense given here.
 - **token**: one number for `ll`, `ml − 4` and the offset class, {{const.TOKEN_SYMBOLS}} values, coded by
   the token table. [Chapter 4](#ch-format--token)
 - **trained tables, trainer**: code lengths counted on {{ch17.train_pages|grp}} pages, in
-  `bench/seqlz_counts_*.txt`; `seqlz-train` counts and builds them.
+  `bench/seqlz_counts.txt`; `seqlz-train` counts and builds them.
   [From counts to lengths](#ch-codes--training-counts-then-lengths)
 - **wild copy**: a copy of a fixed 16 bytes or more where fewer are needed, the rest written over by the
   next sequence. [Chapter 3](#ch-cpu--wild-copy)
@@ -125,7 +125,7 @@ sense given here.
 - **kernel-doc**: the kernel's comment format for functions, which `scripts/kernel-doc` checks.
   [The kernel's interface](#ch-zram-glue--interface)
 - **`kmalloc()`, `vmalloc()`, `kvzalloc()`**: `kmalloc()` hands out objects of powers of 2 up to 2 pages,
-  {{const.SCRATCH}} bytes as 8 KiB; `vmalloc()` whole pages, contiguous in virtual addresses only;
+  {{const.MEM_DECOMPRESS}} bytes as 8 KiB; `vmalloc()` whole pages, contiguous in virtual addresses only;
   `kvzalloc()` tries the first, falls back to the second, and zeroes. [Chapter 1](#ch-zram--work-memory)
 @assert ch15.mem.dctx_gets == 8192
 - **KUnit, UML**: the kernel's unit test framework, run in User-Mode Linux, the kernel as an ordinary

@@ -1,13 +1,32 @@
-# How to write a chapter of "seqlz, line by line"
+# How to write "seqlz, line by line"
+
+## The approach: why first
+
+The book was reworked in December 2026, because it was long, repeated the code's comments and was full
+of numbers. These rules come before all others here:
+
+- **Say what the source does not say.** The reader has the code and its comments next to the note. A
+  note that repeats them is worthless. Worth writing: what problem this solves, what would go wrong
+  without it, what the obvious other way is and why it is not used, an example.
+- **The reason is a mechanism, not a measurement.** "The table then doesn't fit into the cache" explains
+  something, "0.27 µs slower" does not. A number stays only when its size is the point. Everything
+  else is behind the link to `explored-designs.md`.
+- **One set of results in the whole book**: the one of [why.md](../why.md) section 3, in chapters 1
+  and 6. No other table of results.
+- **No history**, except where a mistake or an earlier version explains why the code is like it is.
+- **Short notes.** One to three short paragraphs next to a block, because the column is narrow. Nothing
+  to say about a block: one sentence. What goes deeper is a `@more` panel, and its title is a question
+  or a claim, so that you know whether you want to open it.
+- **A chart or a figure has to carry a reason.** All axes have a label and start at 0.
 
 The book explains every line of `src/` of this repository to a developer who knows C and C++ well, but has never written kernel code and never written a compressor. It
 is a single HTML page, built by `build.py` from `chapters/*.md`. Think O'Reilly book: the original code
-in sections, each section explained, so that after reading the reader understands every line, the
-structure and architecture, and why each choice was taken.
+in sections, each section explained, so that after reading the reader understands the structure and
+architecture, and why each choice was taken.
 
 ## Depth: what "explained" means
 
-For every listing, the prose after it covers:
+For every block of code, the prose covers what is needed of:
 
 1. **What** the code does that a C programmer does not see at a glance. Do not paraphrase lines that
    read plainly (a loop, an `if`, a `memcpy()`, a `static inline` helper, a cast); say what a group of
@@ -41,7 +60,7 @@ kernel` or `::: cpu` box when it is more than two sentences. Part I explains the
 chapters may link back to them instead of repeating, e.g. `[canonical codes](#ch-compression--canonical-codes)`,
 but a one-sentence reminder is fine.
 
-Length: as short as the code allows. A chapter of 150 lines of code is typically 1500 to 3000 words.
+Length: as short as the code allows.
 Say a thing once: no summary of what a listing showed, no repeat of what another chapter explains
 (link it).
 
@@ -54,9 +73,9 @@ Say a thing once: no summary of what a listing showed, no repeat of what another
 on a line of its own inserts lines 13 to 22 of that file, with real line numbers, taken from the
 repository at build time. Never paste code from `src/` by hand; always use `@listing`.
 
-- Your chapter has an assigned set of line ranges. **Every non-blank line in them must be in some
-  listing of your chapter.** `python3 build.py` prints `not covered:` lines (for all chapters; look
-  at your files). Small overlaps are fine.
+- The files of `src/` are shown whole, with their notes in `annotated/<file>.md` ([README.md](README.md)).
+  A listing in a chapter shows only the lines the chapter talks about. `python3 build.py` prints
+  `not covered:` for lines that are in neither.
 - Cut listings at natural boundaries: a function, a group of related `#define`s, a loop, a block of a
   long function. 3 to 40 lines each; a 100-line function becomes several listings with prose between.
 - Mostly in file order. Going out of order is fine when the explanation needs it (e.g. a helper
@@ -76,12 +95,6 @@ Kinds: `why` (a design decision and what it was measured against), `kernel` (ker
 `cpu` (CPU background), `measured` (a measurement with its setup), `warn` (a trap, a subtle point
 that is easy to get wrong), `try` (something the reader can run to see it: a command, a few lines of
 C or Python). Use them where they help, not on every page; most explanation is plain prose.
-
-Every chapter of Part II starts with one `::: key` box ("In short"), right after its title: 3 to 6
-bullets, each a claim of the chapter in one sentence with a link to the section that explains it, so
-that a reader can skim the chapter. No claim or number that the chapter does not have. Above it,
-`build.py` puts the chapter's place on the map of Part II, from `"map"` in `book.json`; a new
-chapter of Part II gets a node there.
 
 ## Diagrams
 

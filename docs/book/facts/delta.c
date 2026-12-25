@@ -54,7 +54,7 @@ static unsigned int lit_len(const struct seqlz_tables* t, unsigned int k, unsign
 
 int main(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], d2[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE],
-        scratch[SEQLZ_SCRATCH];
+        scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     static unsigned int hist[256], plain_hist[256];
     static u8 deltas[SEQLZ_BLOCK_SIZE];

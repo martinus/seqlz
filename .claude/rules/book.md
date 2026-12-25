@@ -21,8 +21,8 @@ paths:
   from the `#if SEQLZ_LEVELS` around them: a new or moved `#if` fails the build with the line to split at.
 - Computed values are `{{key}}` from `docs/book/facts/*.c`, `@program`/`@output` or `@assert`
   (`docs/book/README.md`): format/table changes fail the build where prose needs a look.
-- Writing chapters: `docs/book/STYLE.md` (the reader knows C and C++; one number per measurement, the
-  mean over the dumps, never per dump). Reviewing chapters: `docs/book/REVIEW.md`. Give subagents the
+- Writing chapters and notes: `docs/book/STYLE.md` (why first, nothing the comments already say, few
+  numbers, no history; the reader knows C and C++). Reviewing chapters: `docs/book/REVIEW.md`. Give subagents the
   matching file.
 - New or changed animation: look at it with `docs/book/shot.py <anim> --steps ...`, wide and
   `--narrow`, light and `--dark`.

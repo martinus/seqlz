@@ -223,7 +223,7 @@ BookAnim.define('streams', function (ctx) {
     }
     var k0 = FULL * ROUND, k1 = k0 + S * TSTEPS;
     L.push({ out: k1, now: [k0, k1], fill: k0, dep: FULL * R + TSTEPS, say: REST + ' literals are left, fewer than a round. One more refill, then ' + TSTEPS + ' steps of all 8 streams: literals ' + k0 + ' to ' + (k1 - 1) + '. ' + (FULL * R + TSTEPS) + ' dependent steps.' });
-    L.push({ out: N, now: [k1, N], fill: k0, dep: DEP8, spare: 1, say: 'The last step: ' + (TR === 1 ? 'stream 0 decodes literal ' + k1 : 'streams 0 ' + (TR === 2 ? 'and ' : 'to ') + (TR - 1) + ' decode literals ' + k1 + (TR === 2 ? ' and ' : ' to ') + (N - 1)) + '. Streams ' + TR + ' to 7 decode too, into bytes ' + N + ' to ' + (k1 + 7) + ' behind the literals, but with a mask of 0 they do not move on. ' + DEP8 + ' dependent steps.' });
+    L.push({ out: N, now: [k1, N], fill: k0, dep: DEP8, spare: 1, say: 'The last step: ' + (TR === 1 ? 'stream 0 decodes literal ' + k1 : 'streams 0 ' + (TR === 2 ? 'and ' : 'to ') + (TR - 1) + ' decode literals ' + k1 + (TR === 2 ? ' and ' : ' to ') + (N - 1)) + '. Streams ' + TR + ' to 7 decode too, into bytes ' + N + ' to ' + (k1 + 7) + ' behind the literals, but with a mask of 0 they do not move on. What they decode there is junk, and once the literals are done the decoder writes zeros over it. ' + DEP8 + ' dependent steps.' });
     L.push({ out: N, dep: DEP8, spare: 1, say: N + ' literals in ' + DEP8 + ' dependent steps: ' + FULL + ' rounds of ' + R + ', then ' + TSTEPS + ' and 1. One stream would chain all ' + N + '; choose "1 stream" to see it.' });
     return L;
   }

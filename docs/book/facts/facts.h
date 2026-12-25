@@ -99,7 +99,7 @@ static inline const struct seqlz_tables* fact_tables(void) {
 /* the page compressed as seqlz_compress_block() writes it at a level, 1 to SEQLZ_LEVEL_MAX, and decoded again */
 static inline unsigned int fact_compress_level(const unsigned char* page, unsigned char* dst, unsigned int level) {
     static struct seqlz_state st;
-    static unsigned char out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static unsigned char out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
     unsigned int n;
 
     fact_tables(); /* built once, for seqlz_compress_block() and seqlz_decompress() */

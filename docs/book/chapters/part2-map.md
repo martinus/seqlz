@@ -5,9 +5,9 @@ This part has level 1, which keeps the literals raw. [Part III](#part-level-2) h
 [Part IV](#part-level-3) what level 3 adds. Where a file has lines of another level, one line says
 which and links there.
 
-Under a note, buttons open what goes deeper, below the block: why it is written this way, a worked
-example with real numbers, what it was measured at, an animation. Open them where a note leaves you
-with a question, skip them where it does not. Read the files in this order, each one links to the
+Under a note, buttons open what goes deeper, below the block: a worked example, an animation, or what
+else was tried and why it is not used. Open them where a note leaves you with a question, skip them
+where it does not. Read the files in this order, each one links to the
 next:
 
 @code
@@ -77,7 +77,7 @@ link to the code of each step.
 <path d="M498 346 L444 346" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#map-arrow)"/>
 <path d="M110 346 L92 346" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#map-arrow)"/>
 <path d="M562 250 C 520 270, 470 280, 444 298" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#map-arrow)"/>
-<text x="496" y="266" font-size="11" text-anchor="middle">level 1</text>
+<text x="478" y="264" font-size="11" text-anchor="middle">level 1</text>
 <text x="10" y="414" font-size="11.5" text-anchor="start">under both</text>
 <a href="#ch-linux"><rect class="fill-sheet" x="100" y="400" width="145" height="44" rx="4" stroke="currentColor" stroke-width="1"/>
 <text x="172.5" y="418" font-size="12" text-anchor="middle" font-weight="700">kernel names</text>

@@ -1,5 +1,5 @@
 {
-  "src": "8e08cb6a58a2fea766a90024180a00241096e4a0",
+  "src": "7d91c4c9699401feb31f43a91b92ef45db934836",
   "parts": [
     {
       "chapters": [
@@ -8,7 +8,7 @@
     },
     {
       "id": "part-1", "label": "Part I", "title": "Before the code",
-      "intro": "What zram needs from a codec, how LZ compression and Huffman codes work, what makes code slow on a CPU, and the seqlz format on one page. Read this part first if you have never written a compressor or kernel code.",
+      "intro": "What zram needs from a compressor, how compression works, what makes code slow on a CPU, and how a compressed page looks. If you have never written a compressor or kernel code, start here. The rest of the book makes a lot more sense with it.",
       "chapters": [
         {"file": "01-zram.md"},
         {"file": "02-compression.md"},
@@ -18,7 +18,7 @@
     },
     {
       "id": "part-2", "label": "Part II", "title": "Level 1: an LZ with Huffman coded sequences", "level": 1,
-      "intro": "The code of <code>src/</code> that level 1 has, file by file, with a short note next to each block, and under a note the details when you want them: why, a worked example, what it was measured at. Level 1 keeps the literals as they are; a build with <code>SEQLZ_LEVELS=1</code> is this code and nothing else. Where a file has lines of levels 2 and 3, one line says which and links to them. The map comes first, then the files in the order of the contents.",
+      "intro": "A complete compressor, and the smallest one of the three. It finds repetitions and writes them with short codes, but doesn't touch the literals. Here is all of its code, with a note next to each block that says what it's for and why it is like this. Under some notes there is more to open: an example, a picture, or what else was tried. The map comes first, then file by file.",
       "code": [
         {"group": "zram", "title": "zram's glue", "files": ["src/zram_seqlz.c", "src/linux/seqlz.h", "src/seqlz.h"]},
         {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_match.h", "src/seqlz_encoder.h"]},
@@ -33,7 +33,7 @@
     },
     {
       "id": "part-level-2", "label": "Part III", "level": 2, "title": "Level 2: coded literals",
-      "intro": "What level 2 adds to level 1: the literals Huffman coded with one of 8 fixed tables, where that saves enough. The literal coder and decoder are files of their own; the other files get a few lines each, the hooks where level 2 joins level 1's code.",
+      "intro": "After level 1, most of a compressed page is literals. Level 2 makes them smaller, with one of 8 fixed tables, and only if it's worth it. Nearly all of it is in two files, one for writing and one for reading. In the others there are just the few lines that connect them.",
       "code": [
         {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_compress_literals.c"]},
         {"group": "read", "title": "reading a page", "files": ["src/seqlz_decompress.c", "src/seqlz_decompress_literals.c"]},
@@ -46,7 +46,7 @@
     },
     {
       "id": "part-level-3", "label": "Part IV", "level": 3, "title": "Level 3: deltas, a table of the page's own",
-      "intro": "What level 3 adds to level 2: the literals as deltas to earlier bytes of the page, and a literal table of the page's own where that saves more. Most of it is a block at the end of the literal coder and its decoder; the other files get the hooks.",
+      "intro": "For when memory is worth more than time. Level 3 stores differences instead of literals where this helps, and a page can bring its own table. Most of it is at the end of the two files from level 2.",
       "code": [
         {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_encoder.h", "src/seqlz_compress_literals.c"]},
         {"group": "read", "title": "reading a page", "files": ["src/seqlz_decompress.c", "src/seqlz_decompress_literals.c"]},
@@ -59,7 +59,7 @@
     },
     {
       "id": "part-3", "label": "Part V", "title": "The whole picture",
-      "intro": "One page followed through every function, and the design decisions with the measurements behind them.",
+      "intro": "First a single page goes through all of the code, step by step. Then the decisions: what was chosen, what else would have been possible, and why it was not done.",
       "chapters": [
         {"file": "16-trace.md"},
         {"file": "17-decisions.md"},

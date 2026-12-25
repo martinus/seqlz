@@ -1,25 +1,23 @@
 # src/seqlz_lengths.h
 
-The code lengths of level 1's tables for 4 KiB pages, the tokens and the two tables of length values:
-one byte per symbol, 0 for a symbol without a code. [`seqlz_codes.c`](seqlz_codes.c.html) turns them
-into codes and decode tables. A generator writes this file from symbol counts; nobody edits it. It is
-the kernel's `seqlz_lengths.h` but without `static`, as [`seqlz_lengths.c`](seqlz_lengths.c.html)
-defines the tables for the tests and tools. The end of the file has the tables of levels 2 and 3,
-which [Part III](book:#f-seqlz_lengths-h-l2) and [Part IV](book:#f-seqlz_lengths-h-l3) explain.
+Thousands of numbers, and nobody has written them. A script made this file from counts: how often did
+each token, each length and each literal byte occur in more than a million pages? What's frequent has a
+small number here, that's a short code. What's rare has a large one, and 0 means there is no code at
+all.
 
-How to read the token rows: a token is `ll + 16 * (ml - 4) + 512 * class`, so one row of 16 numbers
-is one match length and one offset class, with `ll` 0 to 15 from left to right
-([the token](book:#ch-format--token)). Each offset class takes 32 rows, `ml` 4 to 35 from top to
-bottom. [Class 0](#b23), [class 1](#b55), [class 2](#b87), [class 3](#b119), [class 4](#b151),
-[class 5](#b183), then [the escape](#b215) and the [`ll`](#b217) and [`ml`](#b221) tables.
-@more {#ch-codes--what-the-token-table-looks-like} The shortest token codes, and why `ll + ml` is 8
-16 lengths per line, so token `s` is at line `{{ch08.inc.tok_line}} + s / 16`: line
-{{ch08.inc.tok49_line}} has tokens 48 to 63, and its second number, token 49, is {{tok.len.49}}. Line
-{{ch08.inc.esc_line}} is the escape, {{tok.len.3072}}.
-@assert ch08.inc.tok_line + 3 == 26 and ch08.inc.esc_line == ch08.inc.tok_line + 192
+You can really see what's in memory here. Pointers, text, machine code, all of it has left its marks in
+the tables, and that's what these notes are about.
 
-Of the 3072 tokens, {{ch08.tok.coded}} have a code of their own, {{tok.with_code}} codes with the
-escape. The shortest:
+How to read the token table: each row has 16 numbers for 0 to 15 literals, and each row down is one more
+byte of match. 32 rows are one offset class: [the repeat offset](#b20), [offset 2](#b52), [near](#b84),
+[far](#b116), [multiples of 8, near](#b148) and [far](#b180). After it are [the escape](#b212) and the
+length values for [literals](#b214) and [matches](#b218).
+@more {#ch-codes--what-the-token-table-looks-like} The shortest codes are all about 8 bytes
+Token `s` is in line `{{ch08.inc.tok_line}} + s / 16`. So token 49 is in line {{ch08.inc.tok49_line}},
+and the escape in line {{ch08.inc.esc_line}}.
+@assert ch08.inc.tok49_line == ch08.inc.tok_line + 3 and ch08.inc.esc_line == ch08.inc.tok_line + 192
+
+Only {{ch08.tok.coded}} of the 3072 tokens have a code. These are the 6 most frequent ones:
 
 | token | `ll` | `ml` | class | code |
 | --- | --- | --- | --- | --- |
@@ -31,60 +29,45 @@ escape. The shortest:
 | 2624 | 0 | 8 | 5, a multiple of 8 from 256 to 2040 | `{{tok.code.2624}}` |
 @assert tok.codes_of[4] == 3 and tok.codes_of[5] == 3 and tok.len[3072] == tok.len[49] == tok.len[2097] == 4 and tok.len[34] == tok.len[2082] == tok.len[2112] == 5 and tok.len[2624] == tok.len[576] == 6
 
-In each, `ll + ml` is 8: one sequence per 8-byte value, a pointer or a field, whose low 1 or 2 bytes
-differ from a value 8 or more bytes before, or none do. Among the codes of {{tok.len.576}} bits is also
-token 576, no literals and 8 bytes from offset 2, class 1: a run of one 16-bit value.
+Look at the literals and the match: together they are 8 bytes in all of them. It's one value with 64
+bits, most likely a pointer. When its lowest 1 or 2 bytes are different from the pointer before, these
+are the literals, and the rest is the match. When it's exactly the same as an earlier one, there are no
+literals.
+
+Nobody told the script that pointers have 8 bytes. It's just what comes out when you count.
 @end
-
-
 @intro 2
-The 8 literal tables of level 2, from [line 228](#b226): 256 code lengths each, one per byte value,
-16 per line. A page with coded literals names one of them, and the compressor picks the one that codes
-the page's literals in the fewest bits. Each table was trained on a group of pages whose literals look
-alike: text, binary data with many `0x00` bytes, machine code, and so on.
+For level 2 there are 8 [literal tables](#b223). Each fits to a certain kind of page: text, binary data
+with lots of zeros, machine code, and so on.
 @intro 3
-Level 3's one table here, from [line 377](#b377): the 19 code lengths of `OWN`, the fixed code in
-which a page writes a literal table of its own ([the format](book:#ch-format--own)).
+For level 3 there is only one more, [the code `OWN`](#b374) with 19 numbers. A page uses it to write
+down [its own literal table](book:#ch-format--own).
 ## Where the numbers come from
 
-@@ 1-22
-`gen-seqlz-lengths.py` writes this file from `bench/seqlz_counts.txt`: how often each symbol occurred
-on about 1.1 million training pages from a phone and a desktop. It turns the counts into the best
-prefix code whose longest code has 11 bits, by package-merge, which is Huffman's idea with a length
-limit. A frequent symbol gets a short code. Only the {{ch08.tok.coded}} most frequent of the 3072
-tokens get a code; all others go through the escape.
+@@ 1-19
+**Why is it generated?** Changing a single number here by hand makes a table that doesn't work, or it
+works but is a bit worse than before, and nobody notices. The counts are in the repository too, so
+everybody can run the script and compare.
 
-The rest of the head is the kernel's. The SPDX line is in the kernel's order, and the include guard is
-for `lib/seqlz/seqlz_lengths.h`. In the kernel's copy, the comment names
-`scripts/gen-seqlz-lengths.py lib/seqlz/seqlz_counts.txt`, without `--extern`, and `gen_seqlz_tables`
-is the kernel's program that builds the tables; in `src/` that is `tools/gen-tables/`. The comment
-also names the tables of levels 2 and 3, at the end of the file, and says "block" for a page, as the
-spec does ([the format](book:#ch-format--layout)).
-`seqlz_format.h` gives `struct seqlz_lengths`.
+The algorithm is Huffman's, with one more condition: no code may be longer than a limit. Without it, the
+rarest tokens would get 20 bits or more, and the decode table would be huge.
 @anim huffman Building a Huffman code from counts, by hand
-@more {#ch-codes--training-counts-then-lengths} From counts to lengths: what the generator does
-`tools/kernel-port/gen-seqlz-lengths.py --extern` makes this file from `bench/seqlz_counts.txt`, how
-often each token, each `ll` and `ml` symbol and each byte as a literal occurred on the training pages,
-and for each literal table how many pages it codes:
+@more {#ch-codes--training-counts-then-lengths} What the script does exactly
+`tools/kernel-port/gen-seqlz-lengths.py` reads the counts from `bench/seqlz_counts.txt`.
 
-- Each table is an optimal **length-limited** prefix code, by package-merge (Larmore and Hirschberg):
-  the code with the fewest bits for these counts among those whose longest code is 11, 8 or 10 bits. A
-  plain Huffman code has no such limit.
-- Every count gets 1 added, so every length value and every literal gets a code, even one that never
-  occurred, which `has_all_symbols()` checks.
-- Only the most frequent tokens get a code. The generator tries the 64, 128, 192, ... most frequent
-  plus the escape, prices each choice on the training pages with the escaped tokens at the escape's
-  code plus 12 bits, and keeps the cheapest whose escape code has at most 7 bits. For 4 KiB pages that
-  is {{ch08.tok.coded}} tokens, {{ch08.tok.coded_64}} times 64.
-- It checks the lengths as `seqlz_tables_build()` does, `has_all_symbols()` included, before it writes
-  anything.
+- It adds 1 to each count. Even a byte that was never seen could be in the next page, so it needs a
+  code.
+- It finds the best code with a limited length. The algorithm is called *package-merge*, by Larmore and
+  Hirschberg.
+- It decides how many tokens get a code. It simply tries the most frequent 64, 128, 192 and so on, and
+  calculates how large the pages would be. The best was {{ch08.tok.coded}}.
+- It checks the result in the same way as [`seqlz_tables_build()`](seqlz_codes.c.html#b250).
 @assert ch08.tok.coded % 64 == 0
 
-`tools/seqlz-ref/check.sh`, in CI, generates this file again and fails if it differs by a byte.
-`seqlz_ref.py`, the decoder written from the spec, checks the SHA-256 of every table against
+In CI the script runs again, and the result must be the same file. The decoder that was written only
+from the specification checks the hashes in
 [`docs/format.md`](https://github.com/martinus/seqlz/blob/main/docs/format.md#where-the-tables-come-from),
-e.g. `{{ch08.tok_sha}}...` for the token table, and the test `seqlz_train` checks that `seqlz-train
---from-counts` in C++ gives the same tables.
+e.g. `{{ch08.tok_sha}}...` for the tokens. So nobody can change the format by accident.
 
 ::: try Check a table's hash yourself
 From the repository's root:
@@ -96,124 +79,117 @@ print(len(tok), hashlib.sha256(bytes(tok)).hexdigest())
 print(sum(1 for l in tok[:3072] if l), "tokens with a code, escape", tok[3072], "bits")
 print(sum(2.0 ** -l for l in tok if l))
 ```
-This prints {{tok.symbols}} and the `TOK` hash of `format.md`, `{{ch08.tok.coded}} tokens with a code,
-escape {{tok.len.3072}} bits`, and `1.0`, the Kraft sum of a complete code.
+This prints {{tok.symbols}} and the `TOK` hash of `format.md`,
+`{{ch08.tok.coded}} tokens with a code, escape {{tok.len.3072}} bits`, and `1.0`, the Kraft sum of a
+complete code.
 :::
 @end
 
 ## The token table, by offset class
 
-@@ 23-54
-Class 0, the repeat offset: the offset of the match before, in 0 bits. Line 26 has tokens 48 to 63,
-`ml` 7; its second number is token 49, 1 literal and 7 bytes, with 4 bits one of the two shortest token
-codes. That is the sequence of an array of pointers whose lowest byte differs.
+@@ 20-51
+**The same offset as before.** Token 49 is the second number in line 23, and has one of the shortest
+codes.
 
-The first column is all 0: with no literals, a match at the same offset would have been part of the
-match before, so such tokens hardly occur, and none got a code. Line 54 is `ml` 35 or more, a length value follows.
+The first column is empty, with only zeros. Why? This would be a match without any literals before it,
+and with the same offset as the match before. But then the two are really a single, longer match, and
+the matcher would have found it as one.
 
-@@ 55-86
-Class 1, the single offset 2 in 1 bit: runs of 16-bit values. Every token here with a code has no
-literals, `ll` 0. Line 59, token 576, is 8 bytes of a repeated 16-bit value, 6 bits.
+@@ 52-83
+**Offset 2**, so the same 16 bits again and again. In this class only the first column has codes. So a
+match like this nearly always comes directly after another match, without any literals between them.
 
-@@ 87-118
-Class 2, an offset of 1 to 255 in 8 bits. Its first column, no literals, has a code in every row: a
-match right after a match, at a new near offset. The class's shortest codes have 7 bits, e.g. token
-1040, 5 bytes. The last column, `ll` 15, has codes in 14 of the 32 rows: it stands for every literal
-run of 15 or more.
+@@ 84-115
+**Offsets up to 255.** Here the first column is full. A match directly after another one makes sense
+when the offset is a new one.
 
-@@ 119-150
-Class 3, any offset, 12 bits. The same picture as class 2, codes from 7 bits on, so a
-sequence here takes at least 19 bits before its literals and length values.
+The last column stands for 15 *or more* literals. All the long ones are together in there, so it's more
+frequent than the ones to its left.
 
-@@ 151-182
-Class 4, multiples of 8 below 256 in 5 bits: the pointers and 8-byte fields of memory. Token 2097,
-line 154, has the other 4-bit code: 1 literal and 7 bytes from a new offset, the same shape as token 49.
+@@ 116-147
+**Any offset.** It looks similar, but each of these also needs 12 bits for the offset. With the code
+that's at least 19 bits, so more than 2 bytes. That's the reason why a [short match which is far
+away](book:#ch-matcher) hardly saves anything.
 
-@@ 183-214
-Class 5, multiples of 8 up to 2040 in 8 bits. The same shapes as class 4, with codes 1 or 2 bits longer:
-tokens 2594, 2609 and 2624, where `ll + ml` is 8, have 6 bits.
+@@ 148-179
+**Multiples of 8, up to 248.** The class for pointers and other values with 8 bytes. In line 151 you
+find token 2097 with 4 bits. It's the same as token 49, 1 literal and a match of 7, but with a new
+offset.
+
+@@ 180-211
+**Multiples of 8, farther away.** The same picture once more, and a bit less frequent.
 
 ## The escape and the length values
 
-@@ 215-216
-Symbol 3072, the escape, has 4 bits, as short as the most frequent token. The 2432 tokens without a
-code are each rare, but together they are frequent: about 15 of about 205 sequences per page on
-desktop pages, 10 of 170 on phone pages. An escaped token costs 4 + 12 bits. The format allows at most
-7 bits for the escape's code; [the escape](book:#ch-header--escape) has why the rare tokens do not all
-get a code.
+@@ 212-213
+The escape has only 4 bits, like the most frequent tokens. Isn't it for the rare ones? Each of them is
+rare, but there are more than 2000, and together they are frequent. A typical page has 10 to 15 of them
+([why it was done like this](book:#ch-header--escape)).
 @more How the escapes were counted
-On 14th October 2026, on 20 000 pages of each dump, with `seqlz_find()` and the tables of that day,
-same-filled pages left out.
+On 14th October 2026, in 20 000 pages of each dump, there were about 15 of 205 sequences on a desktop,
+and 10 of 170 on a phone.
 @end
 
-@@ 217-220
-`ll`'s length values, for literal runs of 15 or more: symbols 0 to 15 are the values themselves, 16 to
-23 the values 16 to 4095, one power of 2 each, with plain bits after the code. The shortest codes, 3
-bits, are the values 0 and 1 (`ll` 15 and 16) and the ranges 16 to 31 and 32 to 63. Every symbol has a code, also one
-that never occurred: the generator adds 1 to every count.
+@@ 214-217
+Long runs of literals. Four symbols have the shortest code: exactly 15, exactly 16, and the ranges 31 to
+46 and 47 to 78.
 
-@@ 221-225
-`ml`'s, for matches of 35 bytes or more, `ml - 35`. Symbol 16, the values 16 to 31, has 2 bits:
-matches of 51 to 66 bytes are the most frequent range of long ones. Codes of length values are at most 8 bits, a
-decode table of 256 entries.
+@@ 218-222
+Long matches. The shortest code, only 2 bits, is for matches with 51 to 66 bytes.
+
+All of these codes have at most 8 bits, so that the [decode table stays
+small](book:#ch-format--length-values).
 
 ## Eight tables, one per kind of page
 
-@@ 226-228
-The 8 literal tables of level 2, as code lengths: one byte per byte value, 16 per line, so line `n` of
-a table is the bytes `16 * n` to `16 * n + 15`. The compressor picks, per page, the table that codes
-the page's literals in the fewest bits, and names it in the low bits of byte 2
-([the format](book:#ch-format--coded)). Every table is complete, with codes of 2 to 10 bits, and every
-byte value has a code in every table.
+@@ 223-225
+Here you see best what the training has found. Nobody has decided that there should be a table for text.
+The script got the pages and the number 8, and made [groups of similar pages](seqlz_lengths.c.html#b12).
+What the groups are about can only be guessed, by looking at which bytes have short codes.
 
-Each table belongs to a group of training pages that k-means found
-([how](seqlz_lengths.c.html#b12)), and is the length-limited Huffman code of their literals, from the
-same counts as the token table. The generator adds 1 to every count, so a byte that never occurred in a group still
-gets a code, of 10 bits: the encoder needs a code for any byte zram hands it.
+There is no 0 in any of these tables. Even a page full of text can have a strange byte somewhere, so
+[each byte needs a code](seqlz_codes.c.html#b243), even if it's a bad one with 10 bits.
 
-@@ 229-246
-Table 0, text. The space, `0x20`, and `e`, `0x65`, have the shortest codes, 4 bits; `\n` (line 230, the 11th
-number) has 5. Line 236 is `` ` `` and `a` to `o`, 4 to 8 bits except `` ` `` and `j`. The bytes from `0x80` on,
-lines 238 to 245, are all 10 bits: rare in this group.
-@more {#ch-codes--table-0-line-17} The bytes `0x60` to `0x6f` of table 0, byte by byte
-Line {{ch08.litinc.line60}} is the bytes `0x60` to `0x6f`, the backtick and `a` to `o`, with their
-code lengths in table 0:
+@@ 226-243
+**Table 0 is text.** The space and `e` have the shortest codes, just as in Morse code, where the `e` is
+a single dot. All bytes from `0x80` on, which don't exist in plain English text, have 10 bits.
+@more {#ch-codes--table-0-line-17} The letters `a` to `o` in table 0
+They are in line {{ch08.litinc.line60}}:
 
 | byte | `` ` `` | `a` | `b` | `c` | `d` | `e` | `f` | `g` | `h` | `i` | `j` | `k` | `l` | `m` | `n` | `o` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | bits | {{lit.0.len.96}} | {{lit.0.len.97}} | {{lit.0.len.98}} | {{lit.0.len.99}} | {{lit.0.len.100}} | {{lit.0.len.101}} | {{lit.0.len.102}} | {{lit.0.len.103}} | {{lit.0.len.104}} | {{lit.0.len.105}} | {{lit.0.len.106}} | {{lit.0.len.107}} | {{lit.0.len.108}} | {{lit.0.len.109}} | {{lit.0.len.110}} | {{lit.0.len.111}} |
 @assert ch08.litinc.line60 == ch08.litinc.line + 6 and min(lit[0].len[0x61], lit[0].len[0x62], lit[0].len[0x63], lit[0].len[0x64], lit[0].len[0x65], lit[0].len[0x66], lit[0].len[0x67], lit[0].len[0x68], lit[0].len[0x69], lit[0].len[0x6b], lit[0].len[0x6c], lit[0].len[0x6d], lit[0].len[0x6e], lit[0].len[0x6f]) == 4 and max(lit[0].len[0x61], lit[0].len[0x62], lit[0].len[0x63], lit[0].len[0x64], lit[0].len[0x65], lit[0].len[0x66], lit[0].len[0x67], lit[0].len[0x68], lit[0].len[0x69], lit[0].len[0x6b], lit[0].len[0x6c], lit[0].len[0x6d], lit[0].len[0x6e], lit[0].len[0x6f]) == 8 and lit[0].len[0x60] > 8 and lit[0].len[0x6a] > 8 and lit[1].len[0] == lit[4].len[0] == 2 and lit[7].len[0xff] == 2 and ch08.lit[0].max == ch08.lit[1].max == ch08.lit[2].max == ch08.lit[3].max == ch08.lit[4].max == ch08.lit[5].max == ch08.lit[6].max == ch08.lit[7].max == 10
 
-The other 7 tables differ: tables 1 and 4 give `0x00` 2 bits, table 7 gives `0xff`
-{{lit.7.len.255}} bits. Every table has codes of 10 bits.
+The `j` is by far the rarest of them, and the backtick isn't frequent either.
 @end
 
-@@ 247-264
-Table 1, binary data: `0x00` has 2 bits, a quarter of the code space, then `0x01` at 5 bits and
-small numbers and powers of 2 at 6.
+@@ 244-261
+**Table 1 is binary data.** The zero byte has only 2 bits, and that's a quarter of the whole code space.
+Behind it are small numbers, and the powers of 2. This is what structs with counters and flags look
+like.
 
-@@ 265-300
-Table 2: upper-case letters, `_` and digits at 5 and 6 bits. Table 3: text again, `e` at 4 bits, with
-`0x00` at 5 bits among the letters.
+@@ 262-297
+**Table 2 has upper case letters**, digits and `_`, so names of constants, maybe. **Table 3 is text
+again**, but with some zero bytes between the letters, e.g. strings that end with a zero.
 
-@@ 301-336
-Table 4: `0x00` at 2 bits, then lower-case letters. Table 5: tab and the digits at 4 bits, numbers
-written as text.
+@@ 298-333
+**Table 4** has mostly zeros and then lower case letters. **Table 5** is for numbers written as text:
+tabs and digits.
 
-@@ 337-354
-Table 6: `0x00` at 3 bits, `0xff` at 4, then `0x48`, `0x89` and `0x8b` at 5: bytes that are common in x86-64
-machine code, where `0x48` is the prefix of a 64-bit operation and `0x89` and `0x8b` are `mov`.
+@@ 334-351
+**Table 6 is machine code.** The bytes `0x48`, `0x89` and `0x8b` are in nearly every function of an
+x86-64 program: the first one says "with 64 bits", the others are `mov`.
 
-@@ 355-376
-Table 7: `0xff` at 2 bits, the last number of the table, and everything else 7 to 10 bits:
-pages with many `0xff` bytes. [The measurement](book:#ch-codes--lit-sets-file) has why 8 tables and
-not 16.
+@@ 352-373
+**Table 7** has only one short code, for `0xff`. All other bytes need 7 to 10 bits, so about as much as
+without a code. It's for pages that look nearly random, but with lots of `0xff` in between.
+
+Would [more than 8 tables](book:#ch-codes--lit-sets-file) be better? A bit, but not enough.
 
 ## The code OWN
 
-@@ 377-383
-The 19 code lengths of `OWN`, the fixed code in which a level 3 page writes a literal table of its
-own. Symbols 0 to 9 are the lengths 1 to 10. The first line's 2, 2 at positions 8 and 9 say that
-lengths 9 and 10 are the most frequent in such tables: most byte values are rare on such a page.
-Symbols 10 to 18 are runs of byte values without a code, by how many bits the run's length has
-([the format](book:#ch-format--own)).
+@@ 374-380
+The table with which other tables are written. The shortest codes with 2 bits are for the code lengths 9
+and 10. This makes sense: a page that needs its own table has a few very frequent bytes, and lots of
+rare ones. The last 9 numbers are for bytes that [don't occur at all](book:#ch-format--own).

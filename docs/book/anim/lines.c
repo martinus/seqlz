@@ -42,7 +42,7 @@ static unsigned int value(unsigned long* pos, const struct value_table* vt) {
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH];
+    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
     static unsigned int idx[SEQLZ_BLOCK_SIZE], len[SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
     unsigned int n, n_lit, matched = 0, seqs = 0, i, dt = 0;
@@ -62,7 +62,7 @@ int main(void) {
     }
     n_lit &= SEQLZ_LIT_CODED - 1U;
     /* where the bitstream starts, as seqlz_decompress() gets it; level 2 writes no deltas */
-    q = seqlz_decode_literals(comp, n, n_lit, scratch, out, &dt);
+    q = seqlz_decode_literals(comp, n, n_lit, scratch, &dt);
     if (q && dt) {
         fprintf(stderr, "lines.c: the page has literals as deltas\n");
         return 1;

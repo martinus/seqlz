@@ -69,7 +69,7 @@ static void streams(const u32* enc, const u8* literals, unsigned int n_literals)
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_SCRATCH], again[2 * SEQLZ_BLOCK_SIZE];
+    static u8 page[SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS], again[2 * SEQLZ_BLOCK_SIZE];
     u8* real[SEQLZ_LIT_STREAMS];
     static u8 second[sizeof(st)];
     unsigned int len, n, n_lit, set, width, header, j, at, sizes[SEQLZ_LIT_STREAMS], est;
