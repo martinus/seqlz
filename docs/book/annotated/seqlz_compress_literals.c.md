@@ -1,35 +1,38 @@
 # src/seqlz_compress_literals.c
 
-The literal coder of levels 2 and 3. `seqlz_compress.c` first writes the page with raw literals, as at
-level 1. Then the coder prices a sample of them, every {{ch11.sample.step}}th at level 2, in all 8 fixed
-literal tables and takes the cheapest table. Where the sample says that coding cannot pay, the page stays
-raw right there. Otherwise the coder writes the 8 streams into slots in the matcher's hash table, which is
-free once the matcher is done, and copies them over the raw literals if that saves enough
-([the format](book:#ch-format--coded)). So the coded literals cost no work memory. The sequences'
-bitstream does not change; it only moves down behind the coded literals. The decoder's side is
-[`seqlz_decompress_literals.c`](seqlz_decompress_literals.c.html).
+After the matcher is done, a page consists of literals and a bitstream. The bitstream is small already.
+The literals are not, they are just bytes that didn't match anything. This file makes them smaller with
+a Huffman code: frequent bytes get short codes.
 
-A reading order that follows the call:
+Two questions decide everything here.
 
-1. Level 2's entry point, [`seqlz_code_literals()`](#b382), which `seqlz_compress_block()` calls.
-2. [`lit_sample()`](#b273) prices the sample and picks the table; [the rule](#b209) decides whether coding
-   can pay.
-3. [`code_slots()`](#b310) writes [the streams into slots](#b310) with [`lit_streams()`](#b113), checks
-   the rule again on their real sizes, writes [the header](#b345) and moves the streams and the bitstream
-   [into place](#b362).
+**Which code?** A code that is made for exactly this page would be the smallest, but making it takes
+time, and it has to be stored in the page too. Level 2 uses one of 8 fixed tables that both sides
+already know. It only has to find out which one is the best. Level 3 can also make its own.
 
-Level 3 does the same and more: it can store the literals as deltas to earlier bytes of the page, and can
-give a page a literal table of its own. Its lines are 412 to the end ([Part IV](#b410)), and it ends in
-`code_slots()` too. A build of level 1 has none of this file.
-@more {#ch-literals-enc--example} The page of letters, before and after
-The page this file's panels take apart: {{ch11.letters}} letters, each drawn from `etaoinshrdlu` and a
-space by the C library's classic linear congruential generator, `seed = seed * 1103515245 + 12345`
-from `seed = 1`, taking `(seed >> 16) % 13`, then {{ch11.zeros}} zero bytes. The first 24 letters are
-`{{ch11.first24}}`. The matcher finds {{letters.seqs}} sequences: {{ch11.n}} literals, the letters and
-the first zero, and a match of {{ch11.ml}} bytes at offset {{ch11.off}} that copies the zero byte to
-the end of the page, then the last sequence with no literals. At level 1 the page has
-{{letters.len}} bytes, at level 2 {{letters.coded.len}}, and at level 3 the same, as level 3 codes
-it with a fixed table too: {{ch11.n}} literals are too few for a table of their own.
+**Is it worth it?** Each read of the page has to decode the literals again. Many pages have only a few
+literals, or literals that look like random numbers. For these it is better to leave them as they are,
+and to find that out as cheaply as possible.
+
+The answer to both is the same: take a sample. Look at every {{ch11.sample.step}}th literal, add up how
+long the codes would be with each table, and decide.
+
+In the order it runs at level 2:
+
+1. [`seqlz_code_literals()`](#b382) is the start.
+2. [`lit_sample()`](#b273) picks the table, and [a rule](#b209) decides if the literals stay raw.
+3. [`code_slots()`](#b310) writes the [8 streams](#b113), then [the header](#b345), and moves everything
+   [to its place](#b362).
+
+Level 3 has two more steps before that, [deltas](#b410) and [its own table](#b619), and uses the same
+`code_slots()` at the end.
+@more {#ch-literals-enc--example} An example page, before and after
+The panels in this file use one example, the **page of letters**: {{ch11.letters}} random letters out of
+`etaoinshrdlu` and the space, and after that only zeros. It starts with `{{ch11.first24}}`.
+
+The matcher finds a single match, all the zeros. So there are {{ch11.n}} literals, and just {{ch11.bs}}
+bytes of bitstream. Level 2 makes {{letters.coded.len}} bytes out of {{letters.len}}. Level 3 gets the
+same result, because so few literals are not enough for a table of its own.
 @assert ch11.n == ch11.letters + 1 and ch11.off == 1
 
 <figure class="diagram">
@@ -114,18 +117,8 @@ it with a fixed table too: {{ch11.n}} literals are too few for a table of their 
 </div>
 <figcaption>One page in dst before and after code_slots(), not to scale: the 8 streams are written into slots, copied over the raw literals' old place, and the bitstream moves down.</figcaption>
 </figure>
-
-The offsets under the second row are `q[0]` to `q[8]` for this page, from `d`. Bytes
-{{letters.coded.len}} to {{ch11.raw.last}} keep what they held, but are no longer part of the page.
-The next panel has its bytes and the sample's prices. The panels of the blocks follow it step by
-step: [the width](#ch-literals-enc--width), [stream 0's codes](#ch-literals-enc--lit_put-one-code-into-an-accumulator),
-[its first flush](#ch-literals-enc--lit_flush-whole-bytes-to-memory-big-endian),
-[the tail](#ch-literals-enc--the-tail-at-most-4-literals-per-stream-one-switch),
-[the sizes](#ch-literals-enc--sizes) and [the header](#ch-literals-enc--header).
 @end
-@more {#ch-literals-enc--bytes} The page of letters, byte by byte
-The {{letters.coded.len}} bytes of [the page of letters](#ch-literals-enc--example) at level 2:
-
+@more {#ch-literals-enc--bytes} The same page, byte by byte
 ```text
 {{ch11.dump.0}}
 {{ch11.dump.1}}
@@ -140,22 +133,17 @@ The {{letters.coded.len}} bytes of [the page of letters](#ch-literals-enc--examp
 ```
 @assert ch11.dump_lines == 10
 
-- `{{ch11.u16}}` is `{{ch11.u16hex}}`: coded literals, `{{ch11.u16hex}} & 0x7fff = {{ch11.n}}` of
-  them.
-- `{{ch11.byte2}}` is code `0x{{ch11.byte2}} & 15 = {{ch11.set}}`, table {{ch11.set}}, and width
-  `5 + (0x{{ch11.byte2}} >> 4 & 7) = {{ch11.width}}`. Table {{ch11.set}} is one of the two tables for
-  text: `e` {{lit.0.len.101}} bits, the space {{lit.0.len.32}}.
+- `{{ch11.u16}}` is the header, little endian `{{ch11.u16hex}}`. The top bit says that the literals are
+  coded, the rest is their number, {{ch11.n}}.
+- `{{ch11.byte2}}`: table {{ch11.set}}, and the sizes have {{ch11.width}} bits each. Table {{ch11.set}}
+  is one of those for text.
 @assert ch11.set == 0 and lit[3].len[0x65] == 4 and lit[0].len[0x65] == 4 and letters.l3.len == letters.coded.len and ch11.n < own.enc.min_lits
-- `{{ch11.sizes.hex}}` are the 8 sizes, {{ch11.sizes_comma}}, {{ch11.coded}} bytes in all. The
-  streams start at byte {{ch11.q.0}} and end at {{ch11.q.8}}, `{{ch11.q8hex}}`.
-- Stream 0 begins `{{ch11.s0.head4}}`, `{{ch11.s0.head4bin}}`, which table {{ch11.set}}'s codes cut
-  into {{ch11.s0.codes5}}: literals 0, 8, 16, 24 and 32. It has {{ch11.s0.bits}} bits, so its last
-  byte, `{{ch11.s0.lasthex}}`, holds `{{ch11.s0.lastbits}}` and {{ch11.s0.zeros}} zero bits.
-- `{{letters.b.hex}}` from byte {{ch11.q.8}} on is the sequences' bitstream, the same {{ch11.bs}}
-  bytes that followed the raw literals.
+- `{{ch11.sizes.hex}}`: the sizes of the 8 streams, {{ch11.sizes_comma}}.
+- From byte {{ch11.q.0}} to {{ch11.q8hex}}: the streams. The first one starts with {{ch11.s0.codes5}},
+  the codes of literals 0, 8, 16, 24 and 32.
+- `{{letters.b.hex}}`: the bitstream, the same as before.
 
-The pricing, on every {{ch11.sample.step}}th literal, {{ch11.sample.n}} of the {{ch11.n}}, one sum per
-table ([the sample](#b273)):
+How was the table found? These are the sums for the {{ch11.sample.n}} sampled literals:
 
 | table | bits of the sample | times {{ch11.sample.step}}, in bytes |
 | --- | --- | --- |
@@ -164,13 +152,8 @@ table ([the sample](#b273)):
 | {{ch11.rank.2.table}} | {{ch11.rank.2.bits}} | {{ch11.rank.2.est}} |
 | others | {{ch11.others.min}} to {{ch11.others.max}} | |
 
-Tables {{ch11.rank.0.table}} and {{ch11.rank.1.table}} tie, and the tie keeps the lower number. Priced
-on every literal, table {{ch11.full.set}} would have won, {{ch11.full.bits}} bits against
-{{ch11.full.set_bits}}: that is what the sample costs here. With the margin, `{{ch11.rank.0.est}} + {{ch11.coded_min}} = {{ch11.sample.lhs}}` is below
-`{{ch11.n}} - {{ch11.n}} / 16 + {{ch11.sample.margin}} = {{ch11.sample.rhs}}`, so the streams are
-written. On their real sizes, `{{ch11.coded}} + {{ch11.coded_min}} = {{ch11.rule.lhs}}` is less than
-`{{ch11.n}} - {{ch11.n}} / 16 = {{ch11.rule.rhs}}`, by {{ch11.rule.gap}} bytes ([the rule](#b209)). It
-saves {{ch11.saves}} bytes, {{ch11.saves_pct}}% of the {{letters.len}} bytes with raw literals.
+Two tables are equal here, and then the first one is used. With all the literals and not only a sample,
+table {{ch11.full.set}} would have been a little bit better. A sample can be wrong, but not by much.
 @assert F("ch11.rank.0.bits") == F("ch11.rank.1.bits") and F("ch11.rank.0.table") == ch11.set and ch11.full.set != ch11.set and ch11.full.bits < ch11.full.set_bits and ch11.sample.lhs < ch11.sample.rhs and ch11.rule.lhs + ch11.rule.gap == ch11.rule.rhs
 
 ::: try Compress a page of your own
@@ -200,108 +183,81 @@ int main(void)
 ```
 @program ch11-letters
 
-Build it with `gcc -O2 -I$R/src ex.c $R/src/seqlz_*.c seqlz_tables.c`, the tables from `$R/tools/gen-tables/gen-tables.sh seqlz_tables.c`.
-It prints the page above, 16 bytes to a line, and ends with:
+Build it with `gcc -O2 -I$R/src ex.c $R/src/seqlz_*.c seqlz_tables.c`, where `$R` is the repository. The
+tables are made with `$R/tools/gen-tables/gen-tables.sh seqlz_tables.c`. It prints the page above, and
+at the end:
 
 @output ch11-letters 10-11
 
-With {{ch11.lraw}} letters instead of 200 the literals stay raw, with one more they are coded.
+With {{ch11.lraw}} letters instead of 200 there is too little to save and the literals stay raw. One
+more, and they are coded.
 @assert ch11.lraw < 200 and ch11.lraw_coded == 1
 :::
 @end
-@more {#ch-literals-enc--cost} What coding the literals costs, measured
-The pricing is cheap, writing the streams is not, and a page that keeps its raw literals has paid for
-the pricing too. On the Cortex-A55, the literal coder, then a function `code_literals()`, took about 5400 cycles, 3 µs, per page in the
-hot loop of the userspace benchmark in October 2026: `seqlz-2` compressed a page in 47 640 cycles,
-`seqlz-1` in 42 241. Most pages paid part of that even when they stayed raw: in that sample 14 582 of
-19 387 pages kept their raw literals, about 404 literals each, all priced in all 8 tables first. Pricing only
-every 8th literal first, to send hopeless pages back early, made compression slower, because the
-literals of most raw pages come close to paying, and the coded ones still needed the pass over every
-literal for their sizes
-([item 8 of "Six choices"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
-Since 31st October 2026 level 2 has no such pass: the table comes from every
-{{ch11.sample.step}}th literal and the sizes from the streams themselves, written into slots; measured
-with every 5th literal, level 2 wrote a page 1.4% to 1.8% faster on the Mi 9T for 0.5 bytes per page
-([the sample](#ch-literals-enc--sample)).
-This is where `seqlz-1`, which never codes its literals, gains on the phone: in an earlier
-measurement on the Mi 9T's little core, `seqlz-2` stored 55 bytes per page less and took
-4.2 µs more per page written, with 0.34 reads per write
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-second-phone-dump-after-12-hours-of-use-seqlz-fast-reads-faster-than-lzo-rle-at-p99)).
-Which of the two a phone should use depends on how it values a byte against a µs, and that is not
-settled; level 3 is [a third choice](#ch-literals-enc--cost3).
+@more {#ch-literals-enc--cost} Where the time goes
+Deciding is cheap, writing the streams is not. So a page that stays raw should leave as early as
+possible. For a long time *each* literal was priced in all the tables, and most of the pages that did
+this stayed raw anyway
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
+The [sample](#b273) came later, and made level 2 clearly faster.
 @end
 @intro 3
-Level 3's literals, the block from line 410 to the end. Before level 3 codes the literals as level 2 does,
-it may turn them into deltas to earlier bytes of the page, and it may build a literal table for this page
-alone. A reading order that follows the call:
+Level 3 does more to get the literals small, in two steps before the coding:
 
-1. Right after matching, [`seqlz_delta_literals()`](#b584) picks a delta with
-   [`pick_delta()`](#b521), from the records the encoder wrote behind the literals, and where a delta
-   pays, writes the deltas into the matcher's state.
-2. [`seqlz_code_own()`](#b990), level 3's entry point, picks the best fixed table from a sample, every
-   {{own.enc.sample_step}}th literal. From {{own.enc.min_lits}} literals on it also
-   [counts the bytes](#b619) and tries [a table of the page's own](#b887), and it takes the cheaper of
-   the two.
-3. [`code_slots()`](#b310), the one that level 2 uses, writes the page. Only the place of the slots
-   differs [if the matcher's state is full of deltas](#b1015).
-@more {#ch-literals-enc--cost3} What level 3's literals cost, measured
-On 22nd December 2026, in the Mi 9T's own kernel and with 0.73 reads per page written, level 3 stored a
-page of a phone session in 897.5 bytes and took 20.36 µs for it on the Cortex-A76, where level 2 took
-16.81 µs for 994.5 bytes and `zstd` 3 52.20 µs for 951.4
+1. **[Deltas](#b410).** Many pages have arrays of numbers or pointers, where each value is only a bit
+   larger than the one before. The bytes themselves look random, but their differences are small.
+   [`seqlz_delta_literals()`](#b584) checks if this is such a page.
+2. **[Its own table](#b619).** With enough literals, a table made only for this page can be better than
+   the 8 fixed ones, even though it has to be stored in the page. [`seqlz_code_own()`](#b990) tries
+   that.
+
+In both cases most of the work is to find out quickly that it's *not* worth it.
+@more {#ch-literals-enc--cost3} Why level 3 does not try everything
+It once tried a lot more. The deltas were priced with every 5th literal, smaller pages tried a table of
+their own too, and when the deltas didn't help, it started again without them. This gave slightly
+smaller pages and a lot of wasted time. Of the pages with 512 to 1535 literals, 41% built a table and
+then did not use it
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
+
+For each of these attempts one can ask: how many bytes does it save, for how much time? The bad ones are
+gone. A page needs {{own.enc.min_lits}} literals now to try its own table, a delta must save about
+{{delta.saves_bytes}} bytes, and everything is decided with samples
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
-So the deltas and the page's own table, nearly all of the difference between the two levels, save about
-27 bytes per µs, less than half of what level 2 saves per µs over level 1.
-
-Level 3 was slower before, and most of what it lost was work that did not pay. In December 2026 it stopped
-trying a table of its own on pages with fewer than {{own.enc.min_lits}} literals, prices deltas and tables
-on a sample instead of on every literal, takes a delta only if it saves about {{delta.saves_bytes}} bytes,
-and has the matcher of the other levels. The first of these steps made it 5.9% faster per page written in
-the kernel VM for 1.1% more memory ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)), the others together 12% on the
-A76 and 8% on the A55, with warm reads, for 2.1% more bytes ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)). The price of
-all of it: 882.9 bytes per page on ten samples of 20 000 pages, where it was 856.3.
-
-Where the bytes come from: the deltas saved 5.0% of them when they came in, on 22nd October 2026 with one
-rule for all three ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
 @assert own.enc.min_lits == 1280 and delta.saves_bytes == 58
 @end
 
 ## Three ways to store the literals
 
 @@ 1-20
-The includes are the kernel's own headers: `static_assert()` from `build_bug.h`, `div_u64()` from
-`math64.h`, `min()`, `sizeof_field()`, `memmove()` and `memcpy()`, `swab64()`, and `BIT()`, `U16_MAX`, the
-unaligned loads and stores. Outside the kernel, `src/linux/` has stand-ins of the same names. Everything after them is
-under `#if SEQLZ_LEVELS >= 2`: a build of level 1 compiles the file to nothing.
+Kernel headers only. [Outside the kernel](book:#ch-linux) there are small replacements with the same
+names.
+
+Nearly the whole file is inside of `#if SEQLZ_LEVELS >= 2`. Level 1 needs nothing of it.
 
 ## Lanes of 8 tables
 
 @@ 21-42
-The one reader of the 16-bit lanes: 4 tables in `even`, 4 in `odd`, e.g. table 5 is bits 32 to 47 of
-`odd`. The sample of [`lit_sample()`](#b273) goes through it, and at level 3 also the four sums of
-[`pick_delta()`](#b521), which wants only the bits.
-@more {#ch-literals-enc--lit-bits} Table 5's sum of 4 literals, read out
-Table 5 is odd, so its sum is in `odd`, in lane `5 / 2 = 2`, bits 32 to 47. For [the 4 literals `e`, space,
-`e` and a zero](#ch-literals-enc--lanes), `odd` shifted right by 32 is `{{ch11.odd32}}`, and `& U16_MAX`
-gives `0x{{ch11.sum.5.hex}} = {{ch11.sum.5.dec}}`, table 5's sum.
+Eight sums are packed into two 64-bit numbers. This function unpacks them again and returns the smallest
+one. How they get in there comes next.
+@more {#ch-literals-enc--lit-bits} Example: the sum of table 5
+Even tables are in `even`, odd ones in `odd`, 16 bits each. So table 5 is the third one in `odd`: shift
+right by 32, and keep 16 bits. For [the 4 literals of the next panel](#ch-literals-enc--lanes) this is
+`0x{{ch11.sum.5.hex}}`, so {{ch11.sum.5.dec}} bits.
 @end
 
 @@ 43-55
-The sums of the code lengths start in 8-bit lanes, 8 tables in one `u64`, one add per literal. Before
-an 8-bit lane can overflow, `lanes_spill()` adds them into 16-bit lanes: `x & lanes` keeps the even
-bytes in place, `x >> 8 & lanes` moves the odd ones down by a byte.
-@more {#ch-literals-enc--lanes} `e`, space, `e`, zero: 4 adds instead of 32
-To price a literal in all 8 tables, the obvious loops are 8 loads and 8 adds per literal; the first
-version in the project, a histogram followed by 8 times 256 products, cost 1400 ns on pages with few
-literals ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
-[`lit_cost`](seqlz_tables.h.html#b159) has one `u64` per byte value, with its code length in table
-`k` in byte lane `k`, so one add prices a literal in all 8 tables ([SWAR](#ch-cpu--swar)). The
-kernel may not use vector registers here. A lane holds at most 255: 25 codes of at most 10 bits,
-`LIT_COST_RUN`, sum to at most 250, and a 26th could overflow into the next lane. So after 25 adds
-`lanes_spill()` moves the 8 byte lanes into the 16-bit lanes of `even`, tables 0, 2, 4 and 6, and
-`odd`, tables 1, 3, 5 and 7.
+Here is the problem: for each literal we want to know the code length in 8 tables. That's 8 lookups and
+8 additions.
 
-The 4 literals `65 20 65 00`, `e`, a space, `e` and a zero byte, have these `lit_cost` entries, table
-7 in the top byte:
+But a code length is a tiny number, at most 10. So 8 of them fit next to each other in a single 64-bit
+number, one byte each. [This table](seqlz_tables.h.html#b159) has them prepared for each of the 256
+bytes. Now a single lookup and a single addition is enough for all 8.
+
+A byte can only count up to 255, and this would overflow after 25 literals. Before that happens,
+`lanes_spill()` moves the sums into larger, 16-bit lanes.
+@more {#ch-literals-enc--lanes} Example: 4 literals, 4 additions instead of 32
+The literals are `e`, a space, another `e`, and a zero. Here are their entries. Each pair of digits is
+the code length in one table, the last pair is table 0:
 
 ```text
 {{ch11.cost.65}}
@@ -309,7 +265,8 @@ The 4 literals `65 20 65 00`, `e`, a space, `e` and a zero byte, have these `lit
 {{ch11.cost.00}}
 ```
 
-`x` after the 4 adds, and the split:
+A zero byte e.g. is short in tables for binary data and long in those for text. Add up the four, and
+split the sum into even and odd tables:
 
 ```text
 x                = {{ch11.x}}
@@ -317,24 +274,23 @@ x & lanes        = {{ch11.even}}    even: tables 6, 4, 2, 0 = {{ch11.sum.6.dec}}
 x >> 8 & lanes   = {{ch11.odd}}    odd:  tables 7, 5, 3, 1 = {{ch11.sum.7.dec}}, {{ch11.sum.5.dec}}, {{ch11.sum.3.dec}}, {{ch11.sum.1.dec}}
 ```
 
-4 adds instead of 32. Both levels do this for [their sample](#b273), and level 3 for
-[its deltas](#b480), four sums side by side.
+One could also use vector instructions for this. In the kernel these are not simply available, their
+registers would have to be saved first. Doing it with a normal register is called [SWAR](#ch-cpu--swar).
 @end
 
 ## Codes into streams
 
 @@ 56-73
-Coding one literal is two loads, a shift, an OR and an add. `*bits += e` adds the whole entry, not
-`e & 63`: the code lands in bits 8 and up, where nothing reads it, and the low byte keeps counting, so
-the mask is paid once per flush, in `lit_flush()`, not once per literal. `acc` is never cleared
-either: the bits a flush wrote stay in it and fall off the top as later codes shift in. Until 10th
-November 2026 each stream had two counts, `cnt` and `sum`.
-@more {#ch-literals-enc--lit_put-one-code-into-an-accumulator} Stream 0 of the page of letters, code by code
-`e & 63U` is the code's length: the low byte holds at most 10, and the mask lets the compiler see a
-shift below 64, for UBSan ([the masks](#ch-internal--masks)). In `*bits += e` the codes add only into
-bits 8 and up, and a carry never goes down, so the low byte stays the count; between two flushes it
-is at most $7 + {{ch11.run}} \times 10 = 57$, and `lit_flush()` reads `*bits & 255U`. Stream 0 of [the page of letters](#ch-literals-enc--example), in
-table {{ch11.set}}, gets literals 0, 8, 16, 24 and 32 in its first run:
+Append one code to a stream. This runs for each literal, so it should be as short as possible.
+
+The entry has the length and the code in one number, the length in the low bits. And now look at
+`*bits += e`. It adds the *whole* entry, although only the length is needed. The code is added too, but
+to the higher bits, where nobody looks. This saves one instruction to cut it off. It is done only once,
+when the bits are written.
+@more {#ch-literals-enc--lit_put-one-code-into-an-accumulator} Example: the first 5 literals of stream 0
+In [the page of letters](#ch-literals-enc--example) these are literals 0, 8, 16, 24 and 32. In the last
+column you see the real count, in the low byte of `bits`. The digits above it are the garbage that does
+not matter.
 @assert ch11.run == 5
 
 | literal | `enc[b]` | code | `acc` after | `bits` after | low byte |
@@ -347,32 +303,17 @@ table {{ch11.set}}, gets literals 0, 8, 16, 24 and 32 in its first run:
 @end
 
 @@ 74-87
-Writes the last bytes of the last stream when [it goes into place](#b362): behind it is the bitstream,
-which an 8-byte store could run into. A loop of up to 7 stores is fine, as it runs once per page.
+Writes the last few bytes of the last stream one by one. All other places can write 8 bytes and don't
+care about too much. Here the bitstream comes right after it, and must not be overwritten.
 
 @@ 88-112
-Writes the whole bytes of a stream's accumulator, like level 1's
-[`enc_flush()`](seqlz_encoder.h.html#b117) but forwards. The shift puts the `n` bits not yet in memory
-on top, with zeros below, and a byte swap followed by a little-endian store is a big-endian store: the
-stream's first bit is the top bit of its first byte. The zeros are also what the format wants after a
-stream's last code ([how a page ends](book:#ch-format--end)).
+Writes all complete bytes of a stream. It works as [the one for the
+bitstream](seqlz_encoder.h.html#b117), only forwards. It always stores 8 bytes and moves on by the
+complete ones. What was too much gets overwritten by the next flush.
 
-It always stores 8 bytes and has no test for room, as each stream has a slot with room for them
-([`LIT_SLOT()`](#b225)).
-@more {#ch-literals-enc--lit_flush-whole-bytes-to-memory-big-endian} The first flush of stream 0, step by step
-`swab64()` followed by a little-endian store is a big-endian store, the order the decoder reads. With
-8 bytes of room the flush writes all 8, the zeros past the bits landing in the stream's own room for
-later flushes to overwrite. A partial last byte is written again by the next flush. The byte swap and the
-little-endian store are two steps, not one `put_unaligned_be64()`; on a big-endian machine
-`put_unaligned_le64()` swaps the bytes itself, so the bytes in memory are the same on every machine, which
-CI checks on s390x.
-
-The mask in the shift matters only for `n = 0`: at a stream's last flush, when no bits came since the
-flush before and those ended on a byte boundary. The store of 8 then lands past the stream's end, on
-bytes the copy into place does not keep.
-
-For stream 0 of [the page of letters](#ch-literals-enc--example), the first flush:
-
+This is only possible because each stream has more than enough room behind it. How this can be, when the
+streams should be stored directly one after the other, is explained [below](#b225).
+@more {#ch-literals-enc--lit_flush-whole-bytes-to-memory-big-endian} Example: the first flush of stream 0
 ```text
 n        = bits & 255 = {{ch11.flush.n}}
 acc<<{{ch11.flush.shift}}  = {{ch11.flush.sh}}        the {{ch11.flush.n}} bits on top, zeros below
@@ -381,79 +322,48 @@ stored   = {{ch11.flush.stored}}   at q[0], byte {{ch11.q.0}} of the page
 p       += {{ch11.flush.n}} >> 3 = {{ch11.flush.moved}}               bits = {{ch11.flush.n}} & 7 = {{ch11.flush.cnt}}
 ```
 
-The bytes `{{ch11.flush.final}}` are final; `{{ch11.flush.part}}` holds {{ch11.flush.cnt}} bits of
-stream 0, `{{ch11.flush.partbits}}`, and the next flush writes that byte again, with the next codes
-below those bits.
+`{{ch11.flush.final}}` are finished. Of `{{ch11.flush.part}}` only the first {{ch11.flush.cnt}} bits are
+used. The next flush writes this byte again, with more bits in it.
 @assert ch11.flush.cnt == 3 and ch11.flush.moved == 3
-@end
-@more {#ch-literals-enc--in-place-before} What the slots removed: a test at every flush, measured
-Until 22nd December 2026 level 3 wrote its streams straight to their final place, each right behind the one
-before, and near a stream's end an 8-byte store would have reached into the next one. So each flush there
-asked whether 8 bytes were free. Level 2 has had slots since 31st October, and when its copy of the flush
-lost that test on 10th November, clang 9 for the Mi 9T ran 138 instructions per 16 literals instead of
-195, and level 2 wrote 0.7% faster on the A76 and 1.1% on the A55, in zram in the phone's kernel
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-2s-streams-without-the-test-for-room-one-bit-count-per-stream-5-literals-per-flush-level-2-writes-07-and-11-faster-on-the-mi-9t-level-3-06-and-10-kept-the-bit-readers-refill-inlined-and-a-matcher-on-a-pointer-not-kept)).
-With both levels in slots there is one flush and no test.
 @end
 
 ## Four streams at a time
 
 @@ 113-137
-Called by [`code_slots()`](#b310), the one caller, so there is one copy of these loops for both levels.
-Literal `k` goes into stream `k % 8` so that the decoder can take one literal from each of the 8 streams
-per round and still write them in order ([the decoder](seqlz_decompress_literals.c.html)). On this side
-a stream is one chain, each code waiting for the shift before it, so 4 accumulators run side by side,
-twice; one stream after the other cost about 3.5 cycles per literal
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
-`ends[]` says how long each stream became, which nobody knows before it is written.
-@more {#ch-literals-enc--streams} Why 4 streams at a time, measured
-Appending a code is `acc = acc << len | code`, and the next code of the same stream needs the result:
-one stream is one chain where every step waits for the one before. Written one stream after the
-other, that cost about 3.5 cycles per literal, measured with commit `34080eb`
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
-With 4 accumulators, 4 chains run side by side on an out-of-order CPU
-([dependency chains](#ch-cpu--chains)). The outer loop runs twice, streams 0 to 3 and 4 to 7. Each
-stream has 3 live values, `p`, `a` and `b`, and `l` walks this half's literals so that the loop indexes
-from one pointer.
+Now all the literals. Literal 0 goes into stream 0, literal 1 into stream 1, and literal 8 is in stream
+0 again.
 
-Why not 8 streams at once is not written down. A guess, not measured: 8 streams of 3 live values
-each would be 24, and x86-64 has 16 general registers. In the kernel, "8 streams, 4 in one loop, twice" wrote a page in 7590 ns at p50 and
-12 030 ns at p99 on a desktop's zram pages, against 7530 and 12 030 ns with the 4 streams of the
-format before in one loop
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
+The 8 streams are for [the decoder](seqlz_decompress_literals.c.html), which can then decode 8 literals
+at the same time. But they are useful here too. In a single stream each code has to wait for the one
+before it, as it is appended to it. With several streams the CPU has several things to do that don't
+depend on each other.
+@more {#ch-literals-enc--streams} Why 4 at a time, when there are 8?
+Each stream needs three values: where to write, the collected bits, and their number. For 8 streams
+that's 24, and x86-64 has only 16 registers. The rest would have to be kept in memory. 4 streams fit
+well, and already keep the CPU busy. So the loop runs twice, first for streams 0 to 3 and then for 4 to 7.
+
+This is a guess after the fact, as 8 at once was never measured. Measured is only that one stream after
+the other is slow
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
 @end
 
 @@ 138-154
-One pass of the outer loop is a run: {{ch11.run_lits}} literals of the page, {{ch11.run}} per stream.
-This half's 4 streams take theirs, `l[j]` to `l[j + 3]` for every 8th `j`, then each is flushed once.
-`LIT_FLUSH_RUN` is the most that the `static_assert` lets through, and more literals per flush means
-fewer flushes per page ([measured](#ch-literals-enc--runs-of-32-literals)).
-@more {#ch-literals-enc--runs-of-32-literals} Which literals a run takes, and why 5 per stream
-A run is `run`, {{ch11.run_lits}} literals of the page, {{ch11.run}} for each stream of this half: for
-`half = 0` and `k = 0`, stream 0 gets literals 0, 8, 16, 24 and 32, stream 1 gets 1, 9, 17, 25 and 33;
-for `half = 4`, `k` starts at 4 and `l` points 4 literals further. The highest literal of a run is
-`k + run - 5`, and the condition `k + run - 4 < n_literals` asks for one more, so after the loop each
-stream of this half has at most {{ch11.run}} literals left.
-
-Until 10th November 2026 a run was 4 per stream. A flush is a shift, a byte swap, a store and an
-update of `p` and the count, so fewer flushes per literal pay a little: on the Mi 9T, in zram in the
-phone's kernel, one module each, 5 instead of 4 left level 2's writes on the A76 at 11.24 µs per page
-and took the A55's from 30.96 to 30.79 µs, with about 800 kernel instructions per page fewer
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-2s-streams-without-the-test-for-room-one-bit-count-per-stream-5-literals-per-flush-level-2-writes-07-and-11-faster-on-the-mi-9t-level-3-06-and-10-kept-the-bit-readers-refill-inlined-and-a-matcher-on-a-pointer-not-kept)). 6 would not fit: $7 + 60 = 67$ bits.
+Each stream takes {{ch11.run}} literals, and then writes. Why {{ch11.run}}? The register has 64 bits. Up
+to 7 bits can be left from before, and {{ch11.run}} codes have at most 50. With 6 it could be too many.
+@more {#ch-literals-enc--runs-of-32-literals} Which literals are these?
+In the first half, stream 0 takes literals 0, 8, 16, 24, 32, stream 1 takes 1, 9, 17, 25, 33, and so on
+up to stream 3. Together with the second half these are {{ch11.run_lits}} literals. Then comes the next
+run.
 @assert ch11.run_lits == 40
 @end
 
 @@ 155-190
-Fewer literals than a run are left, so they go in without a flush in between. Cases 0 and 4 share
-`a0`, which is stream 0 in the first half and stream 4 in the second, and `k += 4` after every fourth
-literal jumps over the other half's. The last flushes can leave a partly filled byte, already in
-memory with zeros below its bits; `p` stays on it, and the `+ (b0 != 0)` counts it.
-@more {#ch-literals-enc--the-tail-at-most-4-literals-per-stream-one-switch} The tail of the page of letters
-Cases 0 and 4 both go to `a0`, which is stream 0 for `half = 0` and stream 4 for `half = 4`, so one
-switch serves both halves. [The page of letters](#ch-literals-enc--example), {{ch11.n}} literals,
-has a tail of one literal, so take a page of `n = {{ch11.tail_n}}`. For `half = 0` the runs end at
-`k = {{ch11.tail0}}`, and the tail takes:
+What is left at the end, less than a full run. The same thing one by one. `k += 4` jumps over the
+literals which belong to the other half.
 
+At the end a byte might be partly used. It is already written, with zeros behind the last bit, and only
+has to be counted.
+@more {#ch-literals-enc--the-tail-at-most-4-literals-per-stream-one-switch} Example: a page with {{ch11.tail_n}} literals
 ```text
 {{ch11.tr.0}}
 {{ch11.tr.1}}
@@ -465,257 +375,162 @@ has a tail of one literal, so take a page of `n = {{ch11.tail_n}}`. For `half = 
 ```
 @assert ch11.tr.lines == 7
 
-For `half = 4` the tail starts at `k = {{ch11.tail4}}`, stream 4, and after {{ch11.tr4.last}} the
-skip makes `k` {{ch11.tr4.jump}}, past the end, where the loop condition stops it.
+The second half begins with stream 4, which uses the same variables as stream 0 did. This is why 0 and 4
+are the same `case`.
 @assert ch11.tail4 % 8 == 4 and ch11.tr4.jump > ch11.n
 @end
 
 @@ 191-208
-Called by `code_slots()` for the header. With exactly 8 sizes, their `8 * width` bits are always
-`width` whole bytes: the loop ends with nothing left in `acc`, so no last partial byte needs a store.
-The decoder's `lit_stream_sizes()` reads them back
-([the decoder](seqlz_decompress_literals.c.html#b71)).
-@more {#ch-literals-enc--sizes} The 8 sizes of the page of letters in 5 bytes
-The 8 sizes are one number of `8 * width` bits, little endian, size 0 in the lowest `width` bits
-([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#layout-of-a-compressed-block)).
-`acc` holds at most $7 + 12 = 19$ bits, and after 8 sizes `8 * width` bits, whole bytes, have gone out,
-exactly `width` bytes. The sizes of [the page of letters](#ch-literals-enc--example), {{ch11.sizes}}
-with `width = {{ch11.width}}`, become the {{ch11.width}} bytes `{{ch11.sizes.hex}}`: in binary, little
-end first, `10010` (18), `10001` (17), and so on.
+The decoder has to know where each stream starts, so the header gets the 8 sizes. They are packed with
+as few bits as possible. With 8 sizes it always ends at a complete byte: 8 numbers with 5 bits are
+exactly 5 bytes.
+@more {#ch-literals-enc--sizes} Example: 8 sizes in 5 bytes
+[The page of letters](#ch-literals-enc--example) has the sizes {{ch11.sizes}}. None is above 31, so
+{{ch11.width}} bits are enough. The result is `{{ch11.sizes.hex}}`.
 @assert ch11.width == 5 and F("ch11.sizes").startswith("18, 17,")
 @end
 
 ## The rule, the sample and the slots
 
 @@ 209-224
-The rule: the literals are coded only where that saves more than 1/16 of them plus `coded_min` bytes,
-{{ch11.coded_min}} at level 2 and {{ch11.coded_min_own}} at level 3, not counting the header.
-zsmalloc's size classes are 16 bytes apart, so a few bytes less often save nothing, while every read
-of a page with coded literals pays a fixed time for the literal table and the decode.
+Is it worth it? The literals are coded only if that saves more than 1/16 of them, and a few bytes on
+top.
 
-It is asked twice: with the sample's estimate and a `margin`, before any stream is written, and with the
-streams' real sizes and no margin.
-@more {#ch-literals-enc--rule} What the rule saves, and why 1/16 of the literals
-The page with raw literals has `2 + n` bytes before the bitstream, the coded one `3 + w + e + desc +
-coded`, with `e` 1 with deltas, else 0, and `desc` 0 for a fixed table. If the rule holds, the page
-shrinks by more than {{ch11.save_min}} bytes at level 2 and {{ch11.save_min_own}} at level 3, plus
-$\frac{1}{16}$ of the literals, with the largest `w` of 12 and no deltas, and by one byte less with
-deltas. For `n = 0` the right side is 0 and the page stays raw.
+Why not always, if it saves something? First, zsmalloc stores pages in [size classes](book:#ch-zram).
+Saving 5 bytes often doesn't get a page into a smaller class, and then nothing is saved at all. Second,
+each read then has to decode the literals. This has a fixed cost, like getting the table into the cache,
+also if there are only a few literals.
+@more {#ch-literals-enc--rule} Why it is asked twice
+Before the streams are written there is only the estimate from the sample. If this says it's hopeless,
+we are done. But a sample can be a bit off, so for this first check the rule is less strict: a `margin`
+of {{ch11.sample.margin}} bytes.
 
-zsmalloc stores a page in a size class, and classes are at least 16 bytes apart
-([zram](#ch-zram)). A page a few bytes smaller often lands in the same class and saves nothing, while
-every read of it pays for decoding the literals. Coding the literals wherever they save anything at
-all gave less than 0.1 points more on a desktop's zram pages of September 2026, in userspace
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
+After the streams are written their real size is known, and the rule is asked again without the margin.
 @end
-@more {#ch-literals-enc--51} Why {{ch11.coded_min}} and {{ch11.coded_min_own}} bytes, measured on the Mi 9T and the PC
-A page with coded literals costs a fixed time to read, whatever the number of literals: the decoder
-brings the page's 2 KiB literal table into the cache and decodes the literals into a buffer first
-([the decoder](#ch-literals-dec)). On a phone's little core, which has few cache misses in flight,
-that is several µs.
+@more {#ch-literals-enc--51} Why {{ch11.coded_min}} bytes at level 2, and {{ch11.coded_min_own}} at level 3?
+There is no right value here. It is a trade between size and time, so it was measured. With a low value
+a lot of pages get coded which save next to nothing, and each of them is slower to read. With a high
+one, pages that would be worth it stay raw. On the phone, going from 19 to 51 made both cores faster and
+the pages only a little larger
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-only-where-they-save-51-bytes-27-µs-per-page-written-less-on-the-a55-kept)).
 
-::: measured 51 bytes instead of 19, on the Mi 9T and on the PC, 5th October 2026
-Before 5th October 2026 the minimum was 19 bytes. In the Mi 9T's own kernel, 20 000 of the phone's
-zram pages, clocks fixed, a minimum of 51 coded 24.9% instead of 38.8% of the pages. Pages
-got 7.9 bytes larger on average, and the time per page written ($\text{write} + 0.34 \times \text{cold read}$, the reads per write of then) got 2.7 µs
-shorter on the Cortex-A55 and 1.1 µs shorter on the Cortex-A76. $\frac{2}{16}$ of the literals instead of $\frac{1}{16}$
-coded about as few pages, for 12.3 bytes and less time saved. On desktop pages 51 costs 9 bytes per
-page, for 0.1 µs in the kernel VM on a Ryzen 9 7950X, within what two boots of the same build
-differ. 51 is the best of the three minimums measured, 19, 51 and 115, not a measured optimum.
-Measured again with the prefetches of items 4 and 7 of "Six choices", 51 saved 0.8 µs on the A55 and
-0.4 µs on the A76, both within the noise there; it stayed. Sources:
-[explored-designs.md, "Coded literals only where they save 51
-bytes"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-only-where-they-save-51-bytes-27-µs-per-page-written-less-on-the-a55-kept)
-and [item 9 of "Six
-choices"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#9-the-51-bytes-of-coded-literals-only-where-they-save-51-bytes-again-with-item-4s-and-7s-prefetches).
-:::
-
-51 was chosen for level 2's reads, and level 3 took it as it was. On 31st October 2026 each level got
-its own: 35 at level 2 stores 3.27 bytes per page less on ten samples of 20 000 pages, -0.33%, for the
-same time on the Mi 9T's A76 and writes 0.12 µs slower on its A55; 19 at level 3, together with the 32
-bytes of `OWN_SAVES_MIN`, 4.92 bytes less, -0.55%, for writes 0.07 to 0.14 µs faster and warm reads
-0.13 µs slower on the A76 and 0.25 µs on the A55, two copies of each build against two of the one
-before ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
+Later each level got its own value. Whoever selects level 3 wants smaller pages and accepts that it
+takes longer, so the lower value fits better there
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
 @assert ch11.coded_min == 35 and ch11.coded_min_own == 19
-@end
-@more {#ch-literals-enc--no-header} Why the rule does not count the header, measured
-The rule does not count the header of `3 + w` bytes, nor the delta's byte, on purpose. When the sizes
-shrank from 2 bytes to `w` bits, counting the smaller header would have coded 64.7% instead of 56.3% of
-a desktop's pages, and on the phone's pages saved 2 bytes per page for 251 ns more per page written on
-the A55, with 0.34 reads per write
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#stream-sizes-in-as-many-bits-as-the-largest-needs-kept)).
-So the rule kept the old 19 bytes as its constant, which 51 replaced on 5th October 2026, and
-{{ch11.coded_min}} and {{ch11.coded_min_own}} per level on 31st October.
 @end
 
 @@ 225-259
 @anchor ch-literals-enc--slots
-The constants of the sample and of the slots. A stream's size is not known before it is written, so each
-stream gets a slot of `LIT_SLOT()` bytes: room for the longest stream these literals can have, every one
-with a code of 10 bits, plus 9 bytes, 1 for the rounding down of `/ 8U` and 8 for `lit_flush()`'s 8-byte
-stores. On a 4 KiB page of literals only, that is {{ch11.slot}} bytes a slot, {{ch11.slots_bytes|grp}} for
-all 8, in the {{ch11.state_bytes|grp}} bytes of the matcher's state. `LIT_SLOTS_LOW` is for level 3, where
-the deltas may already fill half of that state.
-@more {#ch-literals-enc--asserts} What the asserts rely on, in numbers
-The first assert is the size of the slots against the matcher's state, {{ch11.slots_bytes|grp}} bytes
-against {{ch11.state_bytes|grp}}. The second is the step of
-[why the streams never reach the bitstream](#ch-literals-enc--in-place) that the compiler can check: the
-largest header, {{ch11.header_max}} bytes, against the u16 plus level 2's minimum, {{ch11.coded_min_h}}.
-The third: `struct seqlz_state` is a union of the matcher's table, `u8 literals[SEQLZ_BLOCK_SIZE]` and
-`work`, and with the table at least a page, {{ch11.hash_bytes}} bytes, `literals` costs no byte of work
-memory. The fourth is the bound of the sample's sums: one table over every {{ch11.sample.step}}th literal
-is at most {{ch11.sample.max_bits|grp}} bits, which a 16-bit lane holds. Level 3 has
-[asserts of its own](#b966).
+Now to the question where the streams are written. In the page they are stored without any gap. But
+where does stream 1 start? This is only known when stream 0 is finished, and we want to write them at
+the same time.
+
+The first solution was to look at each literal twice: once to add up the sizes, and once to write. Now
+each stream gets a **slot** instead, with enough room for the longest it could possibly be. They are
+written there and then copied together. Copying a few hundred bytes is a lot cheaper than looking up
+each literal a second time.
+
+And where are the slots? In the hash table of the matcher, which nobody needs any more. So this costs no
+additional memory.
+@more {#ch-literals-enc--asserts} What the asserts check
+- The 8 slots fit into the matcher's memory, also for a page that has only literals:
+  {{ch11.slots_bytes|grp}} of {{ch11.state_bytes|grp}} bytes.
+- The header is never larger than what the rule saves. This is needed for the copy at the end, [where
+  it's explained](#ch-literals-enc--in-place).
+- The sums of the sample fit into 16 bits.
 @end
 
 @@ 260-272
-The width of the stream sizes from one count of leading zeros of their OR. Setting bit 4 makes the
-width at least 5 and keeps the OR from being 0, for which `__builtin_clz()` is undefined.
-@more {#ch-literals-enc--width} Two widths, worked, and why not 2 bytes per size
-`all`, the OR of the sizes, has the highest set bit of the largest one, which is all the width needs, without
-a compare per stream. `32 - clz` is the bit width:
-
+How many bits do the sizes need? As many as the largest one. To find out it is not necessary to compare
+them. OR them all together, and the highest bit in the result is the highest bit of the largest.
+@more {#ch-literals-enc--width} Two examples
 | largest size | `all`, the sizes ORed, with bit 4 set | `clz` | `width` | header bytes |
 | --- | --- | --- | --- | --- |
 | {{ch11.s0.bytes}} bytes, [the page of letters](#ch-literals-enc--example) | `{{ch11.max.bin}}` = {{ch11.max.all}} | {{ch11.max.clz}} | {{ch11.width}} | {{ch11.header}} |
 | {{ch11.lit_stream_max}} bytes, the largest a 4 KiB page can have | `0b1010010000` | 22 | 10 | 13 |
 @assert ch11.lit_stream_max == 640 and ch11.max.all >= ch11.s0.bytes and 0b1010010000 == 640 | 16
 
-Until 5th October 2026 every size had 2 bytes, a header of 19 bytes ([the format](#ch-format--coded)).
-On a desktop's zram pages the largest stream of a page with coded literals was below 128 bytes on 77%
-of the pages, the mean over the dumps, so the header is now mostly 9 to 11 bytes
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#stream-sizes-in-as-many-bits-as-the-largest-needs-kept)).
+The minimum of 5 bits is there because the header has only 3 bits to store the width.
 @end
 
 @@ 273-299
-The table from a sample: every `step`th literal adds its
-[`lit_cost`](seqlz_tables.h.html#b119) entry, its code length in all 8 tables in one add. After
-`LIT_COST_RUN`, 25, of them [`lanes_spill()`](#b43) moves the 8-bit lanes into 16-bit ones
-([4 adds, worked](#ch-literals-enc--lanes)). The table with the fewest bits wins; a tie keeps the lower
-number. Times `step`, its bits estimate the coded bytes of all literals.
+The sample: every `step`th literal is priced with all 8 tables at once, and the best table wins.
 
-`step` is {{ch11.sample.step}} at level 2 and {{own.enc.sample_step}} at level 3, a constant at each of the
-two calls, and the function is inlined into both.
+The step is {{ch11.sample.step}} at level 2, and {{own.enc.sample_step}} at level 3. Both are prime
+numbers, on purpose. Memory is full of fields with 4 or 8 bytes. With a step of 4 the sample would see
+the same byte of each number every time, and never the others.
 @anim pricing The sums of the sample, one add per literal, and their move into the 16-bit lanes
-@more {#ch-literals-enc--sample} Why a sample of every {{ch11.sample.step}}th literal, and the margin, measured
-Until 31st October 2026 level 2 priced every literal, one `u64` add per literal, one sum per stream,
-and that pass was 34% of the coder's instructions at level 2 on x86-64; the pass was needed
-for the header, which wants each stream's size before the first stream is written in place. A sample
-before the pass did not help: the pass still ran on every coded page. A sample alone picks the table
-well, 0.06 to 0.14 bytes per page worse than every literal, so level 2 now takes the table from the
-sample and the sizes from the streams, which it writes into [slots](#b310) first. With every 5th
-literal that saved 1.6% of level 2's compress instructions for 0.51 bytes per page on ten samples of
-20 000 pages; on the Mi 9T level 2 then wrote a page 0.46 µs faster on the A55, 1.4%, and 0.21 µs on
-the A76, 1.8%, where two copies of the same build differed by 0.08 and 0.06 µs. The step is a prime,
-so that it is not the same byte of each 4- or 8-byte field: every 4th cost 5.3 bytes per page. 7
-saves 2.0% of the instructions for 0.67 bytes; 11 and 13 cost more bytes per instruction saved
+@more {#ch-literals-enc--sample} How good is a sample?
+Good enough to find the right table: compared to looking at each literal, the pages get larger by a
+fraction of a byte. Some of this comes from pages where the sample is wrong and says "hopeless".
+
+Looking at all the literals was a third of the work of this file. The sample made level 2 faster on both
+phone cores
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-table-from-a-sample-the-streams-into-slots-level-2-writes-14-to-18-faster-on-the-mi-9t-for-05-bytes-per-page-kept-the-sample-before-the-pass-level-3-from-the-counts-and-four-counts-not-kept)).
-
-Most pages that stay raw are far from the rule, so the sample sends them back before any stream is
-written. Without that exit, the streams of two thirds of the pages were written for nothing, 6.8%
-more instructions than with it; a margin of 16 bytes instead of {{ch11.sample.margin}} saved 0.6% of
-the instructions instead of 1.6%, for 0.30 bytes per page instead of 0.51. A page the sample misjudges
-by more than the margin stays raw although it would have paid; that is part of the 0.51 bytes.
-
-Level 3 priced every literal until 22nd December 2026, then looked each one up again for the sizes with a
-table of its own. With this sample and the slots it needs 4.2% fewer arm64 instructions per page written,
-with 0.73 reads, for 0.9 bytes per page more on ten samples ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 @end
 
 ## code_slots()
 
 @@ 300-309
-What the two levels decide differently, in one struct, so that one function writes the page for both. At
-level 2 only the first three have a value, the rest is 0.
+The result of all decisions: which table, which delta, how strict the rule is. Level 2 needs only the
+first three.
 
 @@ 310-344
-Streams 0 to 2 go to `low` and 3 to 7 to `high`, which are neighbours unless
-[level 3 has deltas in the way](#b1015). After `lit_streams()` a stream's size is where it ended, and on those
-real sizes [the rule](#b209) decides for good; a description of the page's own table counts too. Up to
-here no byte of `d` has changed, so a page that stays raw is returned as it is.
-@more {#ch-literals-enc--overview} Where the streams go, and why the raw literals need no copy
-The coded literals go where the raw ones were, so the streams are written somewhere else first, or the
-raw literals are read from somewhere else. `code_slots()` does the first: the slots are in the per-CPU
-matcher's hash table, which is no longer needed once the matcher is done, and the streams go over the raw
-literals once all are read. Level 3 did the second until 22nd December 2026, from a copy of the raw
-literals in the matcher's table, and needed every stream's size before the first store for it.
-@end
-@more {#ch-literals-enc--inline} One copy for two levels, and what it was before, measured
-The comment says why it is `noinline`: one copy of the largest loops of the coder, and its arrays are not
-in the stack frame of `seqlz_code_own()`.
+From here on both levels do the same. Write the streams into the slots, and then see how long they
+really are.
 
-It took some time to get there. Until 4th November 2026 the coder was one function for levels 2 and 3 with
-level 2's arguments as constants. Until 23rd October the compilers built one copy of it, and level 2,
-zram's default, ran level 3's code with a check at run time; made `__always_inline`, one copy per level,
-level 2 took 2.0% fewer instructions to compress a page, 2000 pages of a desktop dump with gcc 16.2 on
-x86-64, and the kernel module got about 10 KiB more code (commit `c18ccf0`). On 1st November the pricing of
-every literal went from level 2's copy, which halved the coder's text and made level 2 write 1.3% faster on
-the Mi 9T's A76
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-2s-coder-without-the-pricing-of-every-literal-the-stream-sizes-without-memcpy-half-the-coders-text-level-2-writes-13-faster-on-the-a76-the-same-in-the-vm-kept)),
-and since 4th November level 2 had a coder of its own
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-levels-in-one-block-per-file-level-2s-coder-apart-from-level-3s-68-guards-to-43-the-same-speed-in-the-vm-the-a55s-cold-reads-14-µs-slower-from-where-the-code-lies-kept)).
-Now that level 3 samples and uses slots too, both levels need the same steps, and it is one function again.
+If it was not worth it after all, just return. The page in `d` was not touched yet, and still has its
+raw literals.
+@more {#ch-literals-enc--overview} Why the streams can't be written directly to their place
+Their place is where the raw literals are now, and these are still needed as the input. One of the two
+has to be somewhere else for a moment. Before, the raw literals were moved away. Now it is the streams.
+This is better because of the slots: the sizes don't have to be known in advance.
 @end
 
 @@ 345-361
-The header, written over the first raw literals, which nobody reads any more: the u16 keeps the count of
-literals, now with `SEQLZ_LIT_CODED`, then byte 2, the delta's byte if there is one, the 8 sizes, and the
-description if the page has a table of its own.
-@more {#ch-literals-enc--header} The u16 and byte 2 of three pages
-The u16 gets `SEQLZ_LIT_CODED`: the {{ch11.n}} literals of [the page of letters](#ch-literals-enc--example)
-are `{{ch11.u16hex}}`, the bytes `{{ch11.u16}}`. Byte 2 is the literals' code in bits 0 to 3,
-`width - 5` in bits 4 to 6, and in bit 7 whether they are deltas, e.g. table 3 with width 7 is
-`3 | 2 << 4 = 0x23`. At level 2 the sizes follow byte 2, at `SEQLZ_LIT_HEADER(0)`, byte 3.
+The header. It overwrites the first raw literals, but these are not needed any more.
+@more {#ch-literals-enc--header} Three examples for byte 2
+It has three fields: the table in bits 0 to 3, the width of the sizes minus 5 in bits 4 to 6, and in bit
+7 if there are deltas.
 
-Level 3 adds code 8 and bit 7: the page's own table with width {{own.text.w}} is
-`8 | {{own.text.w5}} << 4 = {{own.text.t}}`, and the page of pointers, table {{delta.ptr.l3.code}}, width
-{{delta.ptr.l3.w}} and deltas, `1 | 1 << 4 | 1 << 7 = {{delta.ptr.l3.t}}`. The delta's byte goes right
-behind byte 2, at byte 3, and the sizes one byte later. The description comes after the sizes.
+| page | table | width | deltas | byte 2 |
+| --- | --- | --- | --- | --- |
+| [letters](#ch-literals-enc--example) | {{ch11.set}} | {{ch11.width}} | no | `0x{{ch11.byte2}}` |
+| [text at level 3](#ch-literals-enc--own) | 8, its own | {{own.text.w}} | no | `{{own.text.t}}` |
+| [pointers at level 3](#ch-matcher--back) | {{delta.ptr.l3.code}} | {{delta.ptr.l3.w}} | yes | `{{delta.ptr.l3.t}}` |
 @assert delta.ptr.l3.w == 6 and delta.ptr.l3.code == 1
 @end
 
 @@ 362-381
-The one extra pass that the slots cost: the streams move over the raw literals, which are all read by now.
-Stream `j + 1` goes after stream `j`, so what a copy writes past a stream's end is written again. The last
-stream has no next one, only the bitstream, so its last bytes go through [`store_tail()`](#b74). Then the
-bitstream itself moves down behind it.
+Now move the streams to where they belong, one after the other. 8 bytes at a time, and what is too much
+gets overwritten by the next stream. Only the last one has to be exact. Then the bitstream moves down
+behind them.
 @anim slots The streams written into slots, then copied over the raw literals
-@more {#ch-literals-enc--in-place} Why writing over the raw literals is safe
-The raw literals are all read before the first byte of `d` changes. What is left to check is the
-bitstream, which lies behind them and has not moved yet. The [`static_assert`](#b225) on the header, and
-level 3's with [the delta's byte](#b966), make the argument a compile-time fact:
+@more {#ch-literals-enc--in-place} Can the streams overwrite the bitstream?
+It is still behind the raw literals at that time, so this would be bad. But there is the rule: the coded
+literals are smaller than the raw ones, by at least `coded_min` bytes. And the header is never larger
+than that. So header and streams together always end before the raw literals did.
 
-```text
-streams end at     d + header + coded,  header = 3 + w + e + desc
-3 + w + e        <= {{ch11.header_max}} + 1 <= 2 + {{ch11.coded_min_own}} <= 2 + coded_min      (the static_assert)
-desc + coded + coded_min < n - n/16 <= n                  (the rule, since the page is coded)
-so header + coded < 2 + coded_min + n - coded_min = 2 + n,  and d + 2 + n is where the bitstream starts
-```
-
-So no stream byte lands on the bitstream: on [the page of letters](#ch-literals-enc--example) the streams
-end at byte {{ch11.q.8}} and the bitstream starts at byte {{ch11.raw.bs}}. `w` is the width, `e` is 1 with
-deltas and `desc` the bytes of the description of a table of the page's own.
-
-The loads of 8 bytes read past a stream's end in its slot, where the last flush wrote; the slot has the
-room, and those bytes are written over or cut off by `store_tail()`.
+This depends on two constants from different places fitting together. That's why there is [a
+`static_assert`](#b225) for it, and [one more](#b966) for level 3, where the header can have one byte
+more.
 @end
-@more {#ch-literals-enc--memmove} Why `memmove()`, and why the bitstream is copied twice, measured
-`memmove()`, as the bitstream moves down by more than {{ch11.save_min}} bytes and is often longer than
-that, so source and destination overlap. On [the page of letters](#ch-literals-enc--example),
-{{ch11.bs}} bytes move from byte {{ch11.raw.bs}} to byte {{ch11.q.8}}, and the page goes from
-{{letters.len}} to {{letters.coded.len}} bytes. The encoder copied the bitstream once already, from
-the back of `dst`. Copying it only once, to behind the coded literals, made writes 0.2 µs slower in the
-kernel VM and 0.8 µs on the A55, `seqlz-1` too, because gcc laid out the matcher's loop differently
+@more {#ch-literals-enc--memmove} Why the bitstream is copied twice
+The encoder has already copied it once, from the end of the buffer to behind the raw literals. Now it
+moves again. It would seem better to wait and copy it only once.
+
+This was tried, and it got *slower*, even at level 1 where nothing changes at all. The compiler arranged
+the matcher's loop differently because of it
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-bitstream-copied-once-behind-the-literals-raw-or-coded-writes-up-to-03-µs-slower-in-the-vm-and-08-µs-on-the-a55-not-kept)).
-The copy of 400 to 600 bytes on a third of the pages stayed.
+A few hundred bytes copied twice are a small price.
+
+It has to be `memmove()`, as the old and the new place can overlap.
 @end
-@more {#ch-literals-enc--why-spare} Why the matcher's state, and not a second buffer or the end of `dst`, measured
-The first version of the coder moved the raw literals and the bitstream to the end of `dst` and wrote the coded
-literals from its front, so all three had to fit at once. zram gives the compressor two pages, which
-is plenty; zswap gives exactly one page, and there pages with coded literals failed to fit more
-often, which cost 2.0% more memory. With the raw literals in the matcher's table, where the streams' slots are now, it cost
-0.23%, and in the kernel VM writes got 0.12 µs faster. In zram's two pages the output is the same byte for byte,
-checked on 80 000 desktop and phone pages
+@more {#ch-literals-enc--why-spare} Why the end of `dst` is not used for that
+zram gives the compressor a buffer of two pages, so there would be plenty of room at the end of it. But
+zswap, the other user in the kernel, gives only one page. There some pages would not have fit only
+because of this, and would have been stored uncompressed
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-from-the-matchers-table-a-buffer-of-one-page-costs-01-to-05-instead-of-16-to-29-kept)).
 @end
 
@@ -723,61 +538,41 @@ checked on 80 000 desktop and phone pages
 
 @@ 382-409
 @anchor ch-literals-enc
-Level 2's entry point, called after `compress_block()` has written the page with raw literals. `slots` is
-the matcher's state, `st->literals`; `seqlz_encode()` of the harness passes a static buffer of that size.
-Where the sample's estimate misses the rule by `LIT_SAMPLE_MARGIN`, {{ch11.sample.margin}} bytes, or more, the
-page stays raw and no stream is written: that is where most of the pages with raw literals leave. The header of 8 to
-15 bytes in the comment is `SEQLZ_LIT_HEADER(width)`, `3 + width`, for a width from
-`SEQLZ_SIZE_BITS_MIN` to `SEQLZ_SIZE_BITS_MAX` bits.
+All of level 2 in a few lines: take a sample, leave if it's hopeless, otherwise write.
+
+Most of the pages that stay raw leave at the first `return`. For them all of this has cost less than a
+hundred lookups.
 
 ## Deltas
 
 @@ 410-425
-The deltas are priced on every {{delta.step}}th literal, coarser than [the tables](#b225), as four prices
-are paid for each. `DELTA_SAVES_BITS` is the bar: {{delta.penalty}} bits of the sample, about
-{{delta.saves_bytes}} bytes of the page. A delta's own byte in the header would be a fraction of one bit
-here; the rest is for time, as a page with deltas costs both sides an extra pass.
-@more {#ch-literals-enc--delta-step} Why every {{delta.step}}th literal, and why {{delta.saves_bytes}} bytes, measured
-The step went from 5 to 11 and to {{delta.step}}. Every 11th instead of every 5th made pages 0.08% larger on
-ten samples of 20 000 pages, and level 3's writes on the Mi 9T 2.5% faster on the A55 and 3.1% on the A76,
-on 31st October 2026
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept)).
-{{delta.step}} came on 20th December, together with fewer tables of the page's own
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)). All are primes: every 4th had made pages 1.0 byte larger than every 5th,
-because in fields of 4 or 8 bytes it sees the same byte of each field every time, on 21st October 2026
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
+The deltas are even more expensive to try than the tables, because each literal has to be priced four
+times: as it is, and with three kinds of delta. So the sample is smaller, only every {{delta.step}}th
+literal.
 
-Until 22nd December 2026 a delta was taken if it saved 1 bit of the sample, about 4 bytes of the page, which
-is mostly the sample's error, while a page with deltas costs about 4000 arm64 instructions more to write
-and to read. With {{delta.penalty}} bits level 3 needs 2.9% fewer instructions per page written, with 0.73
-reads, for 1.4 bytes per page more, 0.17%, on ten samples ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+A delta must also be clearly better, not only by a bit. With it both writing and reading take longer.
+@more {#ch-literals-enc--delta-step} Why {{delta.saves_bytes}} bytes?
+There are often only a few dozen sampled literals. If a delta is better by a single bit in the sample,
+this is just chance. At first such pages did use a delta: time was spent on both sides, and for nothing.
+With {{delta.penalty}} bits in the sample, about {{delta.saves_bytes}} bytes for the page, the
+difference is most likely real
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 @assert delta.penalty == 16 and delta.step == 29
 @end
 
 @@ 426-436
-[`lanes_spill()`](#b43) for the 4 sums, one per choice: index 0 for no delta and 1 to 3 for
-`SEQLZ_DELTA_4`, `SEQLZ_DELTA_8` and `SEQLZ_DELTA_LAST`. They are cleared here, as `delta_sums()` goes on
-adding to them.
+The same as [above](#b43), for four sums.
 
 @@ 437-447
-8 byte subtractions in one word, without a borrow from one byte into the next. Setting bit 7 of every
-byte of `a` and clearing it in `b` stops every borrow at bit 7 of its own byte; the XOR then puts the
-right bit 7 back. The decoder's `add8()` is the same trick for an addition.
-@more {#ch-literals-enc--sub-bytes} Why bit 7 comes out right, on `00 01` minus `10 00`
-The deltas are written 8 at a time, and a plain subtraction of two `u64` is not 8 subtractions of
-bytes: where a byte of the first word is smaller than the byte of the second, the subtraction borrows
-1 from the byte above, and that byte comes out 1 too small. The format wants each byte on its own,
-the same as a byte loop writes.
+Subtract 8 bytes at once. If a byte gets negative it would normally borrow from the next one, and this
+must not happen here.
 
-`a | high` sets the top bit of every byte of `a`, and `b & ~high` clears it in every byte of `b`. Now
-each byte of the first word is at least `0x80` and each byte of the second at most `0x7f`, so no byte
-can borrow from the one above, and the low 7 bits of each byte of the difference are those of the
-byte's own difference: a borrow out of bit 6 only ever reaches bit 7 of the same byte. Bit 7 is wrong,
-though. In a subtraction bit 7 of the result is bit 7 of `a`, XOR bit 7 of `b`, XOR the borrow out of
-bit 6; the code used 1 and 0 in place of `a`'s and `b`'s bit, so it has 1 XOR the borrow. XOR with 1,
-`a`'s bit and `b`'s bit fixes that, and `(a ^ ~b) & high` is exactly those three in bit 7 of each
-byte: `a ^ ~b` is `a ^ b ^ 1` bit by bit. Two words whose low byte borrows, the bytes `00 01` minus
-`10 00`:
+The idea: before the subtraction, set the top bit in each byte of `a`, and clear it in each byte of `b`.
+Now every byte of `a` is larger, and nobody has to borrow from a neighbour. After that the top bits are
+corrected with a XOR.
+@more {#ch-literals-enc--sub-bytes} Example: `00 01` minus `10 00`
+The first byte is `00 - 10`, which has to borrow. The result should be `f0`, and the second byte should
+stay `01`:
 
 ```text
 a                     {{delta.sub.a}}
@@ -792,17 +587,12 @@ a - b                 {{delta.sub.plain}}      bytes f0 00: the borrow took byte
 
 @assert delta.sub.r == "0x00000000000001f0" and delta.sub.plain == "0x00000000000000f0"
 
-Compiled for arm64 by clang with `-O2`, `sub_bytes()` is 7 instructions where the XOR was 1, the
-masks as immediates of `orr`, `and` and `eor`. The decoder's `add4()` and `add8()` are the same trick
-for an addition ([the decoder's deltas](#ch-literals-dec--undelta)).
+A normal subtraction has taken the 1 from the second byte. The decoder does [the same with an
+addition](#ch-literals-dec--undelta).
 @end
-@more {#ch-literals-enc--sub-bytes-word} A word of the page of counters, byte by byte
-The figure shows all 8 bytes of a word lane by lane, on a word that `seqlz_delta_literals()`
-subtracts with `SEQLZ_DELTA_4` on [the page of counters](#ch-literals-dec--counters): the 8 bytes at byte
-{{delta.lane.at}} minus the 8 bytes {{delta.lane.dist}} before.
-Only byte 0 borrows. The borrow clears bit 7 of byte 0 of the difference, which `a | high` had set,
-and stops there; in the other bytes bit 7 stays 1, and `(a ^ ~b) & high` turns it into their true 0.
-The plain `a - b` takes the borrow from byte 1.
+@more {#ch-literals-enc--sub-bytes-word} A whole word, byte by byte
+This one is from [the page of counters](#ch-literals-dec--counters). Only byte 0 has to borrow. You can
+see that it takes the 1 from its own top bit, and all the other bytes don't notice.
 @assert delta.lane.borrow == "0" and delta.lane.wrong == "1" and delta.lane.ahigh == "" and delta.lane.bhigh == "0" and delta.lane.diff[0] < "80" and sorted(delta.lane.diff.values())[1] >= "80" and delta.lane.fix[0] == "00" and sorted(delta.lane.fix.values()) == ["00"] + ["80"] * 7 and max(delta.lane.r.values()) < "80"
 
 <figure class="diagram">
@@ -900,210 +690,127 @@ The plain `a - b` takes the borrow from byte 1.
 @end
 
 @@ 448-460
-A record, 3 `u16` that `encode_seq()` wrote for a sequence's literals: where they start in the page,
-how many there are, and the offset before them. `read_rec()` turns that offset into the distance of
-`SEQLZ_DELTA_LAST` right away with `seqlz_delta_last()`, so the deltas get the distance the decoder will
-use, not the raw offset.
+The encoder has written [a record](seqlz_encoder.h.html#b187) for each sequence: where its literals are
+in the page, how many, and which offset was used before. This reads one.
 
 @@ 461-479
-The four prices of a sampled literal: as it is and with each of the 3 deltas, each in all 8 fixed tables at
-once, as [the sample](#b273) prices the tables. `s`, `even` and `odd` hold one sum per choice, so the 4
-choices of a literal are 4 independent adds.
+Price the sampled literals. There are four sums, one for each choice, and each of them has the 8 tables
+in it.
 
 @@ 480-520
-For each sampled literal: the byte, and the bytes 4, 8 and `last` back, where the literal is that far
-into the page, else 0: the format's one rule for all three. The cast to `u8` is the difference modulo
-256, and keeps the index inside `lit_cost`.
+For each sampled literal, get the bytes 4, 8 and `last` before it in the page, subtract, and look up
+what each result would cost.
 
-`j` carries the step over to the next sequence, so the sampled literals are every {{delta.step}}th of
-the page, not of each sequence. Most sequences have fewer literals than that, and leave at the first `if`
-after two loads.
-@more {#ch-literals-enc--delta-loop} The loop on the page of pointers, step by step
-The loop walks the records, {{delta.rec}} bytes apart; each names where its literals are in the page.
-For each sampled literal at position `at` it loads the byte, and the byte each delta would be
-to: 4, 8 or `last` back, where the literal is at least that far into the page, else 0, which leaves
-the byte as it is. That is the one rule of the format, `p >= x` for all three, so the price is of the
-literals the decoder would get; the first literals of a sequence are deltas too, to bytes of the match
-or the sequences before. One test covers all three for every literal but those at the page's start,
-where the `else` asks one by one.
+The sample is every {{delta.step}}th literal of the *page*. Most sequences have only a few literals, so
+for most of them there is nothing to do, and they are skipped right at the start.
+@more {#ch-literals-enc--delta-loop} How the steps go on over several sequences
+`j` is the number of literals to skip until the next sample. A sequence with fewer literals than that
+just reduces `j`. Otherwise the loop runs, and what is left of the last step goes to the next sequence.
 
-`b - b4` wraps where `b4` is the larger byte; the cast to `u8` keeps its low 8 bits, which is the difference
-modulo 256, e.g. `0x00 - 0x56` is `0xaa`. Then 4 adds, one per choice, each an add of all 8 tables in one
-`u64`. `n` counts the literals in the 8-bit lanes: after `LIT_COST_RUN`, 25, of at most 10 bits a lane could
-overflow, so they move to the 16-bit lanes first.
-
-`j` is how many literals away the next sample is. A sequence that ends before it only takes its `ll` off
-`j`; after a sequence with samples it is `k - ll`, what is left of the last step. [The page
-of pointers](#ch-matcher--back), whose {{delta.ptr.n_lit}} literals at level 3 are mostly the low byte of a
-pointer right after a match at offset 8, has {{delta.ptr.sampled}} sampled literals, so nearly all of its
-{{delta.ptr.recs}} records leave at the first `if`.
+For [the page of pointers](#ch-matcher--back) that means {{delta.ptr.recs}} records, but only
+{{delta.ptr.sampled}} literals to look at.
 @assert delta.ptr.sampled == (delta.ptr.n_lit + delta.step - 1) // delta.step
-
-The early exit came on 21st December 2026: with it, and one load less after a match, level 3 writes 2.3%
-faster on the Mi 9T's A55 and 0.9% on its A76, for the same bytes ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-faster-its-deltas-priced-per-record-one-load-less-after-a-match-level-3-writes-23-faster-on-the-mi-9ts-a55-kept-4-positions-from-two-loads-and-ten-more-not-kept)).
 @end
 
 @@ 521-552
-The cheapest of 4 choices, each with its own best table. A delta wins only if it is {{delta.penalty}}
-bits of the sample below no delta; between two deltas a tie keeps the lower number.
-@more {#ch-literals-enc--delta-prices} The four prices of the page of pointers
-For [the page of pointers](#ch-matcher--back), in bits of the {{delta.ptr.sampled}} sampled literals, each
-choice with its best fixed table:
-
+Take the best of the four. For each choice the best of the 8 tables is used, as it would be later.
+@more {#ch-literals-enc--delta-prices} Example: the page of pointers
 | choice | none | `SEQLZ_DELTA_4` | `SEQLZ_DELTA_8` | `SEQLZ_DELTA_LAST` |
 | --- | --- | --- | --- | --- |
 | bits, with {{delta.penalty}} added for a delta | {{delta.ptr.price.0}} | {{delta.ptr.price.1}} | {{delta.ptr.price.2}} | {{delta.ptr.price.3}} |
 @assert delta.ptr.pick == ch06.DELTA_8 and delta.ptr.price[2] == delta.ptr.price[3] < min(delta.ptr.price[0], delta.ptr.price[1]) and delta.ptr.recs_last8 == delta.ptr.recs - 1 and delta.ptr.rec[0].dist == 4
 
-`SEQLZ_DELTA_8` and `SEQLZ_DELTA_LAST` cost the same, and the tie keeps the lower number,
-`SEQLZ_DELTA_8`. From the second sequence on both take the byte 8 back, as every offset before is 8;
-they differ only in the first sequence, which `SEQLZ_DELTA_LAST` takes 4 back, as its `last` is 1. The
-deltas are {{delta.ptr.distinct.deltas}} values instead of {{delta.ptr.distinct.plain}},
-{{delta.ptr.h.10}} of them `0x10`, and the page takes {{delta.ptr.l3.len}} bytes with them,
-{{delta.ptr.l3plain.len}} without ([the page of pointers](#ch-header--deltas)). A table of the page's own
-would code the one frequent value in 1 bit, but {{delta.ptr.n_lit}} literals are too few for
-[one](#b639).
+A delta to the byte 8 before is much better than none. No surprise, as a pointer has 8 bytes, and each
+one in this page is `0x10` larger than the one before. So the deltas are nearly always `0x10`, and with
+the best table this byte is short. The page gets from {{delta.ptr.l3plain.len}} to {{delta.ptr.l3.len}}
+bytes.
+
+`SEQLZ_DELTA_LAST` is just as good, because in this page the offset before is 8 too. If two are equal
+the first is used.
 @end
 
 @@ 553-583
-The deltas of one sequence's literals, 8 at a time with `sub_bytes()`. The byte loop is for a page's first
-and last sequences: near the start some literals have no byte `x` back and stay as they are, near the end a
-load of 8 would leave the page. The encoder subtracts bytes of the page as it is, so a distance of 4 is no
-problem for a word of 8; the decoder, which has only what it restored so far, needs words of 4 there.
-@more {#ch-literals-enc--delta-write} The first 12 literals of the page of pointers, as deltas
-`x` is the distance of the delta, 4, 8 or the `last` of the record. The stores may go up to 7 bytes past the
-sequence's last literal. `out - deltas <= pos`, as the comment says, because `out - deltas` is the number of
-literals of the sequences before, which all lie in the page before this one's; so where the loads stay
-in the page, the stores stay below `deltas + SEQLZ_BLOCK_SIZE`, half of the matcher's state.
-
-The first 12 literals of [the page of pointers](#ch-matcher--back), as they are and as deltas with
-`SEQLZ_DELTA_8`:
-
+Write the deltas of one sequence, 8 at a time. The first and the last sequences of a page are done byte
+by byte. At the start there is no earlier byte, and at the end 8 bytes might be too many.
+@more {#ch-literals-enc--delta-write} Example: the first 12 literals of the page of pointers
 ```text
 as they are   {{delta.ptr.plain}}
 deltas        {{delta.ptr.deltas}}
 ```
 
-The first sequence's 9 literals start at byte 0 and go through the byte loop: the first 8 stay, and the
-9th, `20` at byte 8, becomes `20 - 10 = 10`. From the second sequence on, each literal, the first of
-its sequence, is the low byte of a pointer minus the one 8 bytes before: `30 - 20 = 10`, `40 - 30 = 10`,
-`50 - 40 = 10`. The low bytes go up by `0x10`, so the delta of every low byte is `0x10`, also from
-`0xf0` to `0x00`, where `0x00 - 0xf0` is `0x10` modulo 256. A XOR of the same bytes was `0x10` only
-every second time, `0x30` every fourth, `0x70` every eighth: the bits that change when a counter in
-the top 4 bits counts up by one. Of the page's {{delta.ptr.n_lit}} literals, {{delta.ptr.xor.h.10}}
-XORed were `0x10` and {{delta.ptr.h.10}} deltas are.
+The first 8 have nothing before them and stay. After that each literal is the low byte of the next
+pointer, and all of them have become `10`. Now it is easy to compress.
 @assert delta.ptr.plain == "10 00 56 34 12 7f 00 00 20 30 40 50" and delta.ptr.deltas == "10 00 56 34 12 7f 00 00 10 10 10 10" and delta.ptr.pick == ch06.DELTA_8 and delta.ptr.rec[0].ll == 9 and F("delta.ptr.xor.h.10") > F("delta.ptr.xor.h.30") > F("delta.ptr.xor.h.70") and F("delta.ptr.h.10") > F("delta.ptr.xor.h.10")
 @end
 
 @@ 584-598
-Level 3's first step on the literals, called by `compress_own()` in
-[`seqlz_compress.c`](seqlz_compress.c.html) right after matching. With a delta, the deltas of all sequences
-go one after the other into the matcher's state, in the order the literals have in `dst`, so that
-`seqlz_code_own()` can code them in place of the literals. A page that gets no delta is done after the
-pricing: its literals are in `dst` already, in one piece.
-@more {#ch-literals-enc--deltas} What the deltas are, and when they are chosen
-The format lets a page store each literal as its delta to an earlier byte, the literal minus that
-byte modulo 256, one of three ways for the whole page ([the deltas](#ch-header--deltas)). Which way
-codes a page's literals in the fewest bits is a question of the same kind as which fixed table does,
-and [`pick_delta()`](#b521) answers it the same way, with
-[the sums of `lit_cost`](#ch-literals-enc--lanes). It runs once the page is matched, on the records that
-`encode_seq()` wrote behind the literals ([the records](#ch-encoder--records)), and before
-[`seqlz_code_own()`](#b990), which then codes the deltas.
+The start of level 3's work: pick a delta, and if there is one, write all deltas into the memory of the
+matcher. The literals in the page are not changed. If the deltas turn out to be useless they are still
+there.
+@more {#ch-literals-enc--deltas} Why this is not done while matching
+The kind of delta is the same for the whole page, and which one is the best can only be said when all
+literals are known. So it has to wait until the matcher is done. To find the literals again it needs the
+records.
 
-Neither pass reads the literals in `dst`: a record says where its literals are in the page itself,
-`block + pos`, and the deltas need the bytes before them there anyway.
-@end
-@more {#ch-literals-enc--delta-copy} The pass that is gone: moving the literals
-Until 10th November 2026 the records sat between the literals in `dst`, each right before its
-sequence's literals, and this function first moved every sequence's literals down over the records,
-8 bytes at a time, also on a page that then got no delta. On x86-64 that copy was most of the
-function: about 14 instructions per sequence on a page without deltas, 50 on one with. The records
-now go behind the literals ([`ENC_REC_AT`](seqlz_encoder.h.html#b234)), the copy is gone, and level 3
-compresses with 5.6% fewer instructions with gcc on a Ryzen 9 7950X and writes 4.2% faster on the
-Mi 9T's A76 and 2.0% on its A55
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
+The bytes to subtract come from the original page. This is easier than on the reading side, where they
+[have to be decoded first](book:#ch-decode--deltas).
 @end
 
 @@ 599-618
-One loop per delta. In the first two the distance is a constant, and [`delta_record()`](#b553) is inlined
-into each, so its tests against `x` are tests against 4 and 8.
+Three times the same loop. With `4U` and `8U` as constants the compiler can make better code than with a
+variable.
 
 ## A table of the page's own
 
 @@ 619-638
-Counts how often each byte is a literal, for the pages that try a table of their own. One load brings 8
-literals, and each count is a shift, a mask and an increment.
-@more {#ch-literals-enc--histograms} Two histograms, even and odd literals
-Text repeats bytes, `ee` or a run of spaces, and two increments of the same counter in a row are a chain:
-the second load waits for the first store. With the even literals in one histogram and the odd ones in the
-other, two neighbours never share a counter; [`own_present()`](#b862) adds them up later. The counts are
-`u16`: a page has at most as many literals as bytes, 4096.
+Now to the page's own table. For that we need to know how often each byte occurs. There is no sample any
+more, each literal is counted.
+@more {#ch-literals-enc--histograms} Why there are two counters for each byte
+Counting is: load the counter, add 1, store it. If the next literal is the same byte, it has to wait for
+this store. And the same byte many times in a row is common, think of spaces.
 
-Until 22nd December 2026 the counts were made in the same pass that priced every literal in the 8 fixed
-tables. That pass is gone: a sample picks the table and the streams' sizes come from [the slots](#b225), so
-only the pages with {{own.enc.min_lits}} literals or more still look at every literal before they write
-the streams.
+So the even literals use one set of counters and the odd ones another. Two neighbours are never in the
+same one. The two are added together later.
 @end
 
 @@ 639-708
-The memory plan of a page's own table: the matcher's state, free once the page is matched, holds the
-deltas of the literals, if there are any, in its first `OWN_LITERALS_MAX` bytes, {{own.enc.max_lits|grp}},
-and `struct own_work`, {{own.enc.work_size|grp}} bytes, behind them, so the table costs no work
-memory. Three thresholds pick the pages that get one: {{own.enc.min_lits}} literals to try,
-{{own.enc.est_saves_min}} bytes saved by an estimate to build the code, and {{own.enc.saves_min}} by the
-code itself to keep it. All are measured, under the note.
-@more {#ch-literals-enc--the-work-memory} Which pages may try, measured, and why 256 bytes of description at most
-A table of the page's own needs counts, lengths, codes and room for the description,
-{{own.enc.work_size|grp}} bytes in `struct own_work`. The compressor's work memory is the 8 KiB of the
-matcher's table, and nothing else is free per CPU, so [`state_own_work()`](#b984) puts the struct at byte
-{{own.enc.work_at}} of it. The streams' slots need room in the same state, and
-[they may go over](#b966) the counts, the lists and the lengths, which are no longer needed when the
-streams are written. The codes and the description are, so they come last.
+The constants for the page's own table, and the memory for it.
 
-Until 20th December 2026 a page tried a table from 512 literals on. Of the pages with 512 to 1535
-literals, 41% built one and then did not keep it: the estimate had said that it saves enough, and the
-code itself did not. So now a page needs {{own.enc.min_lits}} literals, and the estimate has to say
-`OWN_EST_MARGIN`, {{own.enc.est_margin}}, bytes more than the code then has to save. Together with the
-deltas' step of {{delta.step}}, level 3 takes 9.0% fewer instructions to compress a page on arm64, and
-5.9% less time per page written in the kernel VM, for 1.1% more bytes
+As always, there is none. So this has to fit into the matcher's hash table too, together with the deltas
+and later the slots. The order of the fields is important. What is needed until the end, the codes and
+the description, is at the back, and the slots may overwrite everything before that.
+@more {#ch-literals-enc--the-work-memory} Three thresholds, and what they are for
+- At least {{own.enc.min_lits}} literals, or it isn't even tried. The table takes some bytes in the
+  page, and with a few literals it can't earn that back.
+- The **estimate** has to say that it saves {{own.enc.est_saves_min}} bytes. Only then a code is built.
+- The **code** has to save {{own.enc.saves_min}} bytes. Only then it is used.
+
+Why does the estimate have to be better than what is needed in the end? Because it is too optimistic.
+Without that, many pages built a code just to throw it away
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
-`OWN_SAVES_MIN` was 16 bytes until 31st October 2026: 32 stores 1.07 bytes per page more on the ten
-samples and makes level 3's writes 0.19 µs faster on the Mi 9T's Cortex-A76 and 0.47 µs on its A55
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
-
-The description takes at most 256 bytes, 8 bits for each of the 256 byte values, as the comment
-counts: a byte with a code is a symbol of at most 8 bits, and a run of $r$ bytes before it takes
-$8 + \lfloor \log_2 r \rfloor$ bits, at most 8 for each of the $r + 1$ bytes. Its room is 512 bytes, a
-power of 2 above that, and 8 more for the last 8-byte store of [`own_put()`](#b804).
 @assert own.enc.work == 4096 and own.enc.work_size <= own.enc.work and own.enc.max_lits == 4096 and own.enc.min_lits == 1280 and own.enc.desc_room == 512 and own.enc.est_margin == 48
 @end
 
 @@ 709-758
-Shannon's code lengths and a repair, instead of a Huffman code, which needs the bytes sorted by count
-and a tree. Each byte first gets $\lceil -\log_2 (f / n) \rceil$ bits, lengths that never overfill the
-code space; only the cut to 10 bits can, for a byte that occurs fewer than $n / 2^{10}$ times, so at
-most 3 times even on a page of {{own.enc.max_lits}} literals. A byte whose $f \cdot 2^l / n$ is near 2
-almost earned a bit less: that ratio, in 16 steps, is its bucket, and the counting sort lists the
-bytes by it for the repair below, without sorting them by count.
+How long should the code of each byte be? [Huffman's algorithm](book:#ch-compression--huffman) finds the
+best lengths, but it has to sort the bytes by how often they occur, and then builds a tree. That takes
+time. Here is something faster that is nearly as good.
+
+First idea: a byte that is 1/8 of all the literals should get 3 bits, one with 1/16 should get 4. In
+between, round up. This is simple, and the code is always valid. But because of the rounding up, some of
+it is wasted.
+
+Second idea: give away what is left. Who should get a shorter code? Those that were rounded up the most.
+The bytes are put into 16 buckets for that, which is much faster than sorting.
 @anim ownlens own_lengths() on two real pages, bucket by bucket
-@more {#ch-literals-enc--own_lengths-close-to-huffman-without-sorting} The first lengths and the buckets of the text page
-A Huffman code gets the code lengths right, but it needs the bytes sorted by count, and a tree. The
-comment's way is cheaper: start with lengths that are about right, then repair them in an order that
-a counting sort gives.
+@more {#ch-literals-enc--own_lengths-close-to-huffman-without-sorting} Example: the text page
+Let's say there are $n$ literals, and a byte occurs $f$ times. With $l$ bits its code takes $1/2^l$ of
+all the possible codes. It should not take more than its share $f/n$, so $l$ is the smallest number with
+$f \cdot 2^l \ge n$.
 
-A byte that is a fraction $p = f / n$ of the literals would ideally get $-\log_2 p$ bits. The first
-loop gives it the shortest `l` with $f \cdot 2^l \ge n$, which is $\lceil -\log_2 p \rceil$: the count
-of leading zeros gives `l` within one, `(f << l) < n_literals` corrects it, `l += !l` would keep a
-byte that is all the literals from 0 bits, which `own_code()`'s test for 2 bytes or more rules out
-before, and lengths above 10 bits are cut to 10. Since each $2^{-l} \le p$, the lengths sum to at most
-1, and only the cut can overfill the code.
-
-$f \cdot 2^l / n$ is then between 1 and 2, and it is what the code calls the gain: shortening the byte
-to `l - 1` bits saves `f` bits and takes $2^{-l}$ more of the code space, so $f \cdot 2^l$ is the bits
-saved per code space. `inv` turns the division into a multiply, computed once with `div_u64()`
-([`div_u64()`](#ch-compat--min)), and `q` is 16 times the ratio, 16 to 31, so `q - 16` is a
-bucket from 0 to 15. Bytes cut to 10 bits get bucket 0. Then a counting sort, `at[]`, lists the bytes
-by bucket in `by_gain[]`, within a bucket by byte value. For [the text page](#ch-literals-enc--own):
+The value $f \cdot 2^l / n$ is then between 1 and 2. At 1 the length is just right. Near 2, the byte has
+almost earned one bit less. This is what the buckets are made from. For the 13 different bytes in [the
+text page](#ch-literals-enc--own), some of them:
 
 | byte | count | `l` | $f \cdot 2^l$ | $f \cdot 2^l / n$ | bucket | final length |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1116,94 +823,71 @@ by bucket in `by_gain[]`, within a bucket by byte value. For [the text page](#ch
 | `d` | {{own.enc.b.64.freq}} | {{own.enc.b.64.l0}} | {{own.enc.b.64.f2l}} | {{own.enc.b.64.ratio}} | {{own.enc.b.64.gain}} | {{own.enc.b.64.len}} |
 @assert own.enc.b["20"].l0 == 3 and own.enc.b["6c"].l0 == 4 and own.enc.b["6c"].len == 3 and own.enc.b["75"].len == 3 and own.enc.b["6e"].len == 4 and own.enc.b["6e"].gain == own.enc.b["75"].gain and own.enc.changed == 2
 
-For the space, `clz({{own.enc.b.20.freq}}) - clz({{own.enc.n_lit}})` is ${{own.enc.clz_space}} - {{own.enc.clz_n}} = 2$,
-and ${{own.enc.b.20.freq}} \cdot 4 < {{own.enc.n_lit}}$ makes it {{own.enc.b.20.l0}}. The 13 first
-lengths, one of 3 bits and 12 of 4, fill {{own.enc.space0}} of the 1024 units of a 10-bit code space:
-{{own.enc.room0}} are left, which [the repair](#ch-literals-enc--repair) hands out.
+In the last column, `l` and `u` are one bit shorter than at first. How this happens comes in [the next
+block](#ch-literals-enc--repair).
 
-The animation under the note puts each byte's share of the literals, $f / n$, next to the share of the
-code space its code takes, $2^{-l}$: the first loop keeps the second at or below the first, and the gain
-is how far below. As a choice it runs on the base64 page that [`read_own_table()`'s
-animation](#f-seqlz_decompress_literals-c-b183) reads too, where the second loop has more to do.
+`q > OWN_GAIN_MAX` and the like are only for rounding errors, and for very rare bytes which would need
+more than 10 bits. They get 10, as the decoder's table can't do more.
 @end
 
 @@ 759-782
-An overfull code lengthens bytes from bucket 0 up, where one bit more costs the fewest bits per unit
-of code space it frees. Room left goes to the top buckets first, from the end of `by_gain[]`. On the
-text page nothing is overfull and {{own.enc.room0}} units are free, which `l` and `u` take
-([worked](#ch-literals-enc--repair)). Within a bucket the order is by byte value, not by count, and
-that is where a Huffman code can be a few bits better.
-@more {#ch-literals-enc--repair} The repair on the text page: `l` and `u` get 3 bits
-An overfull code gets longer codes from bucket 0 up: lengthening a byte frees the least room where it
-costs the fewest bits per room. Room left is handed out from the top bucket down, while a byte's
-shorter code still fits. On [the text page](#ch-literals-enc--own_lengths-close-to-huffman-without-sorting)
-the code is not overfull, and the second loop runs once through `by_gain[]` from its end: `l`, the
-last byte of bucket 3, gets 3 bits and takes 64 of the 128 units, the space has 3 already and would
-need 128 for 2, and `u`, the last byte of bucket 2, takes the other 64. That fills the code. `n`
-occurs {{own.enc.nu_diff}} times more than `u` and stays at 4 bits: both are in bucket 2, and within a
-bucket the loop goes by byte value, from the top. A Huffman code would not leave those
-{{own.enc.nu_diff}} bits; the buckets save the sort. The comment above the second loop is about a byte
-that just got shorter and is then among the longest: the room left is always a multiple of the
-longest code's, so another round of the `while` fills it.
+Two repairs. The first is for a code that is too full, which can only happen when a length was cut to 10
+bits. Then the bytes that lose the least get longer codes.
+
+The second one gives away what is left. It starts with those in the highest bucket and makes their codes
+shorter, until everything is used.
+@more {#ch-literals-enc--repair} Example: who gets the free codes in the text page
+Count in units of the shortest piece, 1/1024 of all codes. The first lengths use {{own.enc.space0}} of
+them, so {{own.enc.room0}} are free.
+
+Making a 4-bit code one bit shorter takes 64. `l` is in the highest bucket that can use it, and gets the
+first 64. `u` gets the others. Now nothing is left.
+
+A real Huffman code would have given it to `n` and not to `u`, because `n` occurs {{own.enc.nu_diff}}
+times more. But both are in the same bucket, and within a bucket nobody looks at the count. So for this
+page the shortcut costs {{own.enc.nu_diff}} bits, less than 3 bytes.
+@assert own.enc.nu_diff < 24
 @end
 
 @@ 783-797
-Only the entropy estimate of [`own_code()`](#b887) uses it, and 1/50 bit is plenty there: the estimate
-decides whether to build a code, with {{own.enc.est_margin}} bytes of margin, and never prices the
-page. The top bit's position is the integer part, the next 5 bits look up the fraction: no division
-and no floating point, which kernel code avoids.
-@more {#ch-literals-enc--log2} `log2_256(608)`, step by step
-For $f \ge 1$, `e` is the position of the top bit, the integer part of $\log_2 f$. `f << (31 - e)` moves
-the top bit to bit 31, and the 5 bits below it, `>> 26 & 31`, say where $f / 2^e$ lies between 1 and
-2, in 32 steps; `log2_frac[]` has $\log_2$ of the middle of each step, in 1/256. For the space's
-{{own.enc.b.20.freq}} on [the text page](#ch-literals-enc--own): `e = {{own.enc.log.e}}`,
-`f << 22 = {{own.enc.log.shifted}}`, the 5 bits are {{own.enc.log.idx}},
-`log2_frac[{{own.enc.log.idx}}] = {{own.enc.log.frac}}`, so `log2_256()` gives
-${{own.enc.log.e}} \cdot 256 + {{own.enc.log.frac}} = {{own.enc.b.20.log}}$, where $256 \log_2 608$ is
-{{own.enc.b.20.log_exact}}.
+A logarithm without floating point, which kernel code can't use. The position of the top bit is the
+integer part, and a small table has the rest. It is only needed for an estimate, so it does not have to
+be exact.
+@more {#ch-literals-enc--log2} Example: `log2_256(608)`
+$512 = 2^9$ is the largest power of 2 in 608, so the integer part is {{own.enc.log.e}}. $608 / 512$ is
+about 1.19, and the table says what the logarithm of this is: {{own.enc.log.frac}} / 256. Together
+that's {{own.enc.b.20.log}} / 256. The exact value would be {{own.enc.b.20.log_exact}} / 256.
 @assert own.enc.b["20"].freq == 608 and own.enc.log.e == 9
 @end
 
 @@ 798-803
-For [`own_present()`](#b862), which adds the even and odd counts of 4 byte values in one add.
+4 counters at once, for the function after the next one.
 
 @@ 804-819
-Appends bits to the description, like level 1's [`enc_put()`](seqlz_encoder.h.html#b89) but
-forwards. Once 32 bits wait, 8 bytes go out big-endian and the position moves on by 4; the other 4
-bytes are written again by the next store. A put adds at most 16 bits to fewer than 32, so 48 bits
-fit. `& 63` changes nothing for `cnt` from 32 on, and `& (OWN_DESC_ROOM - 1)` keeps the store inside
-`desc[]` for any input, with 8 bytes of room behind it.
+Appends bits to the description of the table. It is another small bit writer, this one forwards and for
+just one stream.
 
 @@ 820-861
-The decoder needs only the code lengths, as the codes follow from them as for the fixed tables, and
-only for the bytes that occur: so the description is runs of byte values to skip and lengths, as
-symbols of the fixed code `OWN` ([the format](book:#ch-format--own)). A run goes out as Elias gamma
-does it, but with its width as a symbol: the width, then the bits below its top bit. On the text page,
-{{own.enc.n}} lengths and their runs take {{own.enc.d}} bytes. `prev` starts at `~0U`, so the first
-run is from byte 0.
-@more {#ch-literals-enc--canonical-codes-and-the-description} The description of the text page, run by run
-The symbols are those of `OWN` from `seqlz_tables.own.enc`. For the first byte `b - prev - 1` wraps to
-`b`, the run from byte 0. A run of `run` is `nb = 32 - clz(run)` bits wide, symbol
-`SEQLZ_OWN_RUN + nb`, and its code goes out together with the `nb - 1` bits below the run's top bit,
-one put: for the run of 32 before the space, `nb = 6`, the code `{{own.code.15}}` and `00000`. At the
-end the bits left in `acc` go out as whole bytes, the last one filled with zeros. On
-[the text page](#ch-literals-enc--own) that is {{own.enc.d}} bytes, the ones
-[the format](#ch-format--own) reads symbol by symbol. With these bytes and `bits`, the last lines of
-`own_code()` make [the check](#ch-literals-enc--own), which the text page passes with
-{{own.enc.first_lhs}} bytes against {{own.enc.limit}}.
+The decoder needs to know the table, so it has to be described in the page, in as few bytes as possible.
+
+It is enough to store the *length* of each code, as [the codes follow from
+that](book:#ch-compression--canonical-codes). Many bytes don't occur at all, and these often come in
+long runs. So the description is a list of "skip so many bytes" and "this one has length 4". These
+symbols have a fixed Huffman code too ([the format](book:#ch-format--own)).
+@more {#ch-literals-enc--canonical-codes-and-the-description} Example: the text page
+It has 13 different bytes, the space and 12 letters. The first is the space, byte 32. So the description
+starts with "skip 32", then the length of the space. The next is `a`, so skip again, and so on. In total
+this is {{own.enc.d}} bytes. [The format chapter](#ch-format--own) reads them again symbol by symbol.
 @assert own.enc.d == own.text.dbytes
 @end
 
 @@ 862-886
-Adds the even and odd counts, 4 at a time, and records which bytes occur as a set of 256 bits, without a
-branch per byte value. The loops of `own_code()` then visit only the bytes that occur, {{own.enc.n}} on
-[the text page](#ch-literals-enc--own).
-@more {#ch-literals-enc--own_code-which-bytes-and-what-the-entropy-promises} The presence test on bytes `0x60` to `0x63`, step by step
-`w->freq[0]` and `w->freq[1]` are the even and the odd literals' counts, and this loop adds them, 4
-bytes at a time: [`own_lanes()`](#b798) loads 4 counts as the 16-bit lanes of a `u64`, one add sums 4
-pairs, and the sums go back into `freq[0]`. In the same step it marks which of the 4 bytes occur, in
-`present[4]`, 256 bits. The comment's trick, for the bytes `0x60` to `0x63`, the backtick and `a` to
-`c`, of [the text page](#ch-literals-enc--own), where only `a` occurs:
+Adds the even and the odd counters, and notes which bytes occur at all, one bit for each. Then the next
+loops can visit only these. A page often has only a few dozen different literals, and not 256.
+
+It works on 4 counters at once, so there is no branch for each of them.
+@more {#ch-literals-enc--own_code-which-bytes-and-what-the-entropy-promises} Example: which of 4 bytes occur?
+The bytes `0x60` to `0x63`. In [the text page](#ch-literals-enc--own) only `0x61` occurs, the `a`:
 
 ```text
 c                    = {{own.enc.pr.c}}   the 4 sums, a in lane 1
@@ -1213,143 +897,90 @@ c                    = {{own.enc.pr.c}}   the 4 sums, a in lane 1
 >> 48 & 15           = {{own.enc.pr.nibble}}               bit 1: byte 0x61, a
 ```
 
-The multiplier is $2^{48} + 2^{33} + 2^{18} + 2^3$, and it moves the bit of lane $j$, at $16j$, to
-$48 + j$: the 4 products that land in bits 48 to 51 are the 4 lane bits, and the other 12 products
-land at other bits, never two on one, so no carry reaches bits 48 to 51. The `c |` covers a lane whose
-bit 15 is set by the count itself, which a page of at most 4096 literals never has.
+Adding `0x7fff` to a counter makes its top bit 1, unless the counter is 0. So now there is one bit for
+each of the 4, but they are far apart. The multiplication brings them next to each other: it adds up
+several shifted copies of the number, and in bits 48 to 51 exactly the four we want come together.
 @end
 
 @@ 887-931
-`own_code()` builds the page's own code from the counts: which bytes occur, a cheap estimate, the
-lengths, the codes and the description. It returns the description's bytes, or 0 where the table
-cannot pay, after the cheapest step that shows it.
+All steps to build a table: which bytes occur, estimate, lengths, codes, description. After each step
+that can tell, it stops if it's not worth it.
 
-`m &= m - 1` clears the lowest set bit, so the inner loop runs once per byte that occurs, in order of
-value, the order the description and the canonical codes need. `sum_flogf` sums `f * log2(f)` on the way,
-for the estimate below.
+`m &= m - 1` removes the lowest bit that is set. With this the loop runs only for the bytes that occur.
 
 @@ 932-944
-The cheap test before any code is built: `n log2 n - sum f log2 f` is the entropy, the bits no prefix
-code can beat, plus about 0.45 bytes of description per byte. If that is not {{own.enc.est_saves_min}}
-bytes below the fixed table, or the page would stay raw anyway with level 3's minimum,
-`SEQLZ_LIT_CODED_MIN_OWN`, {{ch11.coded_min_own}}, the page is done here.
-@more {#ch-literals-enc--entropy} The estimate on the text page
-With $n$ literals and $f_b$ of byte $b$, $n \log_2 n - \sum_b f_b \log_2 f_b$ is $n$ times the
-entropy, the bits per literal that no prefix code can beat ([entropy](#ch-compression--entropy)).
-`entropy / 2048` turns 1/256 bits into bytes, and `n * 115 / 256` adds 0.45 bytes of description for each
-byte with a code. Both sides are estimates: `*coded` is the fixed table's bytes by
-[the sample](#b273). On [the text page](#ch-literals-enc--own), `entropy` is {{own.enc.h}},
-{{own.enc.h_bits}} bits per literal, {{own.enc.h_bytes}} bytes, plus
-{{own.enc.desc_est}} for {{own.enc.n}} bytes with a code: `est` = {{own.enc.est}}, and
-${{own.enc.est}} + {{own.enc.est_saves_min}} = {{own.enc.est_lhs}}$ is far below `*coded` =
-{{own.enc.limit}}.
+The estimate, before anything is built. There is a formula for how small a page can get with *any* code,
+the [entropy](book:#ch-compression--entropy). It needs only the counts. Add a bit for the description.
+If even this ideal is not good enough, a real code won't be either.
+@more {#ch-literals-enc--entropy} Example: the text page
+The best possible code needs {{own.enc.h_bits}} bits per literal, {{own.enc.h_bytes}} bytes for all.
+About {{own.enc.desc_est}} bytes more for the description of {{own.enc.n}} lengths, that's
+{{own.enc.est}}. With the best fixed table it would be {{own.enc.limit}}. So it is worth a try.
 @assert own.enc.est_lhs < own.enc.limit and own.enc.n == 13
 @end
 
 @@ 945-957
-Canonical codes from the lengths, as for the fixed tables, and on the way the exact bits of all
-literals. `enc[]` has the layout of the fixed tables' `enc[]`, so `lit_streams()` takes either.
-
-The `& 15U` and `& 255U` masks change no valid value; they keep every index inside its array whatever
-the value, at the cost of an `and`.
-@more {#ch-literals-enc--own-bits} The text page's bits, against the entropy
-The [canonical codes](#ch-compression--canonical-codes) are made as
-[`first_codes()`](#ch-codes--first-codes) makes them for the fixed tables. `bits` on
-[the text page](#ch-literals-enc--own) is {{own.enc.bits}}, {{own.enc.bits_per_lit}} bits per literal:
-close to the entropy's {{own.enc.h_bits}}. With the 8 streams rounded up to whole bytes they take
-{{own.enc.own_coded}} bytes, against {{own.enc.set_coded}} with table {{own.enc.set}}.
+Make the codes from the lengths, exactly as it is done [for the fixed tables](#ch-codes--first-codes).
+On the way add up how many bits the literals will need. This is now the exact number.
+@more {#ch-literals-enc--own-bits} How close is this to the ideal?
+For the text page it's {{own.enc.bits_per_lit}} bits per literal. The entropy was {{own.enc.h_bits}}. A
+code can only have whole bits, so it can't reach this completely.
 @end
 
 @@ 958-965
-The one check on the code that was built: `bits / 8` are the bytes of the literals, a few less than the 8
-streams will have, each rounded up. It has to save `OWN_SAVES_MIN` bytes against the fixed table's
-estimate. `*coded` then says what the page takes with its own table, so that
-[the caller's rule](#b1037) can go on with either.
-@more {#ch-literals-enc--own} The text page: the check, and what the page saves
-A table of the page's own has Huffman-like code lengths for exactly the bytes this page has, and goes in front of the streams
-([the format](#ch-format--own)). The panels of this file follow it on the text page of the format
-chapter, {{own.enc.n_lit}} literals of 12 letters and the space, whose best fixed table is table
-{{own.enc.set}}, at {{own.enc.set_bits_per_lit}} bits per literal.
+The last check, now with the real size. If it's good enough, `*coded` gets it, and the caller continues
+with this table.
+@more {#ch-literals-enc--own} Example: the text page
+The **text page** has {{own.enc.n_lit}} literals, only 12 different letters and the space. The best
+fixed table is for any kind of text, and also has codes for bytes that never occur here. It needs
+{{own.enc.set_bits_per_lit}} bits per literal, the page's own only {{own.enc.bits_per_lit}}.
 @assert own.enc.set == ch04.text.set and own.enc.n_lit == ch04.text.n
 
-`own_code()` gets the estimate of the fixed table in `*coded`: {{own.enc.limit}} bytes from every
-{{own.enc.sample_step}}th literal, where all of them take {{own.enc.set_coded}}. Its own code takes
-${{own.enc.d}} + {{own.enc.bits_bytes}}$ bytes, description and literals, and
-${{own.enc.d}} + {{own.enc.bits_bytes}} + {{own.enc.saves_min}} = {{own.enc.first_lhs}}$ is below
-{{own.enc.limit}}. So the page takes its own table: header, description and streams are {{own.enc.total}}
-bytes instead of {{own.enc.fixed_total}}.
+The {{own.enc.d}} bytes for the description are quickly earned back. All together, the literals take
+{{own.enc.total}} bytes instead of {{own.enc.fixed_total}}.
 @assert own.enc.first_lhs <= own.enc.limit and own.enc.saves_min == 32 and own.enc.total < own.enc.fixed_total
-
-The headers are not in the check. They are the same for both tables but for the width of the sizes, and
-the delta's byte is needed with either. Until 22nd December 2026 a second, exact check followed, on the streams' sizes with
-the page's own table, which took one more pass over all literals.
 @end
 
 ## seqlz_code_own()
 
 @@ 966-983
-Level 3's own bounds. The first two are the twins of [level 2's asserts](#b225), with the delta's byte and
-the smaller minimum, and with this level's step. The third and fourth keep the slots away from what
-`code_slots()` still reads in `struct own_work`: they may go over everything before `enc`. The last two
-are for the 16-bit lanes of `delta_sums()` and for bit 15 of a count, which `own_present()` borrows.
-@more {#ch-literals-enc--asserts3} What lies where in the matcher's state, in numbers
-With 4096 literals and no delta, the 8 slots are the first {{ch11.slots_bytes|grp}} bytes of the state, so
-they reach into `struct own_work`, which starts at byte {{own.enc.work_at|grp}}. By then the counts and the
-lists that lie there have done their work. `enc` and `desc` start behind the slots' end.
+Checks that everything fits: the header before the bitstream, the slots before the codes, and the sums
+into 16 bits.
+@more {#ch-literals-enc--asserts3} What is where in the matcher's memory
+**Without deltas** the 8 slots start at the beginning. For a page full of literals they need
+{{ch11.slots_bytes|grp}} bytes and go into `struct own_work`, which begins at {{own.enc.work_at|grp}}.
+That's fine. At this time the counters there have done their job, and the codes are further back.
 
-With a delta, the first {{own.enc.max_lits|grp}} bytes hold the deltas. `LIT_SLOTS_LOW`, 3, slots of at most
-{{ch11.slot}} bytes fit between them and `enc`, and the other 5 go [behind the page](#b1015) in `dst`.
+**With deltas** the first {{own.enc.max_lits|grp}} bytes are taken. Only 3 slots fit between them and
+the codes. The other 5 go [behind the page](#b1015) in `dst`.
 @assert ch11.slots_bytes > own.enc.work_at
 @end
 
 @@ 984-989
-`st->work` counts in `u64`, hence the cast: the struct starts at byte {{own.enc.work_at|grp}}.
-@more {#ch-encoder--own-work} Where `struct own_work` lies in the matcher's state
-For a table of the page's own, the coder needs `struct own_work`, {{own.enc.work_size|grp}} bytes of
-counts, lengths, codes and the table's description ([own table](#ch-literals-enc--own)), and
-`state_own_work()` puts it into the matcher's state at byte {{own.enc.work_at}}. Below it are the literals'
-deltas, if there are any ([what lies where](#ch-header--state)).
-@end
+Where the memory for the page's own table starts: in the second half of the matcher's memory, behind the
+deltas.
 
 @@ 990-1014
 @anchor ch-literals-enc--code-own-entry
-Level 3's entry point. It does what [`seqlz_code_literals()`](#b382) does, with two more choices before it:
-which literals, as they are or the deltas that `seqlz_delta_literals()` left in the matcher's state, and
-which table, a fixed one or the page's own. Both end in the `struct lit_code` that `code_slots()` takes.
+The start of level 3's coding. First: which literals, the plain ones or the deltas?
 
-If the deltas stay raw, the page keeps the literals as they are, which `d` still has: the format has
-no way to say raw deltas, as only coded literals have a byte 2. The literals as they are are not tried
-again; that second try coded 1.4% of the pages it ran on, for 0.71 bytes per page
-([measured](#ch-literals-enc--code-own)).
-@more {#ch-literals-enc--code-own} The second try of the plain literals, and why it went, measured
-Until 24th October 2026 the literals as they are got a second try where the deltas stayed raw, with
-the fixed tables and a table of the page's own. It coded few pages and saved
-little: on the ten samples it ran on 26% of the pages and coded 1.4% of its tries, the means. Without
-it level 3 stores 0.71 bytes per page more in zsmalloc memory, 0.079%, the mean of the ten samples,
-and on the Mi 9T, zram in the phone's own kernel with 19 775 pages of a phone session, writes a page
-0.39 µs faster on the A76 and 0.93 µs on the A55. That is about 2 bytes per µs on the A76, where the
-deltas themselves gave about 22
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-without-its-second-try-of-the-plain-literals-071-bytes-per-page-more-writes-18-and-20-faster-on-the-mi-9t-kept),
-commit `2fc645d`).
-@end
+If it turns out later that the deltas stay raw, the page goes back to plain raw literals. One could now
+try to code the plain ones, but it is hardly ever successful. That was done before, and it cost time on
+many pages for nearly nothing
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-without-its-second-try-of-the-plain-literals-071-bytes-per-page-more-writes-18-and-20-faster-on-the-mi-9t-kept)).
 
 @@ 1015-1024
-With deltas, the matcher's state has room for only 3 of the 8 slots, and the other 5 go into
-`dst` behind the page. zram gives the compressor a buffer of two pages, which always has that room. A
-caller with a smaller `dst` may not, and then the deltas are given up and the page is coded without them,
-a few bytes larger but still valid.
+With deltas there isn't enough memory for all slots, so 5 of them go behind the page in the output
+buffer. zram's buffer is large enough. If somebody else uses a smaller one, there might be no room, and
+then the deltas are not used. The page gets a bit larger, but is still correct.
 
 @@ 1025-1036
 @anchor ch-literals-enc--choice
-The table: the best fixed one by the sample, and from {{own.enc.min_lits}} literals on the page's own, if
-[`own_code()`](#b887) says that it pays. `own->freq` has to start at 0, as the matcher left its table there.
-`coded` is the estimate for whichever table won.
+Second: which table? Take a sample to find the best fixed one. With enough literals, try to make one
+that is better.
 
-The choice compares estimates, so now and then the other table would have been a few bytes smaller. The
-decoder takes whatever table byte 2 names.
+These are estimates, so sometimes the other one would have been a few bytes smaller. This doesn't matter
+for the decoder, it reads from the page which table it is.
 
 @@ 1037-1047
-[The rule](#b209) on the estimate, with level 3's minimum, {{ch11.coded_min_own}}: most pages that stay raw leave
-here, before a stream is written. Then [`code_slots()`](#b310) writes the page, with the slots from the
-state's first byte, or with deltas from `struct own_work` on and behind the page. The two `#endif` end the
-blocks of level 3 and level 2.
+From here it is the same as at level 2: leave if it's hopeless, otherwise write.
