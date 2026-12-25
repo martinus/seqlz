@@ -1,0 +1,47 @@
+--- a/tools/zram-phone/glue.c
++++ b/tools/zram-phone/glue.c
+@@ -8,11 +8,28 @@
+ #include <linux/crypto.h>
+ #include <linux/init.h>
+ #include <linux/module.h>
++#include <linux/moduleparam.h>
++#include <linux/smp.h>
+ #include <linux/slab.h>
+ #include <linux/vmalloc.h>
+ 
+ #include "seqlz.h"
+ 
++/* loops more per page, on the A76 (CPUs 6 and 7) and the A55: seqlz as slow as zstd, the same bytes */
++static uint w_big, w_little, r_big, r_little;
++module_param(w_big, uint, 0644);
++module_param(w_little, uint, 0644);
++module_param(r_big, uint, 0644);
++module_param(r_little, uint, 0644);
++
++static noinline void q_spin(uint big, uint little)
++{
++	uint n = raw_smp_processor_id() >= 6 ? big : little;
++
++	for (; n; n--)
++		barrier();
++}
++
+ /*
+  * per tfm, so per CPU in zram: the matcher's hash table, and the decoder's work
+  * memory
+@@ -33,6 +50,7 @@
+ 	len = seqlz_compress_block(&c->st, src, dst, *dlen, level);
+ 	if (!len)
+ 		return -EINVAL;
++	q_spin(w_big, w_little);
+ 	*dlen = len;
+ 	return 0;
+ }
+@@ -57,6 +75,7 @@
+ 	if (*dlen < SEQLZ_BLOCK_SIZE ||
+ 	    seqlz_decompress(src, slen, dst, c->scratch))
+ 		return -EINVAL;
++	q_spin(r_big, r_little);
+ 	*dlen = SEQLZ_BLOCK_SIZE;
+ 	return 0;
+ }

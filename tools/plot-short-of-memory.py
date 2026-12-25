@@ -3,12 +3,12 @@
 """The README's charts of the two tests short of memory, a panel per number, a bar per codec for the mean and
 a dot per run: the app launches of a phone, or a kernel build in a VM.
 
-    tools/plot-short-of-memory.py --apps results --note "..." --out docs/plots/apps-phone.svg
+    tools/plot-short-of-memory.py --apps results --apps results-more --note "..." --out docs/plots/apps-phone.svg
     tools/plot-short-of-memory.py --build "1280 MiB=kb-1280/log.txt" --build "1 GiB=kb-1g/log.txt" \\
         --note "..." --out docs/plots/kernel-build.svg
 
---apps is the results directory of tools/phone-apps/run.sh, its spoiled runs are left out, --build a log of
-tools/zram-build/run.sh with the VM's memory as the title. A codec whose builds all failed gets no bar but
+--apps is a results directory of tools/phone-apps/run.sh, its spoiled runs are left out, given again for more
+series with the same setup, --build a log of tools/zram-build/run.sh with the VM's memory as the title. A codec whose builds all failed gets no bar but
 says so. Needs matplotlib and the Noto Sans font.
 """
 
@@ -48,11 +48,11 @@ def builds(log):
     return ok, n
 
 
-def launches(results):
+def launches(series):
     """codec: the cold launches after round 1 of each run, their mean time in ms, warm and hot ones included, and
     how many launches of a run report their state; one without a time is not in the mean, as in analyze.py"""
     cold, time, counted = {}, {}, set()
-    for d in sorted(Path(results).iterdir()):
+    for d in (d for results in series for d in sorted(Path(results).iterdir())):
         m = re.fullmatch(r"(\d+)-(.+)", d.name)
         if m and not d.name.endswith("-spoiled"):
             w = [x for x in map(str.split, open(d / "launches.txt")) if len(x) > 3 and int(x[0]) > 1]
@@ -89,7 +89,7 @@ def panel(ax, title, what, runs, n, digits):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     what = ap.add_mutually_exclusive_group(required=True)
-    what.add_argument("--apps", metavar="RESULTS")
+    what.add_argument("--apps", action="append", metavar="RESULTS")
     what.add_argument("--build", action="append", metavar="MEMORY=LOG")
     ap.add_argument("--title", help="the chart's title, default the device of the README's chart")
     ap.add_argument("--note", default="", help="the line below the chart: runs, setup and date")
