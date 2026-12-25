@@ -50,16 +50,16 @@ def builds(log):
 
 def launches(series):
     """codec: the cold launches after round 1 of each run, their mean time in ms, warm and hot ones included, and
-    how many launches of a run report their state; one without a time is not in the mean, as in analyze.py"""
-    cold, time, counted = {}, {}, set()
+    how many launches of most runs report their state; one without a time is not in the mean, as in analyze.py"""
+    cold, time, counted = {}, {}, []
     for d in (d for results in series for d in sorted(Path(results).iterdir())):
         m = re.fullmatch(r"(\d+)-(.+)", d.name)
         if m and not d.name.endswith("-spoiled"):
             w = [x for x in map(str.split, open(d / "launches.txt")) if len(x) > 3 and int(x[0]) > 1]
-            counted.add(sum(x[2] in ("COLD", "WARM", "HOT") for x in w))
+            counted.append(sum(x[2] in ("COLD", "WARM", "HOT") for x in w))
             cold.setdefault(name_of(m[2]), []).append(sum(x[2] == "COLD" for x in w))
             time.setdefault(name_of(m[2]), []).append(statistics.mean(int(x[3]) for x in w if int(x[3]) > 0))
-    return cold, time, "-".join(map(str, sorted({min(counted), max(counted)})))
+    return cold, time, statistics.mode(counted)
 
 
 def panel(ax, title, what, runs, n, digits):
