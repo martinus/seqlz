@@ -1,27 +1,27 @@
 /*
- * The score of chapter 17, bytes + lambda x time, for the six codecs of the kernel VM's run of 22nd
- * October 2026 (README.md, explored-designs.md "One rule for which literals are deltas"): zsmalloc
- * memory per page in % of 4 KiB, as rounded there, and the time per page written, swap-out + 0.73 x
- * swap-in, in µs. These are measured numbers, typed. One step per exchange rate lambda, on a log scale
- * from 1 to 2000 bytes per µs: the chart with the line of equal score through the codec with the lowest
- * score, and each codec's score as a bar, bytes and lambda x time.
+ * The score of chapter 1, bytes + lambda x time, for the six codecs of the kernel VM's run of 22nd
+ * December 2026 (docs/why.md, section 3): zsmalloc memory per page in % of 4 KiB, as rounded there, and
+ * the time per page written, swap-out + 0.73 x swap-in, in µs. These are measured numbers, typed. One
+ * step per exchange rate lambda, on a log scale from 1 to 2000 bytes per µs: the chart with the line of
+ * equal score through the codec with the lowest score, and each codec's score as a bar, bytes and
+ * lambda x time.
  *
- * From the rounded means the exchange rates between neighbours on the hull come out at 705, 127 and 22
- * bytes per µs; the chapter quotes 689, 131 and 22, from the unrounded means. The sentences quote the
- * chapter's, and no step lies between the two, so both give the same codec at every step.
+ * The sentences quote the exchange rates of docs/why.md, 1030, 200 and 49, from the unrounded means. From
+ * the rounded ones they come out at 1045, 201 and 48, and no step lies between the two, so both give the
+ * same codec at every step.
  */
 BookAnim.define('score', function (ctx) {
   var C = [
-    { n: 'lz4', pct: 36.5, t: 9.25 },
-    { n: 'lzo-rle', pct: 34.9, t: 9.38 },
-    { n: 'seqlz-1', pct: 29.1, t: 9.68 },
-    { n: 'seqlz-2', pct: 26.5, t: 10.52 },
-    { n: 'zstd 3', pct: 25.3, t: 20.02 },
-    { n: 'seqlz-3', pct: 24.4, t: 14.42 }
+    { n: 'lz4', pct: 36.5, t: 9.46 },
+    { n: 'lzo-rle', pct: 34.9, t: 9.58 },
+    { n: 'seqlz-1', pct: 29.1, t: 9.75 },
+    { n: 'seqlz-2', pct: 26.4, t: 10.30 },
+    { n: 'zstd 3', pct: 25.3, t: 20.09 },
+    { n: 'seqlz-3', pct: 25.0, t: 11.50 }
   ];
   C.forEach(function (c, i) { c.i = i; c.b = c.pct * 4096 / 100; });
   var HULL = [0, 2, 3, 5];
-  var LAM = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 40, 50, 70, 100, 120, 150, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000];
+  var LAM = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 40, 50, 70, 100, 120, 150, 180, 220, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000];
   var TMAX = 21, BMAX = 1600;
 
   function score(c, lam) { return c.b + lam * c.t; }
@@ -29,20 +29,17 @@ BookAnim.define('score', function (ctx) {
   function r0(v) { return Math.round(v).toString(); }
   function fmt(v) { return r0(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
-  // why the winner wins at this rate, with the chapter's exchange rates
+  // why the winner wins at this rate
   var WHY = {
-    'seqlz-3': 'seqlz-2 is 3.90 µs faster per page written but stores 86 bytes more, 22 bytes per µs, more than a µs is worth at this rate.',
-    'seqlz-2': 'seqlz-3 saves only 22 bytes per µs it adds, too few at this rate, and seqlz-1 costs 131 bytes per µs it saves, too many.',
-    'seqlz-1': 'seqlz-2 saves only 131 bytes per µs it adds, too few at this rate, and lz4 costs 689 bytes per µs it saves, too many.',
-    'lz4': 'seqlz-1 saves only 689 bytes per µs it adds, fewer than a µs is worth at this rate, and lz4 is the fastest of the six.'
+    'seqlz-3': 'The step from seqlz-2 to it saves 49 bytes for each µs it adds, and here a µs is worth less than that.',
+    'seqlz-2': 'The step on to seqlz-3 saves only 49 bytes for each µs it adds, too few here. The step back to seqlz-1 costs 200 bytes for each µs it saves, too many.',
+    'seqlz-1': 'The step on to seqlz-2 saves 200 bytes for each µs it adds, too few here. The step back to lz4 costs 1030 bytes for each µs it saves, too many.',
+    'lz4': 'The step on to seqlz-1 saves 1030 bytes for each µs it adds, and here a µs is worth more than that.'
   };
   function say(k) {
     var lam = LAM[k], r = ranked(lam), w = r[0], nx = r[1];
     var s = 'At ' + lam + ' byte' + (lam === 1 ? '' : 's') + ' per µs, ' + w.n + ' has the lowest score, ' + fmt(w.b) + ' + ' + lam + ' × ' + w.t.toFixed(2) + ' = ' + fmt(score(w, lam)) + ' bytes. ' + WHY[w.n];
-    if (k === 0) s += ' zstd 3 stores more than seqlz-3 and takes more time, so it is behind it at every rate.';
-    else if (nx.n === 'lzo-rle') s += ' lzo-rle is next, ' + fmt(score(nx, lam) - score(w, lam)) + ' bytes behind: ' + (w.n === 'lz4'
-      ? 'it stores 65 bytes less than lz4, but its slower swap-ins make it 0.13 µs slower per page written, and here those µs are worth more.'
-      : 'it is 0.30 µs faster than seqlz-1 per page written, but stores 238 bytes more.');
+    if (k === 0) s += ' zstd 3 stores more than seqlz-3 and takes more time, so it loses to it at every rate.';
     else s += ' Next is ' + nx.n + ', ' + fmt(score(nx, lam) - score(w, lam)) + ' bytes behind.';
     return s;
   }
@@ -80,8 +77,8 @@ BookAnim.define('score', function (ctx) {
     el.iso = ctx.svg('line', { class: 'sc-iso' }, root);
     // label offsets per codec, wide and narrow: the four fast ones lie within half a µs
     var OFF = built
-      ? [[8, -4, 'start'], [-8, 4, 'end'], [-8, 4, 'end'], [-8, 14, 'end'], [0, -10, 'middle'], [0, 18, 'middle']]
-      : [[8, -4, 'start'], [-8, 6, 'end'], [9, 2, 'start'], [8, 14, 'start'], [0, -10, 'middle'], [0, 20, 'middle']];
+      ? [[8, -4, 'start'], [-8, 4, 'end'], [-8, 4, 'end'], [-8, 12, 'end'], [0, -10, 'middle'], [6, 20, 'start']]
+      : [[8, -4, 'start'], [-8, 6, 'end'], [9, 2, 'start'], [-8, 12, 'end'], [0, -10, 'middle'], [6, 20, 'start']];
     el.pt = []; el.lab = [];
     C.forEach(function (c, i) {
       el.pt.push(ctx.svg('circle', { cx: X(c.t), cy: Y(c.b), r: 4, class: 'sc-pt' }, root));

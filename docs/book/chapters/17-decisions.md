@@ -107,7 +107,6 @@ Its six codecs are the chart's, with the means of 22nd October 2026 as the
 0.01 µs. From those the rates come out at 705, 127 and 22 bytes per µs, so the steps leave out the
 rates from 127 to 131 and from 689 to 705, where the rounding would pick another codec.
 
-@anim score wide Each codec's score, zsmalloc bytes per page plus lambda times the time per page written, at 25 exchange rates from 1 to 2000 bytes per µs: kernel VM, zram as swap, means over four zram dumps of a phone and a desktop, 22nd October 2026, memory rounded to 0.1% of 4 KiB. The work memory per CPU is not in the bytes, as in the chart above.
 
 zram's read benchmark, which decodes every page several times, trains the branch predictor and flatters
 seqlz; a swap-in decodes a page once, and these are a swap-in's times. About 1.9 µs of a fault on the PC

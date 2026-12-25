@@ -1,36 +1,39 @@
 # What zram asks of a codec {#ch-zram}
 
-A codec for zram compresses one page of memory at a time and gets it back when a program needs it.
-zram changes what "good" means for such a codec. A program waits for every page it gets back, and
-that page is in no CPU cache. zram does not pay for bytes but for slots of fixed sizes, so a few bytes
-saved often save nothing. The codec's buffers exist once per CPU and are taken from every CPU for
-good. And its decoder reads whatever is in RAM, also a page that was damaged. This chapter is zram
-seen from the codec's side, and how the project scores a codec; the rest of the book refers back to
-it.
+Most compressors are written for files: large inputs, read from start to end, and it does not matter
+much which byte is needed first. zram is a different customer. It hands over one memory page at a time, 4096
+bytes, and when it wants one back, a program is standing still until it has it. It does not pay for the bytes
+a codec saves but for the size of the slot the result fits into. It takes the codec's working memory from
+every CPU of the machine for good. And it runs all of this inside the kernel, where a wrong write does not
+crash a program but the whole system.
 
-## Pages, swap, and a swap device in RAM {#ch-zram--swap}
+Each of these facts decides something in seqlz. This chapter goes through them one after the other, and
+[the table at its end](#ch-zram--consequences) has what each one leads to.
 
-The kernel manages memory in **pages**, 4096 bytes on x86-64 and on most phones. When RAM runs
-short, it **reclaims** pages that were not used for a while. A page of a file can be dropped, the
-file still has it. A page of a program's heap or stack has to be written somewhere first, to
-**swap**, traditionally a disk partition. When the program touches the page again, the CPU raises a
-**page fault**, and the kernel reads the page back from swap into a fresh page of RAM: a swap-in.
+## Swap that never leaves RAM {#ch-zram--swap}
 
-**zram** is a block device whose storage is RAM: every page written to it is compressed and kept in
-memory. As swap, that trades CPU time for memory, a few microseconds per page instead of a disk
-access. Most Android phones and several Linux distributions, e.g. Fedora, swap to zram. The project's
-numbers come from two such machines, a desktop with a Ryzen 9 7950X and a Xiaomi Mi 9T phone, a fast
-x86-64 core and a phone's small arm64 core.
+The kernel manages memory in **pages** of 4096 bytes. When RAM runs short, it looks for pages that nobody
+used for a while and takes them away from their programs. That is called **reclaim**. A page that came
+from a file is easy: the kernel drops it, the file still has the contents. But what a program put on its heap or
+stack exists nowhere else, so it has to be saved first, to **swap**. That used to be a partition of a disk. When
+the program touches such a page again, the CPU finds no memory behind the address and raises a **page
+fault**. The kernel stops the program, reads the page back, and lets it continue as if nothing had
+happened.
 
-Every page is compressed on its own, so that any one page can be read back alone. That is the first
-fact that shapes seqlz: a compressor has only 4096 bytes to find repeats in and to learn from, and a
-format that starts each input with a table of its own codes, as `zstd` does, spends a good part of a
-page on the table ([chapter 2](#ch-compression--formats)).
+**zram** is a swap device without a disk: it compresses each page and keeps the result in RAM. That sounds
+like a bad deal at first, as the goal was to free RAM. But the pages of real programs are full of zeros,
+pointers and repeated structs, and they shrink to a quarter or a third. So three or four pages fit where one was
+before, and getting one back takes a few microseconds instead of a disk access. Most Android phones swap to zram, and so
+do several Linux distributions, e.g. Fedora.
 
-## The path of a page {#ch-zram--path}
+The kernel cannot know which page a program will touch next, so it needs each page back alone. That is
+why zram **compresses every page on its own**. This is the first fact, and the hardest one for a
+compressor. All methods of compression are about finding what repeats, and with 4096 bytes there is little to
+repeat. Also, whatever a compressor writes at the start of its output to describe its codes is paid
+for once per page. `zstd` does that, and on a page this description is a considerable part of the result
+([chapter 2](#ch-compression--formats) has the bytes).
 
-The names are zram's functions in mainline Linux at `986c24e0fe44`, September 2026, the kernel the
-project checked against.
+## Writing happens in the background, reading while somebody waits {#ch-zram--path}
 
 <figure class="diagram">
 <div class="scroll">
@@ -95,128 +98,145 @@ project checked against.
     </g>
     <text x="10" y="294" font-size="12">swap-in: the task that touched the page waits for every step of this row</text>
   </g>
-  <text x="10" y="318" font-size="11">Names as in drivers/block/zram/zram_drv.c at 986c24e0fe44.</text>
+  <text x="10" y="318" font-size="11">The function names are those of drivers/block/zram/zram_drv.c, mainline Linux of September 2026.</text>
 </svg>
 </div>
 <figcaption>A page's way into zram and back: writing is often done in the background, reading always with a program waiting.</figcaption>
 </figure>
 
-**Swap-out.** `zram_write_page()` first checks with `page_same_filled()` whether the page is one
-8-byte value repeated, e.g. all zeros; such a page is kept as that value, without a codec. For every
-other page zram takes this CPU's **stream**, a struct with a mutex, a buffer of 2 pages and the
-codec's work memory, and calls the codec through `zcomp_compress()`. A result of 3625 bytes or more is
-thrown away and the page stored as it is; anything shorter goes into a slot from the allocator,
-zsmalloc.
+**On the way out**, zram first looks whether the page is one 8-byte value over and over, e.g. all zeros. Then
+it just remembers the value, and no codec is involved. Every other page goes through the codec, into a
+buffer that has room for 2 pages, because a page can also get larger. If the result is almost as large as the page, zram throws it away
+and keeps the page as it is. Everything else goes into a slot of the allocator, zsmalloc.
 
-**Swap-in.** zram looks up the slot. A same-filled page is filled with its value, a raw page copied,
-and only the rest reaches `zcomp_decompress()`, with the compressed bytes and the page to write.
+**On the way back**, zram finds the slot, and the codec fills the page.
 
-**Who waits.** Most swap-outs are done by `kswapd`, a kernel thread that reclaims in the background.
-When memory runs out faster than it frees, a task that wants memory reclaims itself, **direct
-reclaim**, and waits for the compression too. A swap-in is always done inside the page fault of the
-task that touched the page, which is stopped until the page is back. So reading is always on the
-critical path, writing sometimes.
+The two directions are not equal. Most pages are swapped out by `kswapd`, a kernel thread that reclaims in
+the background, and nobody notices if it takes a microsecond longer. Only when memory runs out faster than
+`kswapd` can free it, a program that asks for memory has to reclaim itself and wait. Reading is
+different: a page is read back inside a page fault, always, and the program that touched it stands still
+until the last byte is there. So for the same number of microseconds, reading hurts more than writing.
 
-**Cold.** A swapped-out page was not used for a while, so its compressed bytes are in no CPU cache
-when the fault comes, nor is the page the codec writes into. Each access goes to RAM, about 100 ns on
-a desktop and more on a phone. A benchmark that decodes the same page in a loop measures something no
-swap-in sees, so the project measures **cold reads**, with the compressed bytes flushed from the
-cache first, and in the end the whole page fault in a virtual machine and on the phone
-([`docs/plan.md` §3.2](https://github.com/martinus/seqlz/blob/main/docs/plan.md#32-decompression-is-a-tail-latency-problem-not-a-throughput-problem)).
+There is a second difference, and it is easy to miss. The page was swapped out *because* nobody used it.
+So its compressed bytes are in none of the CPU's caches when it is needed again, and neither are, most of the
+time, the tables of the decoder. Every first access to them goes to RAM and takes about as long as a few hundred
+instructions. A benchmark that decodes the same page in a loop never sees this, as after the first
+round everything is in the cache. What counts for zram is the **cold read**, and the decoder of seqlz has
+several parts that only make sense when you think of a cold cache. [Chapter 3](#ch-cpu--cache) comes back
+to it.
 
-::: measured How much of a swap-in is the codec
-In a virtual machine on the Ryzen 9 7950X, with pages the desktop swapped into zram, a cold swap-in
-with `lz4` takes 3.51 µs, of which 1.43 µs are `zcomp_decompress()`; with `seqlz-2` 4.13 µs, of
-which 2.04 µs are the codec. The kernel's part, the fault, the swap entry and zram's slot, is about
-1.9 to 2.0 µs for every codec, so a codec 43% slower than `lz4` makes a swap-in 18% slower
+::: measured The codec is only half of a swap-in
+A swap-in is more than decompression: the CPU enters the kernel, the kernel finds the swap entry, gets a free page
+and maps it. In a virtual machine on a Ryzen 9 7950X this fixed part is about as long as the
+decompression by `seqlz-2`. So a decoder that takes 40% longer makes the whole swap-in only about 20% longer
 ([explored-designs.md, "The whole page fault"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
+This also works against us: however fast the decoder gets, that half stays.
 :::
 
-## zsmalloc: bytes saved count only across a size class {#ch-zram--size-classes}
+## Saved bytes count only when the slot gets smaller {#ch-zram--size-classes}
 
-**zsmalloc** does not hand out any number of bytes. It has **size classes**, nominal slots in steps
-of 16 bytes on 4 KiB pages (`ZS_SIZE_CLASS_DELTA`), and an object of $n$ bytes goes into the smallest
-class that holds $n + 8$, for the handle (`ZS_HANDLE_SIZE`). Each class packs its slots into a
-"zspage" of 1 to 8 physical pages, chosen to waste as little as possible, and classes with the same
-packing are merged into the larger one. The project's C++ port of that setup,
-`bench/zsmalloc_cost.cpp`, reproduces the kernel's classes: after merging, 255 nominal classes are
-119 different ones
-([`docs/plan.md` §3.1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#31-zram-does-not-pay-for-bytes-it-pays-for-zsmalloc-size-classes)).
-
-So what a page costs is a step function of its compressed length. Around 1 KiB the classes are 32
-bytes apart:
-
-| compressed length | slot | memory per page, with the zspage's waste |
-| --- | --- | --- |
-| 969 to 984 bytes | 992 | 993.0 |
-| 985 to 1016 bytes | 1024 | 1024.0 |
-| 1017 to 1048 bytes | 1056 | 1057.0 |
-
-Saving 31 bytes on a page of 1048 bytes saves nothing; saving the one byte from 1017 to 1016 saves
-33. The steps grow with the size: 17 bytes on average below 1 KiB, 28 between 1 and 2 KiB, 68 between
-2 and 3 KiB, and 93 from 3 KiB on, up to 144. At 3625 bytes there is a cliff: zsmalloc's largest
-classes hold one object per zspage, no better than a whole page, so zram stores every page that
-compresses to `huge_class_size`, 3625 bytes, or more as 4096 bytes.
+zram has to store pages of all lengths, and it uses an allocator made for that, **zsmalloc**. It does not
+hand out any number of bytes. It has about 120 **size classes**, and a compressed page goes into the
+smallest class that holds it plus 8 bytes for a handle. The rest of the slot is lost. So the memory a page
+takes is a staircase:
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 240" role="img" aria-label="Two staircases: the slot size against the compressed length, around 1 KiB in steps of 16 and 32 bytes, and from 3300 bytes to the cliff at 3625 where every page takes 4096 bytes.">
+<svg viewBox="0 0 720 280" role="img" aria-label="Left, the memory a page takes against its compressed length from 0 to 4096 bytes: a staircase with small steps at first and larger ones later, and a jump to 4096 at 3625 bytes. Right, three pages of 985, 1016 and 1017 bytes in their slots of 1024, 1024 and 1056 bytes.">
+  <g class="mut" fill="none" stroke="currentColor" stroke-width="0.6">
+    <line x1="60" y1="182.5" x2="340" y2="182.5"/><line x1="60" y1="135" x2="340" y2="135"/>
+    <line x1="60" y1="87.5" x2="340" y2="87.5"/><line x1="60" y1="40" x2="340" y2="40"/>
+    <line x1="60" y1="230" x2="340" y2="40" stroke-width="1" stroke-dasharray="3 3"/>
+  </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
-    <line x1="60" y1="190" x2="340" y2="190"/><line x1="60" y1="190" x2="60" y2="40"/>
-    <line x1="420" y1="190" x2="700" y2="190"/><line x1="420" y1="190" x2="420" y2="40"/>
+    <line x1="60" y1="230" x2="340" y2="230"/><line x1="60" y1="230" x2="60" y2="40"/>
   </g>
-  <g class="mut" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3">
-    <line x1="60" y1="182.1" x2="340" y2="63.7"/>
-    <line x1="420" y1="190" x2="700" y2="44.4"/>
-  </g>
-  <g class="acc" fill="none" stroke="currentColor" stroke-width="2">
-    <path d="M60,174.2 H64.7 V161.6 H94.5 V148.9 H124.4 V123.7 H184.1 V98.4 H243.9 V85.8 H273.7 V73.2 H303.6 V60.5 H333.5 V47.9 H340"/>
-    <path d="M420,170.2 H455.4 V152.7 H489.1 V138.0 H517.3 V129.3 H534.1 V44.4 H700"/>
+  <g class="acc" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M60.1,228.5 H61.7 V227.8 H62.8 V227.0 H63.9 V226.3 H65.0 V225.5 H66.1 V224.8 H67.2 V224.1 H68.3 V223.3 H69.4 V222.6 H70.5 V221.8 H71.6 V221.1 H72.6 V220.4 H73.7 V219.6 H74.8 V218.9 H75.9 V218.1 H77.0 V217.4 H78.1 V216.6 H79.2 V215.9 H80.3 V215.2 H81.4 V214.4 H82.5 V213.7 H83.6 V212.9 H84.7 V212.2 H85.8 V211.4 H86.9 V210.7 H88.0 V210.0 H89.1 V209.2 H90.1 V208.5 H91.2 V207.7 H92.3 V207.0 H93.4 V206.2 H94.5 V205.5 H95.6 V204.8 H96.7 V204.0 H97.8 V203.3 H98.9 V202.5 H100.0 V201.8 H101.1 V201.1 H102.2 V200.3 H103.3 V199.6 H104.4 V198.8 H105.5 V198.1 H106.6 V197.3 H107.6 V196.6 H108.7 V195.9 H109.8 V195.1 H110.9 V194.4 H112.0 V193.6 H113.1 V192.1 H115.3 V191.4 H116.4 V190.7 H117.5 V189.9 H118.6 V189.2 H119.7 V188.4 H120.8 V187.7 H121.9 V187.0 H123.0 V186.2 H124.1 V185.5 H125.1 V184.7 H126.2 V184.0 H127.3 V182.5 H129.5 V181.0 H131.7 V180.3 H132.8 V179.5 H133.9 V178.8 H135.0 V178.0 H136.1 V177.3 H137.2 V175.8 H139.4 V175.1 H140.5 V174.3 H141.6 V173.6 H142.6 V172.9 H143.7 V172.1 H144.8 V170.6 H147.0 V169.9 H148.1 V166.9 H152.5 V163.9 H156.9 V163.2 H158.0 V162.5 H159.1 V161.0 H161.2 V160.2 H162.3 V158.8 H164.5 V158.0 H165.6 V157.3 H166.7 V156.5 H167.8 V154.3 H171.1 V152.1 H174.4 V151.3 H175.5 V150.6 H176.6 V149.1 H178.7 V146.9 H182.0 V146.1 H183.1 V143.9 H186.4 V142.4 H188.6 V141.7 H189.7 V140.9 H190.8 V135.0 H199.5 V129.1 H208.3 V128.3 H209.4 V126.8 H211.6 V124.6 H214.8 V121.6 H219.2 V119.4 H222.5 V116.4 H226.9 V113.5 H231.2 V111.2 H234.5 V109.8 H236.7 V103.8 H245.5 V97.1 H255.3 V94.9 H258.6 V92.0 H263.0 V87.5 H269.5 V82.3 H277.2 V78.6 H282.6 V71.9 H292.5 V67.5 H299.1 V63.8 H304.5 V61.5 H307.8 V40.0 H340.0"/></g>
+  <g font-size="11">
+    <text x="60" y="246" text-anchor="middle">0</text><text x="130" y="246" text-anchor="middle">1024</text>
+    <text x="200" y="246" text-anchor="middle">2048</text><text x="270" y="246" text-anchor="middle">3072</text>
+    <text x="340" y="246" text-anchor="middle">4096</text>
+    <text x="54" y="234" text-anchor="end">0</text><text x="54" y="186" text-anchor="end">1024</text>
+    <text x="54" y="139" text-anchor="end">2048</text><text x="54" y="91" text-anchor="end">3072</text>
+    <text x="54" y="44" text-anchor="end">4096</text>
+    <text x="200" y="266" text-anchor="middle">compressed length, bytes</text>
+    <text x="60" y="26">memory the page takes, bytes</text>
+    <text x="236" y="56" text-anchor="end">the cliff: from 3625</text><text x="236" y="70" text-anchor="end">bytes on, 4096</text>
+    <text x="215" y="150" class="mut">dashed: as many</text><text x="215" y="164" class="mut">as the page has</text>
   </g>
   <g font-size="11">
-    <text x="60" y="206" text-anchor="middle">950</text><text x="153.3" y="206" text-anchor="middle">1000</text>
-    <text x="246.7" y="206" text-anchor="middle">1050</text><text x="340" y="206" text-anchor="middle">1100</text>
-    <text x="54" y="185" text-anchor="end">950</text><text x="54" y="146" text-anchor="end">1000</text>
-    <text x="54" y="107" text-anchor="end">1050</text><text x="54" y="67" text-anchor="end">1100</text>
-    <text x="130" y="118">1024</text><text x="190" y="93">1056</text>
-    <text x="420" y="206" text-anchor="middle">3300</text><text x="534.3" y="206" text-anchor="middle">3625</text>
-    <text x="700" y="206" text-anchor="middle">4096</text>
-    <text x="414" y="175" text-anchor="end">3400</text><text x="414" y="133" text-anchor="end">3632</text>
-    <text x="414" y="48" text-anchor="end">4096</text>
-    <text x="558" y="144">the cliff: 3625 bytes</text><text x="558" y="158">or more are stored</text><text x="558" y="172">as 4096</text>
-    <text x="200" y="228" text-anchor="middle">compressed length, bytes</text>
-    <text x="560" y="228" text-anchor="middle">compressed length, bytes</text>
-    <text x="60" y="30">slot, bytes</text><text x="420" y="30">slot, bytes</text>
-    <text x="190" y="178" class="mut">dashed: slot = length</text>
+    <text x="420" y="26" font-weight="700">three pages, two slot sizes</text>
+    <rect x="420" y="62" width="242.4" height="22" fill="none" stroke="currentColor" stroke-width="1.2"/>
+    <rect x="420" y="62" width="233.2" height="22" class="fill-acc" fill-opacity="0.35"/>
+    <text x="426" y="77">page of 985 bytes</text><text x="420" y="57">slot of 1024</text>
+    <rect x="420" y="114" width="242.4" height="22" fill="none" stroke="currentColor" stroke-width="1.2"/>
+    <rect x="420" y="114" width="240.5" height="22" class="fill-acc" fill-opacity="0.35"/>
+    <text x="426" y="129">page of 1016 bytes</text><text x="420" y="109">slot of 1024</text>
+    <rect x="420" y="166" width="250.0" height="22" fill="none" stroke="currentColor" stroke-width="1.2"/>
+    <rect x="420" y="166" width="240.8" height="22" class="fill-acc" fill-opacity="0.35"/>
+    <text x="426" y="181">page of 1017 bytes</text><text x="420" y="161">slot of 1056</text>
+    <text x="420" y="222">31 bytes more cost nothing,</text>
+    <text x="420" y="238">1 byte more costs 32</text>
   </g>
 </svg>
 </div>
-<figcaption>The slot zsmalloc gives a page against its compressed length, 4 KiB pages, 64-bit kernel, CONFIG_ZSMALLOC_CHAIN_SIZE=8; computed with the project's port of zsmalloc's class setup.</figcaption>
+<figcaption>What a page takes in zsmalloc, for 4 KiB pages on a 64-bit kernel, computed with the project's port of zsmalloc's class setup. Left the whole range, right three pages in their slots.</figcaption>
 </figure>
 
-Three things follow, and the book comes back to each:
+Three things follow from it.
 
-- **A few bytes per page are cheap.** A format can afford a byte of header, a flag per page, a field
-  that makes the decoder faster. Coding the literals pays only if it saves $\frac{1}{16}$ of them and
-  {{ch01.LIT_CODED_MIN}} bytes more at level 2, {{ch11.coded_min_own}} at level 3
-  ([the rule](#ch-literals-enc--rule)).
-- **The cliff is the largest step.** A page moved from 3625 to 3600 bytes saves 455 bytes, 18 times
-  the 25 bytes of compression it took. And the decoder only ever sees pages below 3625 bytes.
-- **The measure of size is not the mean ratio.** The project counts the **stored size**, the sum of
-  what zsmalloc spends on the pages, "Σ zsmalloc cost". On a new zram device that model equals zram's
-  own `mem_used_total` to the byte
-  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
+**A few bytes are free, more often than not.** The steps are 16 or 32 bytes for small pages and more than 100 for
+large ones. If a field in the format costs 1 byte per page and makes the decoder faster, it is
+most likely a good trade. seqlz makes several trades of this kind.
 
-The project's metrics leave out same-filled pages
-([`docs/plan.md` §5.2](https://github.com/martinus/seqlz/blob/main/docs/plan.md#52-metrics)): they
-cost every codec the same and would make all codecs look better without telling them apart. A few
-measurements quoted later, the swap times in the kernel VM among them, include them; where that
-matters, the text says so.
+**The last step is a cliff.** A compressed page of 3625 bytes or more would go into a slot as large as
+a whole page. So zram stores such a page uncompressed, and the time spent on compressing it is wasted. A page that
+the codec gets from 3625 down to 3600 bytes saves 455 bytes of memory. That is also why the decoder never sees a page that hardly
+compresses: those are stored raw.
 
-## What zram calls: a backend's five functions {#ch-zram--zcomp}
+**The compression ratio is the wrong number.** What the project counts is the **stored size**, which is
+what zsmalloc really spends, not the sum of the compressed lengths. Every "memory" in this book is that. The
+harness has a model of zsmalloc's classes for it, and on a new zram device the model is exact to the byte
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
 
-Since 2024 zram has its own interface for codecs, a **backend**, in `drivers/block/zram/zcomp.h`
-(commit `917a59e81c34`). This is the kernel's struct, not part of `src/`:
+## Work memory is taken from every CPU, for good {#ch-zram--work-memory}
+
+A compressor needs memory to work in, e.g. a table of where it has seen which bytes. Several CPUs can
+compress at the same time, and none of them should wait for another. So zram gives each CPU a set of its own, allocated when the device is set up and kept as long as it exists.
+Whether that CPU ever swaps does not matter.
+
+This is an odd kind of cost. It does not depend on how many pages are stored, and it is largest where it hurts
+most: a phone has 8 cores, little RAM, and zram exactly because RAM is short. Every 4 KiB of work memory are 32 KiB
+there that are never free again.
+
+It is also not the number that the code asks for. The kernel's `kmalloc()` rounds a request up to a power of 2,
+and its other allocator, `vmalloc()`, to whole pages:
+
+| codec | asks for, per CPU | gets |
+| --- | --- | --- |
+| `lz4` | 16 416 bytes | 20 KiB |
+| `lzo-rle` | 16 384 bytes | 16 KiB |
+| `zstd` 3 | 186 112 bytes | 188 KiB |
+| `seqlz-1` | {{size.state|grp}} bytes | {{ch01.cctx_kib}} KiB |
+| `seqlz-2`, `seqlz-3` | {{size.state|grp}} bytes to compress, {{const.MEM_DECOMPRESS|grp}} to decompress | {{ch01.cctx_kib}} + {{ch01.dctx_kib}} KiB |
+@assert ch01.cctx_kib == ch01.dctx_kib == 8 and ch01.union_kib == 8
+
+This is why the rounding matters: for seqlz a work memory of 8193 bytes would cost twice as much as one of 8192. So the
+matcher's table is exactly 8 KiB, and everything else the compressor needs has to find a place in that table
+once it is not needed any more ([where everything goes](#ch-header--state)). The decoder needs
+no work memory at all at level 1, as it copies the new bytes of the page straight out of the compressed input.
+
+The two sizes can also share one allocation, as a CPU never compresses and decompresses at the same time in today's zram. A patch series
+of October 2026 gives zram separate contexts for the two, and then they are two allocations. The backend
+handles both ([the backend](#ch-zram-glue--backend)).
+
+The tables of trained codes are {{size.tables|grp}} bytes, but there is only one copy of them. They are
+constants, generated when the kernel is built, and all CPUs read the same ones.
+
+## The whole interface is two functions {#ch-zram--zcomp}
+
+zram calls a codec through a small struct of function pointers, its **backend**. What matters of it is
+this, from the kernel's `drivers/block/zram/zcomp.h`:
 
 ```c
 struct zcomp_ops {
@@ -227,294 +247,152 @@ struct zcomp_ops {
 
 	int (*create_ctx)(struct zcomp_params *params, struct zcomp_ctx *ctx);
 	void (*destroy_ctx)(struct zcomp_ctx *ctx);
-
-	int (*setup_params)(struct zcomp_params *params);
-	void (*release_params)(struct zcomp_params *params);
-
-	const char *name;
+	/* and setup_params(), release_params(), name */
 };
 ```
 
-- `setup_params()` runs once per zram device. `struct zcomp_params` has the compression **level**,
-  an optional **dictionary** and `drv_data` for the backend's data that all CPUs share. seqlz has three
-  levels: 1 stores the literals of a page as they are (`seqlz-1`), 2 codes them with one of 8 fixed
-  tables (`seqlz-2`, the default), 3 also may give a page a literal table of its own and stores the
-  literals as deltas to earlier bytes of the page where that pays (`seqlz-3`). Its tables are fixed and part of the format, so the kernel
-  backend refuses a dictionary with `-EOPNOTSUPP` ([the backend's setup](#ch-zram-glue--backend-params)).
-- `create_ctx()` runs once per CPU and allocates the codec's work memory, `void *context`, never
-  while a page is compressed.
-- `compress()` gets the page in `src`, always `PAGE_SIZE` bytes, and the stream's buffer of
-  `2 * PAGE_SIZE` in `dst`, and sets `dst_len` to the length it wrote.
-- `decompress()` gets the compressed bytes and the length zram stored. The compressed page carries
-  no length of its own and no checksum; that length is all the decoder knows about where its input
-  ends.
-
-zram holds the stream's mutex for the whole call, so one context is never used by two calls at once.
-A series of Sergey Senozhatsky of 5th October 2026, not merged yet, splits the stream into one for
-writing and one for reading, with `create_cctx()` and an optional `create_dctx()`. The project's
-kernel backend is written for both forms
-([`docs/plan.md` §3.3](https://github.com/martinus/seqlz/blob/main/docs/plan.md#33-per-cpu-workspace-is-real-memory-on-a-phone)).
-
-The benchmarks call seqlz through a copy of this interface in C, [`src/zram_seqlz.c`](#ch-zram-glue). Its decompress function is the whole contract:
+`create_ctx()` allocates the work memory of one CPU, and never runs while a page is on its way. That leaves
+`compress()` and `decompress()`, and it is worth looking at what they do *not* get. The compressor gets no
+hint of what kind of page this is or which pages came before. The decompressor gets the compressed bytes and
+their length, and that is all it can rely on: there is no checksum, no version and no length of the
+original. The benchmarks call seqlz through a copy of this interface, and its decompress function shows
+the whole contract:
 
 @listing src/zram_seqlz.c 114-124
 
-`bench_prefetch_page()` asks the CPU to start loading the compressed bytes and the output page
-before the decoder needs them ([chapter 3](#ch-cpu--prefetch)); it stands for what the project's
-experiments let zram do before every decompression. `s->context` is this CPU's buffer for the decoded
-literals; the tables are compiled in, one set for every device.
-
-## Work memory is per CPU, and counted as allocated {#ch-zram--work-memory}
-
-::: kernel Per-CPU data, kmalloc() and vmalloc()
-Data kept once per CPU, **per-CPU data**, lets code on one CPU use its copy without a lock. zram's
-streams are such data: a machine with 8 CPUs has 8 streams, each with its own buffer and codec
-context, allocated when the device is set up and kept as long as it exists, whether that CPU ever
-swaps or not.
-
-`kmalloc()` hands out physically contiguous memory from caches of powers of 2, up to
-`KMALLOC_MAX_CACHE_SIZE`, 8 KiB with 4 KiB pages: a request of {{const.MEM_DECOMPRESS}} bytes gets
-{{ch01.dctx_kmalloc}} bytes. A larger request gets a power of 2 of whole pages: 61 440 bytes get 16 pages,
-65 536 bytes. `vmalloc()` maps whole pages into a contiguous range of addresses: 16 416 bytes take 5
-pages, 20 480 bytes. `kvmalloc()` tries the first and falls back to the second.
-:::
-
-zram allocates 3 pages per CPU for every codec, the buffer of 2 pages and a page `local_copy` for
-an object that zsmalloc split over two pages. The codec's context comes on top:
-
-| codec | work memory asked for, per CPU | what the allocator hands out |
-| --- | --- | --- |
-| `lzo`, `lzo-rle` | 16 384 bytes, `kzalloc()` | 16 384 bytes |
-| `lz4` | 16 416 bytes, `vmalloc()` | 20 480 bytes, 5 pages |
-| `842` | 61 440 bytes, `kmalloc()` | 65 536 bytes, 16 pages |
-| `zstd` 3 | 186 112 bytes, `vzalloc()`, for compression and decompression | 192 544 bytes, 47 pages and a struct |
-
-The plan calls this memory **C5**, and it is a cost: on the test phone, with 8 cores, every 4 KiB of
-work memory per CPU is 32 KiB of RAM that is never free, on the device where RAM is shortest. The score
-counts it, spread over the pages in zram: with 1 GiB in zram those 32 KiB are 0.1 bytes per page, with
-64 MiB 2 bytes
-([`docs/plan.md` §3.3](https://github.com/martinus/seqlz/blob/main/docs/plan.md#33-per-cpu-workspace-is-real-memory-on-a-phone)).
-seqlz needs {{size.state}} bytes for the matcher's table while it compresses and {{const.MEM_DECOMPRESS}}
-bytes for the decoded literals while it decompresses. zram holds the stream's mutex for either, and
-neither keeps anything from one page to the next, so the kernel backend puts both into one union of {{ch01.union}} bytes, which `kmalloc()` hands out as
-exactly {{ch01.union_kib}} KiB. With the split streams they are two allocations,
-{{ch01.cctx_kib}} KiB each after rounding, {{ch01.split_kib}} KiB per CPU, below `lz4`'s 20
-KiB. The tables, {{size.tables|grp}} bytes, are not per CPU: they are generated when the kernel is
-built, and are part of its read-only data.
-@assert ch01.union == 1024 * ch01.union_kib and ch01.cctx_kib == ch01.dctx_kib and ch01.split_kib < 20
-[`struct seqlz_state`](#ch-header--state) and [the backend](#ch-zram-glue--backend) have the details,
-and [the decisions](#ch-decisions) why seqlz has no blocks of 16 KiB.
+zram's `params` also carry the compression **level**, which an administrator can set per device. This is how the three
+levels of seqlz are chosen, and 2 is the default. A **dictionary**, sample data that some codecs can be
+given at run time, can be set there as well. seqlz refuses it: its training happened
+long before, and the result is in the tables.
 
 ## The decoder must survive any input {#ch-zram--safety}
 
-zram stores no checksum. A bit can flip in RAM, a bug elsewhere in the kernel can write over memory
-zsmalloc owns, and with zram's writeback a page goes to a disk and comes back. A decoder that then
-reads past its input or writes past the page corrupts the kernel's memory.
+zram has no checksum. A bit can flip in RAM, a bug in another driver can write into zram's memory, and with writeback
+a page can be on a disk for a while. So one day the decoder gets a page that no compressor ever wrote.
 
-So the project's second hard limit, **C6**: the decompressor is safe for any input and bounded in
-time. Whatever bytes it gets, it reads only its input and its tables, writes only the output page and
-its work memory, `wrkmem`, and returns after a fixed amount of work at most, with an error for an invalid page. zram
-then fails the read; one page is lost, the kernel is not.
+In a normal program that would be a bug report. In the kernel, a decoder that copies a few bytes past the
+end of a page overwrites memory of somebody else, and whoever controls the input controls what is
+written. So the project has one limit that is never traded for speed or size: **for any input, the decoder reads and writes
+only its own buffers, and it finishes in bounded time**. A damaged page gives an error, zram fails that one
+read, and nothing else happens.
 
-The reason C6 is a hard limit is history. The last new codec proposed for zram, zBeWalgo in 2018,
-reached version 7 of its patch series and was never merged. One objection on the mailing list, in
-Eric Biggers's words: *"You cannot just ignore fuzz-safety in the decompressor either"*
+That rule is also what stopped the last attempt. zBeWalgo was proposed for zram in 2018, got to version 7 of
+its patches and was never merged. One of the objections, by Eric Biggers: *"You cannot just ignore
+fuzz-safety in the decompressor either"*
 ([`docs/plan.md` §2.2](https://github.com/martinus/seqlz/blob/main/docs/plan.md#22-the-failure-zbewalgo-benjamin-warnke-2018-reached-v7-never-merged)).
-seqlz's decoder checks every length and offset against the room left before it uses them, stops
-after at most `PAGE / 4 + 1` sequences, and requires that a page ends exactly where its bits end
-([the end checks](#ch-decode--end)). Fuzzers, programs that feed a function random and damaged inputs and
-report every crash and every access out of bounds ([the fuzzers](#ch-zram-glue--fuzzing)), fed it
-billions of pages. On the Mi 9T's small core, a Cortex-A55, the slowest page the project built to
-be slow decodes in 1.33 times the p99 time of real pages; for `lz4` the same is 1.57
-([explored-designs.md, "The worst case"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
+
+A check costs time, and the decoder runs its inner loop well over a hundred times per page. So the interesting
+question is not whether to check, but how to do it with as few checks as possible. The answer is in
+[the decoder's fast path](#ch-decode--fast): one comparison that makes several others unnecessary.
 
 ## What kernel code cannot do {#ch-zram--kernel-rules}
 
-- **No C library.** The kernel has its own `memcpy()` and `memset()` and its own type names, `u8` to
-  `u64`. seqlz allocates nothing: zram passes in the work memory.
-- **No floating point and no vector registers.** The kernel does not save a program's floating point
-  and SIMD registers when it is entered, so it is compiled with `-mno-sse` on x86-64 and
-  `-mgeneral-regs-only` on arm64. `kernel_fpu_begin()` borrows them, at a cost and not in every
-  context. Every compressor in the kernel is scalar code, and so is seqlz.
-- **A small stack.** A kernel thread has 16 KiB of stack on x86-64 and arm64. The build warns about a
-  frame above `CONFIG_FRAME_WARN`, 2048 bytes on 64-bit and 1280 on most 32-bit builds in the kernel
-  of September 2026, 1024 in older ones. Every frame of seqlz's kernel copy stays below 1024; the
-  deepest, `seqlz_decode_literals()` and `seqlz_code_own()`, are 640 and 600 bytes with gcc for x86-64
-  ([`check.sh`](#ch-zram-glue--check)).
-- **No sleeping in compress and decompress.** zram called the codec with preemption disabled, older
-  kernels such as the phone's 4.14 still do, and a fix proposed in August 2026 would bring that back
-  for backends like seqlz. So no allocation, no lock, no page fault in the codec
-  ([`docs/plan.md` §3.2](https://github.com/martinus/seqlz/blob/main/docs/plan.md#32-decompression-is-a-tail-latency-problem-not-a-throughput-problem)).
-- **Every architecture.** The same source runs on little-endian x86-64 and arm64, on big-endian s390
-  and on 32-bit arm, and CI checks that x86-64, 32-bit x86 and s390x write the same compressed bytes
-  for the same pages ([how](#ch-compat--endian)).
-- **No inline assembly, nothing that depends on the CPU model.** A maintainer of `lib/` reads one C
-  source for all machines. A gap in the kernel is fixed in the kernel, with a patch of its own;
-  [the x86-64 `prefetch()`](#ch-compat--prefetch) is the one seqlz needs.
+The kernel is C, but with a few rules that shape the code you will see:
 
-[`src/linux/`](#ch-linux) supplies the kernel's headers outside the kernel, so that the
-benchmarks, the tests and the fuzzers build the same code.
+- **No SIMD.** On entry the kernel does not save the vector registers of the program, so its own code must not touch
+  them. All compressors in the kernel work with plain 64-bit registers, and this is where the
+  tricks with several bytes in one `u64` come from.
+- **No allocation, no sleeping** while a page is compressed. All memory is there before.
+- **A small stack**, 16 KiB for everything that is on it at the same time. Arrays of a few hundred bytes are already
+  something to think about, so larger things live in the work memory.
+- **Any architecture.** The same source has to work on big-endian machines, on 32 bits, and where an
+  unaligned load is not allowed. The kernel has helpers such as `get_unaligned_le64()` for that.
+- **No inline assembly**, as a choice of the project. The maintainers of the kernel's `lib/` should have one C source to read, not one per CPU.
 
-## The score: bytes against time {#ch-zram--score}
+The benchmarks and tests build the same files in userspace, where [`src/linux/`](#ch-linux) stands in for the
+kernel's headers.
 
-No codec stores pages smallest and handles them fastest. The project's first plan had bars, e.g. a
-p99 time no worse than `lz4`'s, and bars turned out to be cliffs: a design that saved 4% of memory
-failed because its p99 was 1 µs over the bar, without asking what 1 µs is worth. So designs are
-judged by a **score**
-([`docs/plan.md` §1.1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#11-the-score-memory-against-time-not-bars)):
+## The codecs that zram has {#ch-zram--codecs}
 
-- **bytes**: the stored size per page, what zsmalloc spends.
-- **time**: per page written to zram, $\text{write} + r \times \text{read}$, each the **mean** over all pages, in µs.
-- **score**: $\text{bytes} + \lambda \times \text{time}$, lower is better.
+zram can use seven codecs today, and three matter here. `lzo-rle` is the default. `lz4` is the common
+choice on phones. Both look for repeated bytes and write down the result in whole bytes, which is fast to read and
+write, and wastes bits. `zstd` finds about the same repeats and then spends real effort on writing them down
+in as few bits as possible.
 
-**The mean**, because it is the total time spent on the pages: a program that comes back after a
-while faults in many pages one after the other and waits for the sum. The 99th percentile, p99, stays
-a guard: a p99 that gets clearly worse means some pages are pathological, and they are looked for.
+There is a large gap between them: `zstd` needs about 30% less memory than `lz4` and takes twice as long per page, on a phone more
+than three times. seqlz is aimed at this gap. [Chapter 2](#ch-compression--formats) compares how `lz4`,
+`zstd` and seqlz write down the same page.
 
-**$r = 0.73$** is how many reads come per write, on a phone. On the project's Pixel 9a in daily use,
-`pswpin` and `pswpout` in `/proc/vmstat` counted 78 335 824 pages swapped in against 106 938 781
-swapped out in 7.1 days, 16th October 2026; zram is for phones, so the score uses that. The project's
-desktop, with zram as its only swap, had 0.34 in 27.5 days. A page written is read back at most once,
-often never, because it is freed first.
+## The score: what is a microsecond worth? {#ch-zram--score}
 
-**lambda** is an exchange rate: how many bytes of stored size one µs per page is worth to you. On a
-phone short of RAM a byte is worth more than on a server with memory to spare, so the project does not
-pick one. It plots each codec at (time, bytes) and draws the lower left convex hull, the codecs that
-have the lowest score for some lambda; the slope between two neighbours on the hull is the exchange
-rate at which the faster one starts to win. `seqlz-score` computes it from the benchmark logs.
+If one codec is smaller and another one is faster, which is better? That depends on who asks. A phone that is
+about to kill your apps for lack of memory would gladly pay a microsecond per page to save 100 bytes. A server with
+half its RAM free would not. There is no single answer, but the question can be asked properly.
 
-<figure class="diagram">
-<div class="scroll">
-<svg viewBox="0 0 720 360" role="img" aria-label="Stored bytes per page against time per page written for lz4, lzo-rle, seqlz-2 and zstd 3, means over the pages of a desktop's zram, with the lower left hull from lz4 through lzo-rle and seqlz-2 to zstd 3.">
-  <g fill="none" stroke="currentColor" stroke-width="1">
-    <line x1="70" y1="320" x2="690" y2="320"/><line x1="70" y1="320" x2="70" y2="30"/>
-  </g>
-  <g class="mut" fill="none" stroke="currentColor" stroke-width="0.6">
-    <line x1="194" y1="320" x2="194" y2="30"/><line x1="318" y1="320" x2="318" y2="30"/>
-    <line x1="442" y1="320" x2="442" y2="30"/><line x1="566" y1="320" x2="566" y2="30"/>
-    <line x1="690" y1="320" x2="690" y2="30"/>
-    <line x1="70" y1="247.5" x2="690" y2="247.5"/><line x1="70" y1="175" x2="690" y2="175"/>
-    <line x1="70" y1="102.5" x2="690" y2="102.5"/><line x1="70" y1="30" x2="690" y2="30"/>
-  </g>
-  <g font-size="11">
-    <text x="70" y="336" text-anchor="middle">0</text><text x="194" y="336" text-anchor="middle">4</text>
-    <text x="318" y="336" text-anchor="middle">8</text><text x="442" y="336" text-anchor="middle">12</text>
-    <text x="566" y="336" text-anchor="middle">16</text><text x="690" y="336" text-anchor="middle">20</text>
-    <text x="64" y="324" text-anchor="end">0</text><text x="64" y="251.5" text-anchor="end">500</text>
-    <text x="64" y="179" text-anchor="end">1000</text><text x="64" y="106.5" text-anchor="end">1500</text>
-    <text x="64" y="34" text-anchor="end">2000</text>
-    <text x="380" y="354" text-anchor="middle">time per page written, write + 0.73 × cold read, µs</text>
-    <text x="70" y="20">stored bytes per page</text>
-  </g>
-  <g class="acc" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 4">
-    <path d="M301.0,87.7 L303.4,99.6 L336.3,153.4 L629.2,159.8"/>
-  </g>
-  <g fill="currentColor">
-    <circle cx="301.0" cy="87.7" r="4.5"/>
-    <circle cx="303.4" cy="99.6" r="4.5"/>
-    <circle cx="629.2" cy="159.8" r="4.5"/>
-  </g>
-  <g class="acc"><circle cx="336.3" cy="153.4" r="5.5" fill="currentColor"/></g>
-  <g font-size="11" class="halo">
-    <text x="309" y="84">lz4, 7.45 µs, 1602 B</text>
-    <text x="294" y="117" text-anchor="end">lzo-rle, 7.53 µs, 1520 B</text>
-    <text x="345" y="175">seqlz-2, 8.59 µs, 1149 B</text>
-    <text x="690" y="146" text-anchor="end">zstd 3, 18.04 µs, 1105 B</text>
-    <text x="324" y="128" class="acc">350 B/µs</text>
-    <text x="460" y="150" class="acc">4.7 B/µs</text>
-  </g>
-</svg>
-</div>
-<figcaption>The four codecs of the table below, means over the pages; the dashed line is the hull, and the slopes are the exchange rates between its neighbours.</figcaption>
-</figure>
+For each codec we need two numbers. One is the **memory** per page. The other is the **time per page
+written**:
 
-Read the figure from the right, with the numbers of the table in the next section, measured on 14th
-October 2026. Going from `zstd` 3 to `seqlz-2` saves 9.45 µs per page written and costs 44
-bytes, 4.7 bytes per µs: whoever values a µs at less should run `zstd`. Going from `seqlz-2` to
-`lzo-rle` saves 1.06 µs and costs 371 bytes, 350 bytes per µs: whoever values a µs at more should run
-`lzo-rle`, or above 1025 bytes per µs `lz4`, 0.08 µs faster for 82 bytes more. In between,
-`seqlz-2` has the lowest score.
+$$\text{time} = \text{write} + 0.73 \times \text{read}$$
 
-With the times of a real swap-out and swap-in in the virtual machine, all three levels in the same
-boots, the means over four zram dumps of a phone and a desktop, 22nd October 2026, the hull is `lz4`,
-`seqlz-1`, `seqlz-2` and `seqlz-3`, at 689, 131 and 22 bytes per µs: `seqlz-2` has the lowest score
-from 22 to 131 bytes per µs, and `seqlz-3` below 22. `zstd` 3 is not on it any more: `seqlz-3` stores
-3.8% less in 72% of its time per page written. `lzo-rle` is not on it either, its swap-ins are slower
-than `lz4`'s
-([explored-designs.md, "One rule for which literals are deltas"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
-[Chapter 6](#ch-decisions--score) has the chart.
+A page is written once and then read back at most once, and often never, because the program ends before it
+needs the page again. The 0.73 is what a phone in daily use showed: for 100 pages swapped out, 73 came
+back ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
+Both times are means over all pages. When you go back to an app that was swapped out, thousands of its pages are
+read one after the other, and you wait for the sum.
 
-## The codecs zram has, and where seqlz sits {#ch-zram--codecs}
+Then an exchange rate connects the two, how many bytes one microsecond is worth to you. We call it
+$\lambda$ (lambda), and the **score** is
 
-Mainline zram has seven backends: `lzo-rle`, the default, `lzo`, `lz4`, `lz4hc`, `zstd`, `deflate` and
-`842`. Three matter here. `lz4` is the fast one, the common choice on Android. `lzo-rle` is `lzo` with a
-shortcut for runs of zeros, merged in 2019. `zstd` stores pages smallest and takes about twice the
-time. [Chapter 2](#ch-compression--formats) shows how `lz4`, `zstd` and seqlz write a page down.
+$$\text{score} = \text{memory} + \lambda \times \text{time}$$
 
-Measured in the real kernel in a virtual machine (`tools/zram-vm/run.sh`), on one CPU of the Ryzen 9
-7950X fixed at 4.5 GHz, on 40 000 pages the desktop swapped into zram in September 2026. A program in
-the VM writes each page with `pwrite()` and reads it back with `pread()`, so each time is the whole
-system call, zram and zsmalloc included, the median of 3 runs; for a cold read the compressed page is
-flushed from the CPU caches first. Means over the pages and over 3 boots, 14th October 2026
-([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys)):
+The lowest score wins. The animation goes through the exchange rates, from "memory is all that counts" to
+"time is all that counts":
 
-| codec | stored bytes per page | write, µs | cold read, µs | time per page written, µs |
-| --- | --- | --- | --- | --- |
-| `lz4` | 1602 | 5.52 | 2.64 | 7.45 |
-| `lzo-rle` | 1520 | 5.41 | 2.91 | 7.53 |
-| **`seqlz-2`** | **1149** | **6.48** | **2.89** | **8.59** |
-| `zstd` 3 | 1105 | 13.96 | 5.59 | 18.04 |
+@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 22nd December 2026, without the work memory per CPU.
 
-In these runs of 14th October 2026, `seqlz-2` stores pages 24% smaller than `lzo-rle` and 28%
-smaller than `lz4`, 4% larger than `zstd` 3, for 17% more time than `lz4` to write a page.
+What you see there is that some codecs win at some rate, and some never do. Those that can win form the
+lower left edge of the chart, the **hull**. `lz4` and the three levels of seqlz are on it, and each has its own
+range:
 
-::: warn The read times in this table flatter the decoder
-The read benchmark reads every page several times in a row, warm and cold, and that trains the CPU's
-branch predictor on the page ([chapter 3](#ch-cpu--branches)). In a real swap-in, which decodes a page
-once, `seqlz-2` mispredicts about 110 branches per page more, and its reads are 0.62 µs slower
-than `lz4`'s instead of the 0.25 µs above
+| if one µs per page is worth to you ... | then the lowest score has |
+| --- | --- |
+| more than 1030 bytes | `lz4` |
+| 200 to 1030 bytes | `seqlz-1` |
+| 49 to 200 bytes | `seqlz-2` |
+| less than 49 bytes | `seqlz-3` |
+
+`lzo-rle` and `zstd` 3 are not on it: whatever a microsecond is worth, another codec is the better choice. For
+`zstd` this is close, though. On the pages of a desktop alone it takes slightly less memory than `seqlz-3`,
+for almost twice the time. And on the small cores of a phone every codec takes much longer, `seqlz` more so than `lz4`, so there `seqlz-1` starts
+to pay off only below 48 bytes per µs
+([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys) has all
+machines).
+
+The hull is also how a change of seqlz is judged. An earlier plan had bars to pass, e.g. "the slowest 1% of reads
+no slower than with `lz4`". That was a mistake: a design that saved 4% of memory failed because
+it was one microsecond above the bar, and nobody had asked what the microsecond was worth. Now the question
+is always how many bytes a change saves for the time it adds, and whether a neighbour on the hull is
+already the cheaper way to get the same.
+
+::: warn A benchmark that reads each page several times is too kind to the decoder
+Reading a page again and again trains the CPU's branch predictor on that very page
+([chapter 3](#ch-cpu--branches)). In a real swap-in each page is seen once, and `seqlz-2` then guesses
+about 110 branches more wrong per page
 ([explored-designs.md, "The decoder in a fault, found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-The hull of the swap times above has this in it. On the phone, in its own Linux 4.14 kernel,
-`seqlz-2` stores pages 28% smaller than `lz4` and swaps them in 11% to 13% slower warm and 17%
-to 25% slower cold
-([`docs/plan.md`](https://github.com/martinus/seqlz/blob/main/docs/plan.md), 9th October 2026).
+The times above are of real page faults, so they have this in them. Older numbers in the repository often do not.
 :::
 
-## The goal, its costs and its one limit {#ch-zram--goal}
+## What zram's demands lead to {#ch-zram--consequences}
 
-The goal is a codec merged into mainline Linux as a zram backend because it is measurably better
-than what is there. No small scalar codec without allocation beats `zstd`'s entropy coder on size
-([chapter 2](#ch-compression--entropy)), so the target is the fast corner: as close as possible to
-`lz4`'s speed and to `zstd`'s size. It
-might be unreachable; a design is judged by how much closer it gets
-([`docs/plan.md` §1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#1-goal-and-success-criteria)).
-
-The plan writes the merge argument as six criteria. Their status on 9th October 2026, means over the
-dumps:
-
-| | criterion | status, as in [`docs/plan.md` §1](https://github.com/martinus/seqlz/blob/main/docs/plan.md#1-goal-and-success-criteria) |
+| zram ... | so seqlz ... | explained in |
 | --- | --- | --- |
-| C1 | at least 8% less Σ zsmalloc cost than the better of `lzo-rle` and `lz4` | met: 22% less than `lzo-rle` on the desktop, 28% less than `lz4` on the phone |
-| C2 | the p99 cold read time against `lz4`, on x86-64 and on an arm64 little core | slower |
-| C3 | the p99 write time against `lz4` | 1.20 times |
-| C4 | beats `lz4` with a trained dictionary too | met: 20.4% less |
-| C5 | work memory per CPU | 8 KiB with 4 KiB pages, 16 KiB with the contexts split |
-| C6 | the decoder safe for any input and bounded in time | met |
+| compresses every page alone | does not describe its codes in the page, they are trained once and fixed | [chapter 2](#ch-compression--formats) |
+| lets a program wait for each read | puts the work into the compressor and the tables, the decoder does one lookup per sequence | [the token](#ch-format--token) |
+| reads pages that are in no cache | asks for its tables before it needs them | [prefetching](#ch-dec-basics--prefetch) |
+| pays per slot | spends a byte or two where that makes the decoder simpler or faster | [the format](#ch-format) |
+| takes work memory from every CPU | works in 8 KiB and uses the same bytes twice | [the state](#ch-header--state) |
+| has no checksum | checks everything it reads, mostly with one comparison for many checks | [the safety of the decoder](#ch-decode--safety) |
+| runs without SIMD | makes one core work on 8 streams at the same time | [chains](#ch-cpu--chains) |
 
-C6 is the only hard limit: an unsafe decoder is not a trade-off. C5 is a cost, counted in the score's
-bytes for a named machine, e.g. 8 CPUs and 1 GiB in zram. C1 and C4 are reported. C2 and C3 are
-guards, not gates: a design is never dropped because its p99 misses the bar, and never kept because it
-meets it; the score decides. Since C2 does not hold, the argument for a merge is memory at a small
-cost in time, not a faster read.
+## What this does not show {#ch-zram--goal}
 
-**No recompression.** zram can compress idle pages a second time with a slower algorithm. The project
-measured that with `zstd` 3 and with an optimal parser for seqlz's format, and did not pursue it
-([chapter 6](#ch-decisions--not-kept)). Every design in this book compresses a page once.
+The goal of the project is to get seqlz merged into Linux as a zram backend. The argument for it is memory at
+a small cost in time. It is not an argument for faster reads: a cold swap-in with
+`seqlz-2` takes longer than with `lz4`, on every machine that was measured.
 
-$r = 0.73$ is one phone's, in one week of one person's use. Its swap-ins come in bursts: in 15 minutes
-of use on 16th October 2026, 92% of the pages came in bursts of 1024 pages and more, and 114 of 366 241
-came alone ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#swap-ins-on-a-pixel-9a-in-use-92-of-the-pages-in-bursts-of-1024-or-more-073-reads-per-write-again)). So a slower read costs a user thousands of times
-the difference per page, which is what the mean counts; how long a burst takes, and on which core, is not
-measured. For 16 KiB pages, which Android is moving to and which the project has only from the
-Android 17 emulator, seqlz has no format: the library compresses blocks of 4 KiB with any page size,
-and its zram backend is for 4 KiB pages only.
+Three things are open. The 0.73 reads per write are from one phone and one person. Whether anybody can feel the slower
+reads on the small cores of a phone is not measured; launching apps on a phone with little memory got faster,
+because more of them stayed in memory
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+And Android is moving to pages of 16 KiB. seqlz would compress such a page as four blocks, which works, but
+wastes some of what a larger block could save.
