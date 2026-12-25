@@ -5,9 +5,9 @@ This part has level 1, which keeps the literals raw. [Part III](#part-level-2) h
 [Part IV](#part-level-3) what level 3 adds. Where a file has lines of another level, one line says
 which and links there.
 
-Under a note, buttons open what goes deeper, below the block: why it is written this way, a worked
-example with real numbers, what it was measured at, an animation. Open them where a note leaves you
-with a question, skip them where it does not. Read the files in this order, each one links to the
+Under a note, buttons open what goes deeper, below the block: a worked example, an animation, or what
+else was tried and why it is not used. Open them where a note leaves you with a question, skip them
+where it does not. Read the files in this order, each one links to the
 next:
 
 @code
