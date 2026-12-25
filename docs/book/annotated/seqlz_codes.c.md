@@ -186,9 +186,9 @@ Each of its 19 symbols must have a code, because no one knows in advance what a 
 
 @@ 181-212
 This is for speed. To read a table of its own, the decoder has to read a lot of small codes, one after
-the other. Most have only 2 to 4 bits, so often two of them fit into 8 bits. `quad[]` has the answer for
-all 256 possibilities: which code lengths are these, how many bytes are skipped before each, and where
-does it go on?
+the other. The frequent ones have only 2 or 3 bits, so often two of them fit into 8 bits. `quad[]` has
+the answer for all 256 possibilities: which code lengths are these, how many bytes are skipped before
+each, and where does it go on?
 
 The loop does just what the decoder would do, one symbol after the other, until the 8 bits are used up
 or something doesn't fit.
@@ -210,8 +210,8 @@ with a single lookup.
 Puts the answer into 32 bits. When not even one length fits, only the top bit is set, and the decoder
 has to do it [slowly](book:#ch-internal--own).
 
-When there is just one length, `end[1]` is a copy of `end[0]`. The decoder always uses the second one to
-go on, so it doesn't need an `if` for this case.
+When there is just one length, `end[1]` is a copy of `end[0]`. So the decoder can go on from the second
+one, and doesn't need an `if` to find out how many there were.
 @more {#ch-codes--quad-entry} `0xd1` as a picture
 @assert len(own.code[10]) == 4 and len(own.code[8]) == len(own.code[9]) == 2 and own.q.d1.symlen == 4 and len(own.q.d1.b.free) == 9 and int(own.q.d1.b.free, 2) == 0 and own.q.d1.b.all == own.q.d1.b.alone + own.q.d1.b.free + own.q.d1.b.run2 + own.q.d1.b.run1 + own.q.d1.b.end2 + own.q.d1.b.end1 + own.q.d1.b.l2 + own.q.d1.b.l1 and int(own.q.d1.b.all, 2) == int(own.q.d1.entry, 16)
 

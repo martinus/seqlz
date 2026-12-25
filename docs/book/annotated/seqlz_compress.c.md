@@ -34,10 +34,10 @@ there nobody else needs it.
 @@ 17-34
 This is all of level 1. The three calls are inlined, so what comes out is a single large loop.
 
-The check at the start is there because the encoder needs some room even for an empty page. The comment
-tells you why it is here and not in the caller, where it would be needed only once: the compiler made
-slower code from that. You will find a few of these places in seqlz. It is worth writing them down, or
-else the next one cleans it up.
+The check at the start is there because the encoder always wants to have some room left, and with less
+than this it could not even begin. The comment tells you why it is here and not in the caller, where it
+would be needed only once: the compiler made slower code from that. You will find a few of these places
+in seqlz. It is worth writing them down, or else the next one cleans it up.
 
 @@ 35-69
 Level 3 does the same with `true` instead of `false`, so the encoder keeps records.
@@ -60,8 +60,8 @@ decoder](#ch-decode--deltas) does the same. The cost is a bit more machine code.
 @end
 
 @@ 70-74
-The function for tests and tools. It returns 0 for an error. The kernel's interface [below](#b98) wants
-negative error codes.
+The whole compressor, for one level. Tests and tools call it directly, zram through the kernel's
+interface. It returns 0 for an error. The kernel's interface [below](#b98) wants negative error codes.
 
 @@ 75-78
 Which delta was chosen, 0 for none.
@@ -97,7 +97,9 @@ A page of random words from the letters `etaoinshrdlu` has {{words.len}} bytes a
 hardly any matches, so nearly everything is a literal. Level 2 makes {{words.coded.len}} bytes of it.
 
 [The page of pointers](#ch-matcher--back) has {{pointers.len}} bytes at level 1, and
-{{delta.ptr.l2.len}} at level 2. Its literals are nearly random numbers, so a table does not help much.
+{{delta.ptr.l2.len}} at level 2. Its literals are mostly 16 different bytes, `10`, `20`, `30` and so on,
+all equally frequent. None of the 8 fixed tables was made for this, so they don't help much. [Level
+3](#ch-header--deltas) does better here.
 @assert delta.ptr.l2.len < pointers.len
 @end
 

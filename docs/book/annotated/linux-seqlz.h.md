@@ -41,7 +41,7 @@ For the patches to the kernel. Each level is a patch of its own, and after each 
 to compile and work. That way they can be reviewed one after the other, and level 3 could be left out by
 not taking the last patch.
 
-A decoder that only knows level 1 sees a page from level 2 as broken, and says so.
+A decoder that only knows level 1 sees coded literals as broken, and says so.
 
 @@ 38-43
 With level 3 a page can have its own literal table, and the decoder has to build it somewhere. It's put

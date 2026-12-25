@@ -30,12 +30,14 @@ Only two includes. A small program that [creates the tables](book:#ch-codes--ker
 this header too, and there most of the kernel's headers don't exist.
 
 @@ 11-25
-The longest code has 8 bits, so take the next 8 bits of the stream as an index. If the code is shorter,
-some of these bits belong to whatever comes after it. And that could be anything.
+Take the length values: their longest code has 8 bits, so take the next 8 bits of the stream as an
+index. If the code is shorter, some of these bits belong to whatever comes after it. And that could be
+anything.
 
 So the entry is simply repeated for each possibility. A code with 3 bits has 32 entries, for all
 combinations of the 5 other bits. No matter what follows, the lookup finds the right symbol, and also
-says "only 3 of the bits were mine".
+says "only 3 of the bits were mine". The other tables work in the same way, just with 11 bits for the
+tokens and 10 for the literals.
 
 The last paragraph is about [masks like `& 63U`](book:#ch-cpu--ubsan) that don't change anything. They
 are for the compiler.
@@ -343,9 +345,10 @@ table 0. For the two together table {{ch07.lit_best}} is the best.
 At level 3 a page can have its own literal table, and it's described with another small Huffman code.
 Decoding it has the usual problem: one symbol after the other.
 
-But these codes are very short, most have only 2 or 3 bits. So 8 bits often contain two of them, or even
-more. `quad` has an entry for each combination of 8 bits, with everything that can be found in there.
-One lookup, and up to four symbols are decoded: a run, a length, another run, and another length.
+But the frequent ones of these codes are very short, with 2 or 3 bits. So 8 bits often contain two of
+them, or even more. `quad` has an entry for each combination of 8 bits, with everything that can be
+found in there. One lookup, and up to four symbols are decoded: a run, a length, another run, and
+another length.
 @anim ownread How the decoder reads a page's own table with quad[]
 @more {#ch-internal--own} Two examples
 **`{{own.q.d1.bits}}`** has three symbols: `{{own.code.10}}` is "skip {{own.q.d1.run1}} byte",

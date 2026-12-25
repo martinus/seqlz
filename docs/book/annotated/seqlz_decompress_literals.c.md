@@ -30,7 +30,7 @@ The same question as [for the rest of the decoder](#ch-decode--safety).
 - **Reading into the next stream** is allowed. It is inside the input, so it does no harm. If a stream *uses*
   these bits, the page is damaged, and [the check at the end](#b101) finds that.
 - **Reading the tables.** An index of 10 bits can't be outside of a table with 1024 entries.
-- **Writing the literals.** At most 7 bytes after the last one, and the buffer has 16 more.
+- **Writing the literals.** At most 8 bytes after the last one, and the buffer has 16 more.
 - **Time.** The number of rounds depends only on the number of literals, which is at most one page.
 - **Building a page's own table**, at level 3. This is the only loop that runs until the data says stop.
   It ends for any input, after at most 1024 + 257 steps ([why](#b183)). The table itself is only written
@@ -420,7 +420,7 @@ A lookup takes about 5 cycles on current CPUs, and a stream can't continue befor
 streams the CPU has nothing to do for some of that time. With 8 it is busy.
 
 The price is the header. 8 sizes and 8 partly used bytes at the end are a few bytes more than for 4. It
-was tried several times, also on the phone. 4 streams save 2 to 3 bytes per page, but the PC gets slower
+was tried several times, also on the phone. 4 streams save 1 to 3 bytes per page, but the PC gets slower
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
 @end
 

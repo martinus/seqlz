@@ -50,8 +50,8 @@ does.
 Level 3 is the last one. If somebody adds a level 4, this assert reminds them to look here.
 
 @@ 34-38
-Two numbers that are written down twice, in different headers. If one is changed and the other is not,
-it doesn't compile.
+Two checks at compile time. The first is for a number that is written down twice, in different headers.
+The second makes sure that no offset class can go farther back than the size of a page.
 
 ## Tokens, length values, offset classes
 
@@ -309,8 +309,9 @@ The third use. `u64` makes sure that the memory is aligned to 8 bytes, because l
 into it.
 
 @@ 120-125
-Copies of literals always take 16 bytes. So wherever literals are read, there must be 16 more bytes
-behind them.
+Copies of literals nearly always take 16 bytes, also when there is only one. So the buffer for the
+decoded literals has 16 more bytes behind them. For raw literals there is no such buffer, and at the end
+of the input [the copy has to be careful](seqlz_decompress.c.html#b36).
 
 ## Prefetching the tables
 

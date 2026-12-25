@@ -97,9 +97,9 @@ The shortest match has 4 bytes, and `lz4` hashes 4. With 5 bytes the table canno
 exactly 4 bytes, except by chance. That sounds like a loss.
 
 But what is such a match worth? At a new offset it costs a token and up to 12 offset bits. The 4
-literals it replaces are coded as well, in about 5 to 6 bits each. So the match saves next to nothing.
-And it does harm: the matcher takes it and jumps over 4 bytes, and may miss a longer match that starts
-one byte later. With the 5-byte hash `seqlz-2` gets smaller pages, not larger ones ([item
+literals it replaces are coded as well, in about 6 bits each. So the match saves next to nothing. And it
+does harm: the matcher takes it and jumps over 4 bytes, and may miss a longer match that starts one byte
+later. With the 5-byte hash `seqlz-2` gets smaller pages, not larger ones ([item
 5](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
 
 It is also faster, especially for the slowest pages. These are the ones with many short matches, and now
@@ -115,10 +115,11 @@ bytes is the number of zero bits at the low end, divided by 8. This is the stand
 loop over the bytes.
 
 What is special is the first round. The natural way is: compare 8 bytes, if they are all equal compare
-the next 8. But if a match ends in the first 8 bytes or not is close to a coin flip, and a branch the
-CPU cannot predict is expensive. So this code compares 16 bytes and does not ask in between. It then has
-only one question, "is there a difference in the 16 bytes?", and the answer is nearly always yes. The
-second comparison is often not needed, and it is still cheaper than a wrong guess.
+the next 8. But if a match ends in the first 8 bytes or not depends on the data. It's yes for about 3 of
+4 matches, and for the others the CPU has guessed wrong, which is expensive. So this code compares 16
+bytes and does not ask in between. It then has only one question, "is there a difference in the 16
+bytes?", and here the answer is yes a lot more often. The second comparison is often not needed, and it
+is still cheaper than a wrong guess.
 @more {#ch-matcher--match-len} An example, and the OR with bit 63
 Say `p` holds `ABCDEFGHIJKLMNOP` and `q` holds `ABCDEFGHIJKxMNOP`. The difference is in byte 11.
 
@@ -228,10 +229,12 @@ reason](#ch-matcher--ahead). So the first ones have to be loaded here.
 
 Two lines look strange, and both are about compilers, not about the algorithm. `next` is the same as
 `src + 1`, and `cand` is loaded from a table that is known to be empty, so it is always 0. Writing it
-the obvious way gives the same result, but the compiler then assigned the registers in another way, and
-the loop was 2% to 3% slower
+the obvious way gives the same result, but then the compiler made other choices for the whole loop
+behind it, and it got slower. For `cand` this was measured: clang's code was 2% to 3% slower. With gcc
+it was even a bit faster, but Android uses clang
 ([measured](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matchers-first-candidate-as-a-constant-instead-of-a-load-from-the-cleared-table-levels-1-and-2-write-2-slower-with-clang-not-kept)).
-This can be different with the next compiler. It is not nice, but at least the comments say it.
+This can also be different with the next version of the compiler. It is not nice, but at least the
+comments say it.
 @more {#ch-matcher--state} Why the table has 4096 entries of 2 bytes
 **2 bytes**, because it stores positions and not pointers. A position in the page has 12 bits. With
 pointers, the table would be 4 times as large, for each CPU.
@@ -261,8 +264,8 @@ branch.
 - **The values for the next position are loaded before this one is decided.** If there is no match, and
   mostly there is none, they are needed right away ([more](#ch-matcher--ahead)).
 - **`table[h] = pos` comes first.** It has to happen with or without a match. And it must be before the
-  next slot is read. Think of a page with the same 5 bytes again and again: then the next position has
-  the same slot, and has to find this one.
+  next slot is read. Think of a long run of the same byte: then the next position has the same 5 bytes
+  and the same slot, and has to find this one.
 @stepper match seqlz_match_block() on two pages, statement by statement
 @more {#ch-matcher--position} What the single branch is worth
 The first version of the matcher asked three questions per position, one after the other. It had 539
@@ -323,8 +326,8 @@ Sequence 14 is an exception, there the addition carries into the second byte, so
 And the last pointer is not matched at all, although it could be. The matcher stops 8 bytes before the
 end, because it always reads 8 bytes.
 
-These {{ch09.ptr.seqs}} sequences are what [level 3's deltas](book:#ch-format--deltas) are made for: all
-these literals are different, and they all go up by 16.
+These {{ch09.ptr.seqs}} sequences are what [level 3's deltas](book:#ch-format--deltas) are made for: a
+literal is hardly ever the same as the one before, but it is larger by 16 nearly every time.
 
 ::: try The sequences of the page of pointers
 In the repository, save this as `find.c` and build it, the tables from

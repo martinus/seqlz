@@ -16,8 +16,9 @@ Then there is a trap: a table always works best with the pages it was trained on
 the same pages, everything looks great, and it says nothing about other pages. So the training doesn't
 use any page from the dumps that the benchmarks measure.
 @more {#ch-codes--training-pages} Which pages were used
-The counts are from {{ch08.counts4k.pages|grp}} pages, taken on 13th October 2026: a phone that has too
-little memory, while someone uses it, and a desktop ([more about it](#ch-format--tables)).
+{{ch08.counts4k.pages|grp}} pages were counted on 13th October 2026. They are from a desktop, and from a
+phone that was made to run short of memory while a script used its apps ([more about
+it](#ch-format--tables)).
 
 The tables before these were trained with an older dump of the phone. With the new ones, pages from web
 sites that no table has ever seen got up to 1.7% smaller. But the old dump got 1.8% larger, because now

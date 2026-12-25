@@ -358,8 +358,8 @@ run.
 @end
 
 @@ 155-190
-What is left at the end, less than a full run. The same thing one by one. `k += 4` jumps over the
-literals which belong to the other half.
+What is left at the end, at most one run. The same thing one by one. `k += 4` jumps over the literals
+which belong to the other half.
 
 At the end a byte might be partly used. It is already written, with zeros behind the last bit, and only
 has to be counted.
@@ -473,8 +473,8 @@ phone cores
 ## code_slots()
 
 @@ 300-309
-The result of all decisions: which table, which delta, how strict the rule is. Level 2 needs only the
-first three.
+The result of all decisions: which table, how much the coding has to save, and for level 3 also which
+delta and if the page has its own table. Level 2 needs only the first three fields.
 
 @@ 310-344
 From here on both levels do the same. Write the streams into the slots, and then see how long they
@@ -527,10 +527,10 @@ A few hundred bytes copied twice are a small price.
 
 It has to be `memmove()`, as the old and the new place can overlap.
 @end
-@more {#ch-literals-enc--why-spare} Why the end of `dst` is not used for that
+@more {#ch-literals-enc--why-spare} Why level 2 doesn't use the end of `dst` for that
 zram gives the compressor a buffer of two pages, so there would be plenty of room at the end of it. But
-zswap, the other user in the kernel, gives only one page. There some pages would not have fit only
-because of this, and would have been stored uncompressed
+zswap, the other user in the kernel, gives only one page. There some pages would not have had enough
+room for it, and would have kept their raw literals
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-from-the-matchers-table-a-buffer-of-one-page-costs-01-to-05-instead-of-16-to-29-kept)).
 @end
 
@@ -797,8 +797,8 @@ best lengths, but it has to sort the bytes by how often they occur, and then bui
 time. Here is something faster that is nearly as good.
 
 First idea: a byte that is 1/8 of all the literals should get 3 bits, one with 1/16 should get 4. In
-between, round up. This is simple, and the code is always valid. But because of the rounding up, some of
-it is wasted.
+between, round up. This is simple, and as long as no code is longer than the table allows, it's always
+valid. But because of the rounding up, some of it is wasted.
 
 Second idea: give away what is left. Who should get a shorter code? Those that were rounded up the most.
 The bytes are put into 16 buckets for that, which is much faster than sorting.
@@ -843,9 +843,9 @@ them, so {{own.enc.room0}} are free.
 Making a 4-bit code one bit shorter takes 64. `l` is in the highest bucket that can use it, and gets the
 first 64. `u` gets the others. Now nothing is left.
 
-A real Huffman code would have given it to `n` and not to `u`, because `n` occurs {{own.enc.nu_diff}}
-times more. But both are in the same bucket, and within a bucket nobody looks at the count. So for this
-page the shortcut costs {{own.enc.nu_diff}} bits, less than 3 bytes.
+A real Huffman code would have given it to `n` and not to `u`, because there are {{own.enc.nu_diff}}
+more of it in the page. But both are in the same bucket, and within a bucket nobody looks at the count.
+So for this page the shortcut costs {{own.enc.nu_diff}} bits, less than 3 bytes.
 @assert own.enc.nu_diff < 24
 @end
 
@@ -861,7 +861,7 @@ that's {{own.enc.b.20.log}} / 256. The exact value would be {{own.enc.b.20.log_e
 @end
 
 @@ 798-803
-4 counters at once, for the function after the next one.
+4 counters at once, for [`own_present()`](#b862) further down.
 
 @@ 804-819
 Appends bits to the description of the table. It is another small bit writer, this one forwards and for
@@ -910,8 +910,8 @@ that can tell, it stops if it's not worth it.
 
 @@ 932-944
 The estimate, before anything is built. There is a formula for how small a page can get with *any* code,
-the [entropy](book:#ch-compression--entropy). It needs only the counts. Add a bit for the description.
-If even this ideal is not good enough, a real code won't be either.
+the [entropy](book:#ch-compression--entropy). It needs only the counts. Then add about half a byte for
+each code, for the description. If even this ideal is not good enough, a real code won't be either.
 @more {#ch-literals-enc--entropy} Example: the text page
 The best possible code needs {{own.enc.h_bits}} bits per literal, {{own.enc.h_bytes}} bytes for all.
 About {{own.enc.desc_est}} bytes more for the description of {{own.enc.n}} lengths, that's

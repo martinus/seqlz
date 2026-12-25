@@ -636,7 +636,10 @@ there is more of it. A codec that will only ever see 4 KiB of memory can assume 
 - **The branches in a real swap-in.** About 110 of them per page are mispredicted, and only because the
   CPU sees the page for the first time
   ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
-  This is the largest known cost in the decoder that is left. Every way around it but one was slower.
+  `lz4` has nearly as many
+  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)),
+  so this is not what makes the difference between the two. But it is time that is lost, and nearly
+  every way around it was slower.
 
 [why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md) has the objections against seqlz, and
 what would make it not worth merging.

@@ -17,7 +17,7 @@ Token `s` is in line `{{ch08.inc.tok_line}} + s / 16`. So token 49 is in line {{
 and the escape in line {{ch08.inc.esc_line}}.
 @assert ch08.inc.tok49_line == ch08.inc.tok_line + 3 and ch08.inc.esc_line == ch08.inc.tok_line + 192
 
-Only {{ch08.tok.coded}} of the 3072 tokens have a code. These are the most frequent ones:
+Only {{ch08.tok.coded}} of the 3072 tokens have a code. These are the 6 most frequent ones:
 
 | token | `ll` | `ml` | class | code |
 | --- | --- | --- | --- | --- |
@@ -29,9 +29,9 @@ Only {{ch08.tok.coded}} of the 3072 tokens have a code. These are the most frequ
 | 2624 | 0 | 8 | 5, a multiple of 8 from 256 to 2040 | `{{tok.code.2624}}` |
 @assert tok.codes_of[4] == 3 and tok.codes_of[5] == 3 and tok.len[3072] == tok.len[49] == tok.len[2097] == 4 and tok.len[34] == tok.len[2082] == tok.len[2112] == 5 and tok.len[2624] == tok.len[576] == 6
 
-Look at the literals and the match: together they are always 8 bytes. It's one value with 64 bits, most
-likely a pointer. When its lowest 1 or 2 bytes are different from the pointer before, these are the
-literals, and the rest is the match. When it's exactly the same as an earlier one, there are no
+Look at the literals and the match: together they are 8 bytes in all of them. It's one value with 64
+bits, most likely a pointer. When its lowest 1 or 2 bytes are different from the pointer before, these
+are the literals, and the rest is the match. When it's exactly the same as an earlier one, there are no
 literals.
 
 Nobody told the script that pointers have 8 bytes. It's just what comes out when you count.
@@ -182,7 +182,8 @@ tabs and digits.
 x86-64 program: the first one says "with 64 bits", the others are `mov`.
 
 @@ 352-373
-**Table 7** is for pages full of `0xff`, and everything else is expensive.
+**Table 7** has only one short code, for `0xff`. All other bytes need 7 to 10 bits, so about as much as
+without a code. It's for pages that look nearly random, but with lots of `0xff` in between.
 
 Would [more than 8 tables](book:#ch-codes--lit-sets-file) be better? A bit, but not enough.
 

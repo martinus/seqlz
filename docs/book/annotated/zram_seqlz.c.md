@@ -63,7 +63,7 @@ copy.
 
 | file in the tree | from |
 | --- | --- |
-| `include/linux/seqlz.h` | `src/linux/seqlz.h` as it is |
+| `include/linux/seqlz.h` | `src/linux/seqlz.h`, without the `#if`s of the levels |
 | `lib/seqlz/seqlz_format.h`, `seqlz_tables.h`, `seqlz_internal.h` | `src/`, without what only the harness uses |
 | `lib/seqlz/seqlz_compress.c` | `src/seqlz_compress.c`, with `seqlz_encoder.h` and `seqlz_match.h` in place |
 | `lib/seqlz/seqlz_compress_literals.c`, `seqlz_decompress.c`, `seqlz_decompress_literals.c` | `src/` |
@@ -321,7 +321,7 @@ reading.
 @end
 @more {#ch-zram-glue--fuzzing} The fuzzers, and a second decoder
 A fuzzer tries random inputs, sees which ones reach new code, and changes these a bit more. Tests only
-find the mistakes that somebody has thought of. A fuzzer finds the others. There are four:
+find the mistakes that somebody has thought of. A fuzzer finds the others. There are five:
 
 - **Any bytes into the decoder.** It may say that they are wrong, but it must never touch memory that
   isn't its own.
@@ -329,6 +329,9 @@ find the mistakes that somebody has thought of. A fuzzer finds the others. There
 - **Any sequences into the encoder.** This one was added after [a bug that the others couldn't
   find](#ch-encoder--raw).
 - **Two decoders against each other.** This is the most interesting one.
+- **Valid pages, then damaged.** Random bytes are nearly always wrong right at the start, and then the
+  decoder stops. This one writes pages that are correct, with everything the format allows, and breaks
+  them afterwards. So it gets much deeper.
 
 What's the second decoder for? If the encoder and the decoder have the same misunderstanding, all tests
 are fine, because they fit together. So there is another decoder, `tools/seqlz-ref/seqlz_ref.c`, written
@@ -363,7 +366,8 @@ compare this line.
 | `same-bytes` | `test/seqlz_endian.c` on x86-64, 32-bit x86 and s390x, outputs diffed |
 | `docs` | `tools/seqlz-ref/check.sh` and `tools/check-links.py` |
 | `book` | this book, `docs/book/build.py --check` and `lint.py`; `pages` publishes it from `main` |
-| `kernel-port` | `check.sh` for x86-64 (gcc), arm64, arm and s390 (clang), and `kunit.sh` with KASAN and UBSan, and on arm64 with 64 KiB pages |
+| `kernel-port` | `check.sh` for x86-64 (gcc), arm64, arm and s390 (clang) |
+| `kunit` | the tests inside the kernel, `kunit.sh`, with KASAN and UBSan, and on arm64 with 64 KiB pages |
 | `ci-ok` | the one required check |
 
 Two traps are worth knowing, because they can happen in any project. A test program that runs *zero*
@@ -397,9 +401,9 @@ written.
 There is nothing to set up. It only checks the size of the pages, as the benchmarks can also use pages
 with 16 KiB for the other compressors.
 @more {#ch-zram-glue--setup} It wasn't always this simple
-At first each device had tables of its own, with {{ch15.tables_kb}} KB, and they were calculated right
-here. But they were always the same. The review of the kernel's version asked why, and there was no good
-answer. Now they exist [only once](#ch-zram-glue--init).
+At first each device had tables of its own, more than 40 KB, and they were calculated right here. But
+they were always the same. The review of the kernel's version asked why, and there was no good answer.
+Now they exist [only once](#ch-zram-glue--init).
 @end
 
 @@ 18-28
@@ -427,8 +431,8 @@ zram's function has no parameter for the level, so there is one for each.
 
 @@ 62-78
 Level 1 doesn't have coded literals. The decoder can take them [directly from the compressed
-page](book:#ch-decode--paths) and doesn't need a buffer, so it gets `NULL`. Should there be a page from
-another level, it returns an error.
+page](book:#ch-decode--paths) and doesn't need a buffer, so it gets `NULL`. Should there be a page with
+coded literals from another level, it returns an error.
 
 `bench_prefetch_page()` tells the CPU to load the page now, as it's needed in a moment. In the kernel
 this isn't done, so be careful when you compare these numbers with the ones from the kernel.

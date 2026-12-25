@@ -102,8 +102,7 @@ seqlz's decoder does not know which lines it will need, but it knows that it wil
 tables are small. So before it even looks at the page, it asks for **all** lines of its tables. On the small core of a phone
 this matters a lot: without it, a cold read takes more than 20% longer
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
-It also explains why each table that a page *might* need is not simply prefetched as well: every line that is not
-used is a load for nothing. So of the 8 literal tables only the one that the page names is loaded.
+But it asks only for tables that the page really uses, as every other line would be a load for nothing. So of the 8 literal tables only the one that the page names is loaded.
 
 [`seqlz_prefetch_lines()`](#ch-dec-basics--prefetch) has the loop.
 

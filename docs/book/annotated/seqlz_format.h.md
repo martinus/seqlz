@@ -242,9 +242,9 @@ there is just 1 literal, the low byte. The others are the same as in the pointer
 match.
 
 So the literals are `10`, `20`, `30`, and so on. For a Huffman code this is bad. There are
-{{delta.ptr.distinct.plain}} different values, all equally frequent. But the byte 8 before is always the
-low byte of the previous pointer, and the difference is always `10`. Now nearly all literals are the
-same: {{delta.ptr.h.10}} of {{delta.ptr.n_lit}}.
+{{delta.ptr.distinct.plain}} different values, and the 16 most frequent ones all occur about equally
+often. But the byte 8 before is always the low byte of the previous pointer, and the difference is
+always `10`. Now nearly all literals are the same: {{delta.ptr.h.10}} of {{delta.ptr.n_lit}}.
 
 | | bytes |
 | --- | --- |

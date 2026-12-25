@@ -57,14 +57,14 @@ for billions of inputs with sanitizers that report each wrong access. They also 
 a second decoder, which was written only from the text of the format's specification
 ([plan.md](https://github.com/martinus/seqlz/blob/main/docs/plan.md#phase-4-reference-implementation-format-spec-fuzzing-20-weeks)).
 
-And what is the slowest page somebody could make? One where each match has only 4 bytes and each token
-is escaped. Compared to normal pages, it is not worse than the slowest page for `lz4` is
+And what is the slowest page somebody could make? One with very short matches, where each token is
+escaped. How much slower it is than normal pages was searched for with a program, for `lz4` as well, and
+for both it is about the same factor
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
 @end
 @more {#ch-decode--limits} Where time is still lost
-Most of the difference to `lz4` in a real swap-in are mispredicted branches. A benchmark that decodes
-the same pages over and over does not show them, because the CPU learns the pages. In a swap-in each
-page is new
+Mostly in mispredicted branches. A benchmark that decodes the same page twice in a row does not show
+them, because the CPU has just learned this page. In a swap-in each page is new
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 
 The two largest that are left:
@@ -238,8 +238,8 @@ With offset 3 and length 20, the register is stored at 0, 6, 12 and 18, as in [t
 figure](#ch-dec-basics--pattern).
 
 The page of `abab...` from [chapter 4](#ch-format--example) has a single match with offset 2 and length 4094.
-The stores go up to byte 4088. After that there are only 6 bytes left in the page, too few for a store
-of 8, so these are copied one by one.
+Stores of 8 bytes write the first 4088 bytes of it. After that there are only 6 bytes left in the page,
+too few for a store of 8, so these are copied one by one.
 @assert ch10.ab.s1.ml == 4094 and ch10.ab.s1.off == 2
 @end
 
@@ -424,7 +424,7 @@ a + b                   {{delta.add.plain}}      bytes 00 02: the carry of 0xf0 
 `f0 + 10` is `100`, and there is no room for the 1. With a normal addition it ends up in the next byte.
 @assert delta.add.r == delta.sub.a and delta.add.plain == "0x0000000000000200"
 
-The first version of level 3 used XOR instead, a single instruction. But a difference is better for
+The first version of the deltas used XOR instead, a single instruction. But a difference is better for
 compression. Take a counter that goes from `7f` to `80`: the difference is 1, but the XOR is `ff`. Small
 steps should give small numbers, and with XOR they often don't. It was worth the additional instructions
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)).
@@ -466,8 +466,8 @@ is `SEQLZ_DELTA_8`, as a pointer has 8 bytes.
 - Byte 8 is a delta: `10`, plus the byte 8 positions before, also `10`, is `20`. This is the start of
   the second pointer.
 
-The page is now `{{delta.ptr.plain}}`. The other bytes of the step were garbage, and the match that
-follows overwrites them.
+So `20` is written at byte 8. The other bytes of the step were garbage, and the match that follows
+overwrites them with the rest of the second pointer.
 @assert delta.ptr.rec[0].ll == 9 and delta.ptr.rec[0].pos == 0 and delta.ptr.pick == ch06.DELTA_8 and delta.ptr.plain == "10 00 56 34 12 7f 00 00 20 30 40 50" and delta.ptr.deltas == "10 00 56 34 12 7f 00 00 10 10 10 10"
 @end
 
@@ -571,9 +571,9 @@ After a slow sequence we can't be sure about the 56 bits. This is why the slow p
 the next fast sequence starts with a refill.
 @end
 @more {#ch-decode--refill-branch} A branch that only looked harmless
-The check "are there still 23 bits left" was here before. In a benchmark that decodes the same 2000
-pages in a loop it looked fine. Then the branches were counted for pages that the CPU sees for the first
-time, as in a real swap-in, and this check was the worst one of the whole decoder
+The check "are there still 23 bits left" was here before. It saves a load, and in the kernel it had made
+the decoder faster. Later the branches were counted one by one, for pages that the CPU sees for the
+first time, and this check was the worst one of the whole decoder
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#which-branches-three-in-the-sequence-loop-are-58-of-the-130-misses-of-a-page-seen-once)).
 
 The schedule sometimes refills when it is not necessary. This costs a few instructions, and that is much
@@ -736,8 +736,8 @@ The limits for the fast path, calculated once.
 
 Why are two of them numbers and not pointers? The input can be shorter than 8 bytes, and then
 `s_end - 8` would point to somewhere before the buffer. In C even creating such a pointer is undefined,
-also if it is never used. As a number it is simply a small number. The comparison is false, and the fast
-path is not taken.
+also if it is never used. A number doesn't have this problem. It is smaller than the position of the
+reader, so the comparison is false and the fast path is not taken.
 
 @@ 554-564
 When does the loop end? The format does not store the number of sequences. It doesn't have to: when
@@ -953,9 +953,9 @@ number becomes a very large one.
 This is what zram calls.
 
 @@ 685-696
-A single bit in the third byte of the page tells if there are deltas. Then one of two versions of the
-loop is called. In the source it is one function, but the compiler creates two copies of it: one where
-all the `if (deltas)` are always true, and one where they do not exist.
+When the literals are coded, a single bit in the third byte of the page tells if they are deltas. Then
+one of two versions of the loop is called. In the source it is one function, but the compiler creates
+two copies of it: one where all the `if (deltas)` are always true, and one where they do not exist.
 @more {#ch-decode--deltas} Why two copies of the loop
 The first try was one loop with a test for each sequence. The test always has the same result, so the
 CPU guesses it right each time. Still it made pages *without* deltas slower
