@@ -189,8 +189,10 @@ per µs above it, next to `lzo-rle`. Three more, two of them from other runs:
 
 **"A swap-in is what the user waits for, and you made it slower."** That is right. A cold swap-in of
 `seqlz-2` takes 3.89 µs in the VM against `lz4`'s 3.36, 16% more; on the Mi 9T's little core 33.90
-against 25.02 µs, 35% more, 22nd December 2026. Most of it is branch mispredictions that a benchmark which decodes a page
-twice does not see ([found](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+against 25.02 µs, 35% more, 22nd December 2026. It is mostly the work of the decoding: `seqlz-2` needs 15 667 instructions per
+page on the A76, `lz4` 8 583. Mispredicted branches are not the reason any more, on 31st October 2026 `seqlz-2` had 4 per page
+more than `lz4` on the A76 and the Ryzen, and 15 more on the A55
+([branch misses per read](explored-designs.md#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)).
 The exchange rates above weigh this: on the little core `seqlz-1` pays only where a µs per page
 written is worth less than 48 bytes per page. How much a phone's user feels 9 µs more per swap-in on a
 little core is not measured.

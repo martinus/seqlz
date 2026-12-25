@@ -280,7 +280,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **The page fault**
 
-- 2026-10-07 **measurement** [Decoder in a fault: branch mispredictions found](#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides): Kernel VM: decoding the same page right before (zram_warm=7) makes seqlz-2 as fast as lz4 in a fault, 1412 against 1429 ns; branch misses 200.9 to 89.5 per page, about 17 cycles each. Earlier benchmarks decoded each page several times. Code: zram.zram_pmu, zram.zram_warm=5 to 7 in tools/zram-vm/zram-prefetch.patch and backend_seqlz.c, seqlz.cond in tools/zram-vm/init.c. Now: 'Which branches: three in the sequence loop' locates the misses; 'The refill without its branch' removes part of them. Untried: Whether the userspace harness's median of 5 decodes hides the same misses; a decoder with fewer data-dependent branches, up to about 0.5 µs.
+- 2026-10-07 **measurement** [Decoder in a fault: branch mispredictions found](#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides): Kernel VM: decoding the same page right before (zram_warm=7) makes seqlz-2 as fast as lz4 in a fault, 1412 against 1429 ns; branch misses 200.9 to 89.5 per page, about 17 cycles each. Earlier benchmarks decoded each page several times. Code: zram.zram_pmu, zram.zram_warm=5 to 7 in tools/zram-vm/zram-prefetch.patch and backend_seqlz.c, seqlz.cond in tools/zram-vm/init.c. Now: 'Which branches: three in the sequence loop' locates the misses; 'The refill without its branch' removes part of them; on 31 Oct levels 1 and 2 missed only 3 to 15 more per page than `lz4`. Untried: Whether the userspace harness's median of 5 decodes hides the same misses; a decoder with fewer data-dependent branches, up to about 0.5 µs.
 - 2026-10-07 **measurement** [Decoder in a fault vs read benchmark, warm caches](#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012): zcomp_decompress() alone, kernel VM: seqlz-2's gap to lz4 is 306 ns in the read benchmark, 590 ns in a swap-in fault. Tables read first give 6 to 25 ns; everything warm gives back 0.12 µs of the 0.28; warming costs 2.0 µs per swap-in. Code: zram.zram_warm in tools/zram-vm/zram-prefetch.patch and backend_seqlz.c, seqlz.decomp=1 in tools/zram-vm/init.c. Now: The remaining 0.17 µs are found in 'The decoder in a fault, found' (branch prediction).
 - 2026-10-06 **measurement** [Whole page fault: kernel part equal for every codec](#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves): Kernel VM: decompression is 41% of lz4's cold swap-in (1.43 of 3.51 µs), not the talk's 10%. The kernel's part is equal for every codec: seqlz-2 swaps in 18% and 26% slower than lz4, the codec alone 41% and 55%; Mi 9T 13% warm. Code: tools/swap-fault/swap_fault.c, MODE=swap of tools/zram-vm/run.sh, zram_decomp_ns in tools/zram-vm/zram-prefetch.patch. Now: Its guess (tables leave the caches) is refuted by 'The decoder in a fault: 0.28 µs'; cause found in 'The decoder in a fault, found'; score recomputed in 'The score with the swap times'. Faults of 16 and 64 KiB: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). Untried: Why the decoder is slower in a fault; the phone's new-page fault baseline (ran with a bug); score with fault times.
 
@@ -362,6 +362,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Decoder**
 
+- 2026-12-25 **kept** [The literal decoder without pointers past the block](#the-literal-decoder-without-pointers-past-the-block-the-own-tables-reader-without-its-mask-the-same-blocks-within-2-of-the-cycles-kept): on a damaged block a stream's pointer could end up behind the block, never read, but not defined in C. Sizes checked before the pointers are made, `lit_refill_tail()` stops a stream at the end; the mask in `read_own_table()`'s reader removed, it did nothing. Same blocks, 9 million damaged ones judged the same. Ryzen user space, pages with coded literals: gcc +1.5% to +2.1% instructions, clang -1.9% to -2.6%, cycles within 2%. Code: `src/seqlz_decompress_literals.c`. Now: current. Untried: the kernel VM and the phone.
 - 2026-10-31 **kept** [The deltas undone 16 bytes at a time, their distance once per block](#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept): `undelta16()` up to 15 bytes past the literals where the block has room, the distance of `dt` 1 and 2 picked once per block. Mi 9T p3, NDK r30 clang 21, misses per page with deltas more than without: 49.5 to 27.2 on the A76, 91.6 to 61.4 on the A55, -277 instructions per page; zramphone, clang 9, two copies: level 3 warm reads -0.06 to -0.10 µs A76, -0.08 A55, cold reads and writes within the copies. Always 4 bytes at a time: +1 000 instructions, not kept. Code: `undelta16()`, `undelta_literals()`, `delta_fixed`, `src/seqlz_decompress.c`; #312. Now: current. Untried: the kernel VM; the rest of the excess, 27 misses per page on the A76 and 61 on the A55.
 - 2026-10-31 **measurement** [Branch misses per read on the Mi 9T](#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas): one decode per page seen once, the same 18 863 pages of p3, misses more than `lz4` (85.6 A76, 100.1 A55, 104.1 Ryzen): `seqlz-1` +4.0 / +7.0 / +3.0, `seqlz-2` +4.4 / +14.8 / +3.5, `seqlz-3` +32.6 / +79.4 / +31.3. The decoder variants killed on x86-64 need not run on the phone: levels 1 and 2 are below #303's 30. Level 3's excess is half the deltas: without them -50.6 / -92.2 misses on the 36% of pages that get them, in `undelta_literals()`' loops on the slow path, any `dt` alike. Code: `misses.c` in the research tools, on `bench/kernel_codecs/`; #303. Now: 'The deltas undone 16 bytes at a time' takes 22 of the 50.6 on the A76 and 30 of the 92.2 on the A55 (#312).
 - 2026-10-31 **not kept** [The own literal table's parse and fill made faster](#the-own-literal-tables-parse-and-fill-made-faster-little-left-without-a-format-change-the-fill-8-of-a-build-with-gcc-and-1-with-clang-not-kept): x86-64 warm, a build 2 227 cycles, the parse 1 587 of them, 84 serial steps, misses at runs alone; `count[]` out of memory -45 cycles. `own_fill()` with a constant store count per length, same tables: gcc -O3 -8% cycles, clang -O3 -1% and +3.7 misses; the phone builds with clang. Code: harness and variants not committed, #291. Now: current. Untried: the phone; a format with a cheaper description.
@@ -1106,7 +1107,7 @@ KARGS="seqlz.decomp=1" ALGOS=lz4,seqlz-lit tools/zram-vm/run.sh <linux tree> <co
 
 ## The decoder in a fault, found: 110 branch mispredictions per page that a decode of the same page before hides
 
-Status: measurement, 2026-10-07. Now: 'Which branches: three in the sequence loop' locates the misses; 'The refill without its branch' removes part of them.
+Status: measurement, 2026-10-07. Now: 'Which branches: three in the sequence loop' locates the misses; 'The refill without its branch' removes part of them; on 31 Oct levels 1 and 2 missed only 3 to 15 branches per page more than `lz4` ([branch misses per read](#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)).
 
 *What are the 0.17 µs that cold caches do not explain in "The decoder in a fault"? The branch
 predictor. `seqlz-fast-lit`'s decoder mispredicts about 110 branches per page more in a fault than right
@@ -9644,6 +9645,55 @@ and UBSan), the KUnit table pins, `gen-seqlz-lengths.py`, the kernel copy, table
 five samples.
 
 Not measured: a kernel; level 2 with the four tables built; 8 tables built.
+
+## The literal decoder without pointers past the block, the own table's reader without its mask: the same blocks, within 2% of the cycles, kept
+
+Status: kept, 2026-12-25. Now: current.
+
+*A review of the book found that on a damaged block the literal decoder makes pointers behind the end of
+the block. Nothing is read through them and the block is rejected, but C does not define them. Fixed: gcc
+needs 1.5% to 2.1% more instructions per page with coded literals, clang 1.9% to 2.6% fewer, and the
+cycles differ by less than 2%.* Code: `lit_refill()`, `lit_refill_tail()`, `lit_stream_sizes()`,
+`read_own_table()` in `src/seqlz_decompress_literals.c`.
+
+**The pointers.** There were two places. `lit_stream_sizes()` calculated the start of each stream before
+the check that all of them are in the block, up to 17 653 bytes past the end in 200 000 damaged blocks.
+And `lit_refill()` moved a stream on by up to 7 bytes per refill also behind the end, 248 bytes in a block
+made for it. Now the sizes are checked first, and `lit_refill_tail()` stops a stream at the end with one
+bit used, so that `lit_stream_ends()` rejects it.
+
+**The mask.** `read_own_table()` cleared the bits that were loaded but not counted in `avail`. The next
+refill loads the same bytes to the same place, and the check of the last byte's padding uses only counted
+bits, so the mask did nothing.
+
+**Three ways to write the check in `lit_refill()`**, instructions per page of p3 at level 2 (the refill
+alone, without the other changes):
+
+| | gcc 16.2.1 | clang 23.1.8 |
+| --- | ---: | ---: |
+| before | 29 888 | 35 993 |
+| `end - *ip < 8 + (used >> 3)` | 31 121 | 36 230 |
+| `end - *ip < 15` | 30 777 | 35 449 |
+| `*ip > last`, `last` once per block, kept | 30 450 | 34 957 |
+
+All changes together, per page with coded literals, cycles as the best of 5 rounds, two runs each:
+
+| | gcc before | gcc now | clang before | clang now |
+| --- | ---: | ---: | ---: | ---: |
+| level 2, p3, instructions | 29 888 | 30 524 | 35 993 | 35 074 |
+| level 2, `zram0`, instructions | 28 730 | 29 245 | 34 540 | 33 814 |
+| level 3, p3, instructions | 37 475 | 38 052 | 42 097 | 41 258 |
+| level 3, `zram0`, instructions | 31 484 | 31 978 | 37 033 | 36 327 |
+| level 2, p3, cycles | 8505, 8626 | 8563, 8649 | 9269, 9209 | 9152, 9123 |
+| level 3, p3, cycles | 10 513, 10 539 | 10 525, 10 578 | 11 358, 11 393 | 11 159, 11 189 |
+
+**Setup.** User space on the Ryzen 9 7950X, `-O2`, the clock not fixed, on the 20 000-page samples, only
+the pages whose literals are coded and that compress below 3625 bytes, 6 413 to 9 732 of them. The old and
+the new decoder agree on 9 million damaged blocks, on whether they are valid and on their bytes, and a copy
+with assertions had no pointer outside of the block in 4.5 million of them.
+
+Not measured: the kernel VM and the phone. The A55 is the one to look at, as it cares the most about
+instructions, but the phone's module is built with clang, where there are fewer.
 
 ## Level 3's own table in the decoder's work memory, not in the page: a racing O_DIRECT read made it fail, the same memory, kept
 
