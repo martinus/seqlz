@@ -80,7 +80,7 @@ BookAnim.define('ownread', function (ctx) {
         'decoding looks up the next 10 bits of a stream and finds the byte and the code’s length.';
     }
     var t = '';
-    if (s.load) t += 'avail was below ' + STEPMAX + ': 8 bytes are loaded big-endian and the ' + s.load + ' whole bytes that fit below 64 bits are kept, so at = ' + s.at + ', avail = ' + s.avail + '. ';
+    if (s.load) t += 'avail was below ' + STEPMAX + ': 8 bytes are loaded big-endian and the ' + s.load + ' whole bytes that fit below 64 bits are counted, so at = ' + s.at + ', avail = ' + s.avail + '. ';
     t += 'top = ' + bin(s.top, 8) + ', quad[top] = ' + hex8(s.e) + ': ';
     if (s.kind === 'alone') {
       var g = s.segs[0], nb = s.sym - 9;
@@ -170,7 +170,7 @@ BookAnim.define('ownread', function (ctx) {
         ctx.svg('rect', { x: x, y: y, width: L.CW - 1.5, height: L.bitH, rx: 2, class: cls }, root);
         ctx.svg('text', { x: x + (L.CW - 1.5) / 2, y: y + L.bitH - 4, 'text-anchor': 'middle', 'font-size': 11, class: tc, text: p.BITS[i] }, root);
       }
-      // the window: avail bits on top, zeros below; the step's symbols in the first k
+      // the window: avail bits on top, what is below is not counted; the step's symbols in the first k
       var W64 = s ? wbits(s.w) : '0'.repeat(64), avail = s ? s.avail : 0;
       // after the loop: the window as the last step left it, its top bits the padding of the last byte
       if (st.after) { W64 = W64.slice(s.k) + '0'.repeat(s.k); avail -= s.k; }

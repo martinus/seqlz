@@ -62,7 +62,7 @@ static unsigned int one_page(const char* id, void (*make)(u8*), int comma) {
             unsigned int nn = (63U - avail) >> 3;
             u64 ww = at + 8U <= len ? get_unaligned_be64(p + at) : lit_load_tail(p + min(at, len), end);
 
-            bits = (bits | ww >> avail) & ~(~0ULL >> (avail + 8U * nn));
+            bits |= ww >> avail;
             at += nn;
             avail += 8U * nn;
             loaded = nn;
