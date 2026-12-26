@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * pfread <pages file> <algo> [passes]: reads from zrampf0 (build.sh) with its prefetches on and off, on
+ * pfread <pages file> <algo> [passes] [module]: reads from zrampf0 (build.sh) with its prefetches on and off, on
  * the phone. The pages are written in regions of 64 KiB and read back with O_DIRECT, 4, 16 or 64 KiB per
  * read, i.e. per bio, as a fault for one page or for a large folio does. "cold" reads 4 MiB of other data
  * before each region, "warm" reads the region itself. Every pass takes all configurations of a region in
  * random order. Prints us per page: the mean over the regions of the median over the passes, and the
  * difference to the same read without a prefetch with its standard error. Every page is compared.
+ * With the name of a codec's module built with ../glue-prefetch.patch it compares that module's own
+ * prefetch, on every core and on the A55 only, instead of the ones for the next page.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -23,14 +25,21 @@
 static const struct {
 	int kib, pf;
 	const char *what;
-} cfg[] = {
+} cfg_zram[] = {
 	{ 4, 0, "off" },	 { 4, 0, "off again" },	 { 4, 32, "this" },
 	{ 4, 16, "next" },	 { 4, 48, "this+next" }, { 4, 80, "next L2" },
 	{ 16, 0, "off" },	 { 16, 4, "next" },	 { 64, 0, "off" },
 	{ 64, 0, "off again" },	 { 64, 32, "this" },	 { 64, 4, "next" },
 	{ 64, 36, "this+next" }, { 64, 68, "next L2" },
-};
-#define N (sizeof cfg / sizeof cfg[0])
+}, cfg_codec[] = { /* 256 and 512: 1 and 2 of the codec's module */
+	{ 4, 0, "off" },	{ 4, 0, "off again" },	  { 4, 32, "this" },
+	{ 4, 256, "codec" },	{ 4, 512, "codec A55" },  { 4, 0, "off 3rd" },
+	{ 16, 0, "off" },	{ 16, 256, "codec" },	  { 64, 0, "off" },
+	{ 64, 0, "off again" }, { 64, 32, "this" },	  { 64, 256, "codec" },
+	{ 64, 512, "codec A55" }, { 64, 0, "off 3rd" },
+}, *cfg = cfg_zram;
+#define N (sizeof cfg_zram / sizeof cfg_zram[0])
+_Static_assert(sizeof cfg_zram == sizeof cfg_codec, "N is for both");
 
 static void put(const char *path, const char *v)
 {
@@ -85,8 +94,15 @@ int main(int argc, char **argv)
 	snprintf(size, sizeof size, "%zu", (regions + 16) * REGION);
 	put("/sys/block/zrampf0/disksize", size);
 	int fd = open("/dev/block/zrampf0", O_RDWR | O_DIRECT),
-	    par = open("/sys/module/zrampf/parameters/pf", O_WRONLY);
-	if (fd < 0 || par < 0) {
+	    par = open("/sys/module/zrampf/parameters/pf", O_WRONLY), glue = -1;
+	if (argc > 4) {
+		char path[128];
+		snprintf(path, sizeof path, "/sys/module/%s/parameters/pf",
+			 argv[4]);
+		glue = open(path, O_WRONLY);
+		cfg = cfg_codec;
+	}
+	if (fd < 0 || par < 0 || (argc > 4 && glue < 0)) {
 		printf("no device or no parameter\n");
 		return 1;
 	}
@@ -115,8 +131,13 @@ int main(int argc, char **argv)
 					       io = (size_t)cfg[c].kib * 1024;
 					char v[8];
 					int l = snprintf(v, sizeof v, "%d",
-							 cfg[c].pf);
+							 cfg[c].pf & 255);
 					if (pwrite(par, v, (size_t)l, 0) != l)
+						return 1;
+					l = snprintf(v, sizeof v, "%d",
+						     cfg[c].pf >> 8);
+					if (glue >= 0 &&
+					    pwrite(glue, v, (size_t)l, 0) != l)
 						return 1;
 					if (cold)
 						for (size_t o = 0; o < EVICT;
