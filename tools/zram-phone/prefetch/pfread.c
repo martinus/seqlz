@@ -6,8 +6,8 @@
  * before each region, "warm" reads the region itself. Every pass takes all configurations of a region in
  * random order. Prints us per page: the mean over the regions of the median over the passes, and the
  * difference to the same read without a prefetch with its standard error. Every page is compared.
- * With the name of a codec's module built with ../glue-prefetch.patch it compares that module's own
- * prefetch, on every core and on the A55 only, instead of the ones for the next page.
+ * With the name of a codec's module, whose parameter pf ../glue.c has, it compares that module's own
+ * prefetch, on and off, instead of the ones for the next page.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -31,12 +31,12 @@ static const struct {
 	{ 16, 0, "off" },	 { 16, 4, "next" },	 { 64, 0, "off" },
 	{ 64, 0, "off again" },	 { 64, 32, "this" },	 { 64, 4, "next" },
 	{ 64, 36, "this+next" }, { 64, 68, "next L2" },
-}, cfg_codec[] = { /* 256 and 512: 1 and 2 of the codec's module */
+}, cfg_codec[] = { /* 256: 1 of the codec's module */
 	{ 4, 0, "off" },	{ 4, 0, "off again" },	  { 4, 32, "this" },
-	{ 4, 256, "codec" },	{ 4, 512, "codec A55" },  { 4, 0, "off 3rd" },
-	{ 16, 0, "off" },	{ 16, 256, "codec" },	  { 64, 0, "off" },
-	{ 64, 0, "off again" }, { 64, 32, "this" },	  { 64, 256, "codec" },
-	{ 64, 512, "codec A55" }, { 64, 0, "off 3rd" },
+	{ 4, 256, "codec" },	{ 4, 0, "off 3rd" },	  { 16, 0, "off" },
+	{ 16, 0, "off again" }, { 16, 32, "this" },	  { 16, 256, "codec" },
+	{ 64, 0, "off" },	{ 64, 0, "off again" },	  { 64, 32, "this" },
+	{ 64, 256, "codec" },	{ 64, 0, "off 3rd" },
 }, *cfg = cfg_zram;
 #define N (sizeof cfg_zram / sizeof cfg_zram[0])
 _Static_assert(sizeof cfg_zram == sizeof cfg_codec, "N is for both");

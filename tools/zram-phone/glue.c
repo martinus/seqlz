@@ -8,10 +8,28 @@
 #include <linux/crypto.h>
 #include <linux/init.h>
 #include <linux/module.h>
+#include <linux/prefetch.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 
 #include "seqlz.h"
+
+/*
+ * The page's compressed data prefetched before it is decoded, as the kernel's
+ * backend does (../kernel-port/backend_seqlz.c). pf=0 is without it,
+ * prefetch/pfread.c switches it.
+ */
+static bool q_pf = true;
+module_param_named(pf, q_pf, bool, 0644);
+
+static void q_prefetch(const u8 *src, unsigned int slen)
+{
+	unsigned int i;
+
+	if (READ_ONCE(q_pf))
+		for (i = 0; i < slen; i += 64)
+			prefetch(src + i);
+}
 
 /*
  * per tfm, so per CPU in zram: the matcher's hash table, and the decoder's work
@@ -54,8 +72,10 @@ static int q_decompress(struct crypto_tfm *tfm, const u8 *src,
 {
 	struct q_ctx *c = crypto_tfm_ctx(tfm);
 
-	if (*dlen < SEQLZ_BLOCK_SIZE ||
-	    seqlz_decompress(src, slen, dst, c->scratch))
+	if (*dlen < SEQLZ_BLOCK_SIZE)
+		return -EINVAL;
+	q_prefetch(src, slen);
+	if (seqlz_decompress(src, slen, dst, c->scratch))
 		return -EINVAL;
 	*dlen = SEQLZ_BLOCK_SIZE;
 	return 0;

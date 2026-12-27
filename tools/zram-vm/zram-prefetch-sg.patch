@@ -35,7 +35,7 @@
  }
  
 +/* EXPERIMENT: switch the prefetch before decompression on and off at run time */
-+int zram_prefetch; /* 1 the destination, 2 the source, 3 both, 8 the source in the backend, see also below */
++int zram_prefetch = 8; /* 1 the destination, 2 the source, 3 both, 8 for seqlz backends before 27 Dec 2026, see also below */
 +module_param(zram_prefetch, int, 0644);
 +/*
 + * EXPERIMENT: whole objects, also those across two pages, through zram_prefetch_sg(): 32 the page

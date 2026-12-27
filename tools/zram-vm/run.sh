@@ -10,7 +10,7 @@
 # measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). MODE=folio
 # measures swap with folios of 4, 16 and 64 KiB and the prefetch of the next page's compressed data;
 # folio.py makes a table of its output, needs a tree with zs_obj_read_sg_begin(). KARGS adds
-# to the kernel command line, e.g. KARGS=zram.zram_prefetch=8 for the backends' own prefetch. BOOTS=n
+# to the kernel command line, e.g. KARGS=zram.zram_warm=2, see zram-prefetch.patch. BOOTS=n
 # boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a line
 # "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be off by
 # 18%. seqlz-score takes the mean over the boots. VARIANTS="name=dir[:cflags] ..." adds more builds of

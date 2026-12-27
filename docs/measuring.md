@@ -69,8 +69,8 @@ a document needs the minimum equal to the maximum and `boost: 0`. A reboot reset
 `tools/zram-vm/run.sh` builds a kernel from a Linux tree with seqlz as a zram backend, boots it in a
 VM pinned to CPU 2, and measures zram's reads and writes. With `MODE=swap` it measures the whole page
 fault of a swap-out and a swap-in instead. zram stores a same-filled page without the codec, so a fault
-on such a page is the kernel's part. `KARGS` adds to the kernel command line, and
-`zram.zram_prefetch=8` gives seqlz the prefetch that its backend has. `LLVM=1` builds the kernel with
+on such a page is the kernel's part. `KARGS` adds to the kernel command line.
+`LLVM=1` builds the kernel with
 clang, as Android does. `run.sh` works on trees with zram's contexts split into compression and
 decompression (`tools/kernel-port/zcomp-split.sh` makes one from `mm-unstable`), and on trees whose zram
 reads the compressed data through a scatterlist, with `zram-prefetch-sg.patch`. `VARIANTS` puts more builds of
@@ -89,7 +89,7 @@ ALGOS=lz4,lzo-rle,zstd,seqlz-2 tools/zram-vm/run.sh <linux tree> corpus/first >r
 VARIANTS="o2=.:-O2 same=." ALGOS=seqlz-1,seqlz-2,o2-1,o2-2,same-1,same-2 BOOTS=3 MODE=swap \
     tools/zram-vm/run.sh <linux tree> corpus/first >variants.log
 tools/zram-vm/variants.py variants.log    # each variant <name>-<level> against seqlz-<level>, in us and %
-KARGS=zram.zram_prefetch=8 MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
+MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
     tools/zram-vm/run.sh <linux tree> corpus/first >swap.log
 ```
 

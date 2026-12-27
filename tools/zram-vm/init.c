@@ -3,8 +3,8 @@
 // line, e.g. seqlz.algos=lz4,zstd:-1,zstd:3, a level after the colon; writes /pages to each and reads
 // each page back with O_DIRECT, timed, so that zram decompresses straight into this program's page. Per
 // page all algorithms and the prefetches of zram-prefetch.patch
-// (0 none, 2 the compressed data in zram, 8 the same in the backend, which lz4's ignores) in turn, one
-// device after the other, warm and with the compressed data or also the destination flushed from the
+// (0 none, 2 the compressed data in zram, 8 the same in a seqlz backend from before 27 Dec
+// 2026, the others ignore it) in turn, one device after the other, warm and with the compressed data or also the destination flushed from the
 // cache first. Each timed read comes after a read of the same page, or of another one, which does not
 // let the branch predictor learn the page first. Before that, the writes of each page, timed, after a
 // write of the same or another page. Prints p50 / p90 / p99 and the mean over the pages of the median
@@ -450,7 +450,7 @@ static long long folio_pageout(char* p, size_t size) {
 
 static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos) {
     /* zram_prefetch: 32 this page, 4 the next page of the bio, 16 the next index; none twice, the
-     * second one is the control */
+     * second one is the control. seqlz's backend prefetches this page itself */
     static const struct {
         int order, prefetch, control;
     } conf[] = {{0, 0, 0}, {0, 0, 1}, {0, 32, 0}, {0, 16, 0}, {0, 48, 0}, {2, 0, 0}, {2, 0, 1}, {2, 32, 0}, {2, 4, 0}, {2, 36, 0}, {2, 48, 0},
