@@ -12,7 +12,9 @@
  * reading EVICT bytes of other data, for each size in the environment's EVICT,
  * a comma separated list, default 0 ("warm") and 2 MiB ("cold"). The median of
  * 3 runs per page, then p50 / p90 / p99 and the mean over the pages, and zram's
- * mm_stat per device.
+ * mm_stat per device. With WCOLD=<bytes> in the environment also "wcold", every
+ * page written again after reading that many bytes of other data: the codec's
+ * work memory and the page are then as far from the core as when kswapd comes by.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -156,6 +158,32 @@ int main(int argc, char **argv)
 			}
 	for (int a = 0; a < n_algos; a++)
 		report(argv[3 + a], "write", t + (size_t)a * REPS * n, n);
+	size_t wcold = getenv("WCOLD") ? strtoul(getenv("WCOLD"), NULL, 0) : 0;
+	if (wcold > OTHER)
+		wcold = OTHER;
+	if (wcold) {
+		volatile unsigned long sink = 0;
+
+		for (int r = 0; r < REPS; r++)
+			for (size_t i = 0; i < n; i++)
+				for (int k = 0; k < n_algos; k++) {
+					int a = (int)((i + (size_t)r +
+						       (size_t)k) %
+						      (size_t)n_algos);
+					for (size_t o = 0; o < wcold; o += 64)
+						sink += (unsigned char)other[o];
+					long long t0 = now();
+					if (pwrite(fds[a], pages + i * 4096,
+						   4096,
+						   (off_t)(i * 4096)) != 4096)
+						return 1;
+					t[((size_t)a * REPS + (size_t)r) * n +
+					  i] = now() - t0;
+				}
+		for (int a = 0; a < n_algos; a++)
+			report(argv[3 + a], "wcold", t + (size_t)a * REPS * n,
+			       n);
+	}
 	for (int a = 0; a < n_algos; a++) {
 		char path[128], st[256] = { 0 };
 		snprintf(path, sizeof path, "/sys/block/zram%d/mm_stat",

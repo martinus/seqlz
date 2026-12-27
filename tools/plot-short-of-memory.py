@@ -92,6 +92,7 @@ def main():
     what.add_argument("--apps", action="append", metavar="RESULTS")
     what.add_argument("--build", action="append", metavar="MEMORY=LOG")
     ap.add_argument("--title", help="the chart's title, default the device of the README's chart")
+    ap.add_argument("--label", action="append", default=[], metavar="CODEC=TEXT", help="another name for a codec's row, \\n breaks the line")
     ap.add_argument("--note", default="", help="the line below the chart: runs, setup and date")
     ap.add_argument("--out", action="append", required=True, help=".svg or .png, more than once for both")
     args = ap.parse_args()
@@ -110,6 +111,7 @@ def main():
             memory, _, log = build.partition("=")
             panels.append((f"with {memory} of RAM", "build time, s", *builds(log), 1))
 
+    labels.update(l.replace("\\n", "\n").split("=", 1) for l in args.label)
     plt.rcParams["font.family"] = ["Noto Sans", "DejaVu Sans"]
     fig, axes = plt.subplots(1, len(panels), figsize=(9.5, 4.1), sharey=True, squeeze=False)
     for ax, p in zip(axes[0], panels):

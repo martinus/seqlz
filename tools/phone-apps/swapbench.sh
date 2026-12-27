@@ -44,6 +44,7 @@ while [ $r -le $rounds ]; do
     v0=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     # am's output to a file and not to a pipe: system_server holds the output open while the launch
     # waits, so a launch stuck on a dialog (a Google sign-in) blocked a pipe for good, timeout or not
+    [ -n "$TM" ] && echo 1 > /sys/module/tm/parameters/phase
     am start -W -n $comp > $out/am.txt 2>&1 &
     k=0; while kill -0 $! 2>/dev/null && [ $k -lt 300 ]; do sleep 0.1; k=$((k + 1)); done
     if kill -0 $! 2>/dev/null; then
@@ -55,6 +56,7 @@ while [ $r -le $rounds ]; do
         dmesg | grep -vi audit | tail -80; logcat -d -t 1500 -v time ActivityTaskManager:V ActivityManager:V WindowManager:V AndroidRuntime:E '*:S'; } > $out/hang-$r-$a.txt 2>&1
       kill -9 $!; echo "$r $a hung" >> $out/limit.txt; input keyevent 4; sleep 1; input keyevent 3; sleep 1
     fi
+    [ -n "$TM" ] && echo 0 > /sys/module/tm/parameters/phase
     res=$(cat $out/am.txt)
     v1=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     [ -n "$np" ] && kill -USR1 $np
@@ -71,6 +73,7 @@ while [ $r -le $rounds ]; do
     input keyevent 3; sleep 1
   done
   snap round$r
+  [ -n "$TM" ] && cat /proc/tm > $out/tm-$r.txt
   r=$((r + 1))
 done
 logcat -b events -d | grep -cE "am_kill|am_proc_died" > $out/kills.txt
