@@ -6,7 +6,7 @@
  * before each region, "warm" reads the region itself. Every pass takes all configurations of a region in
  * random order. Prints us per page: the mean over the regions of the median over the passes, and the
  * difference to the same read without a prefetch with its standard error. Every page is compared.
- * With the name of a codec's module built with ../glue-prefetch.patch it compares that module's own
+ * With the name of a codec's module, whose parameter pf ../glue.c has, it compares that module's own
  * prefetch, on every core and on the A55 only, instead of the ones for the next page.
  */
 #define _GNU_SOURCE

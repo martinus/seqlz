@@ -9,6 +9,11 @@ Facts for it, 22 December 2026:
   20 000 pages, memory as % of the page and us per page written (write + 0.73 x
   read): lz4 36.5% and 9.46, seqlz 29.1% and 9.75, 26.4% and 10.30, 25.0% and
   11.50 at levels 1 to 3, zstd level 3 25.3% and 20.09.
+- The backend prefetches the compressed page before it decompresses it. On an
+  arm64 phone (Cortex-A76 and A55, Linux 4.14), in a test that launches 25 apps
+  in turn, swap-ins at levels 1 to 3 got 7.8%, 6.6% and 5.4% faster, on the A55
+  8.8%, 7.5% and 6.2%, on the A76 3.0%, 2.5% and 2.0%: the codec's time,
+  every other page with the prefetch.
 - Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188 KiB.
 - Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: 6 boots of 15
   minutes, preempt=full and lazy at levels 1 to 3, 34.3 million pages swapped

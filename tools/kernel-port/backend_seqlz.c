@@ -9,6 +9,7 @@
 
 #include <linux/kernel.h>
 #include <linux/minmax.h>
+#include <linux/prefetch.h>
 #include <linux/seqlz.h>
 #include <linux/slab.h>
 
@@ -98,9 +99,17 @@ static int seqlz_zcomp_compress(struct zcomp_params *params,
 static int seqlz_zcomp_decompress(struct zcomp_params *params,
 				  struct zcomp_ctx *ctx, struct zcomp_req *req)
 {
+	size_t i;
+
 	/* seqlz writes a whole block */
 	if (req->dst_len < PAGE_SIZE)
 		return -EINVAL;
+	/*
+	 * In a swap-in the compressed page is often no longer in the cache.
+	 * Asking for all of its lines at once lets the misses overlap.
+	 */
+	for (i = 0; i < req->src_len; i += L1_CACHE_BYTES)
+		prefetch(req->src + i);
 	return seqlz_decompress(req->src, req->src_len, req->dst, ctx->context);
 }
 

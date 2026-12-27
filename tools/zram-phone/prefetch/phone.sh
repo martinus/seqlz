@@ -9,8 +9,8 @@
 #   adb shell "su -c 'sh /data/local/tmp/zram-phone/phone.sh'" | tee log.txt; summary.py log.txt
 #
 # ROUNDS (2), PASSES (5) and CODECS from the environment. MODULE=seqlz_<name> for a codec's own prefetch: its
-# module, built by ../build.sh with ../glue-prefetch.patch applied, goes next to this file. Each core at a
-# fixed clock, a run waits up to 5 minutes for 45 C. The clocks are set back at the end, also after an error.
+# module, built by ../build.sh, goes next to this file. Each core at a fixed clock, a run
+# waits up to 5 minutes for 45 C. The clocks are set back at the end, also after an error.
 cd "$(dirname "$0")" || exit 1
 Q=/data/local/tmp/seqlz; saved=""
 restore() {

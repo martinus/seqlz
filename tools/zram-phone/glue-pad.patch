@@ -1,15 +1,18 @@
 --- a/tools/zram-phone/glue.c
 +++ b/tools/zram-phone/glue.c
-@@ -8,12 +8,23 @@
+@@ -8,15 +8,26 @@
  #include <linux/crypto.h>
  #include <linux/init.h>
  #include <linux/module.h>
 +#include <linux/moduleparam.h>
+ #include <linux/prefetch.h>
 +#include <linux/smp.h>
  #include <linux/slab.h>
 +#include <linux/string.h>
  #include <linux/vmalloc.h>
 +#include <asm/unaligned.h>
+ 
+ #include <asm/cputype.h>
  
  #include "seqlz.h"
  
@@ -21,10 +24,10 @@
 +module_param(pad, uint, 0444);
 +
 +/*
-  * per tfm, so per CPU in zram: the matcher's hash table, and the decoder's work
-  * memory
-  */
-@@ -26,14 +37,20 @@
+  * The page's compressed data prefetched before it is decoded, as the kernel's
+  * backend does (../kernel-port/backend_seqlz.c): 1 on every core, 0 not, 2 on
+  * the A55 only. prefetch/pfread.c switches it.
+@@ -49,14 +60,20 @@
  		      u8 *dst, unsigned int *dlen, unsigned int level)
  {
  	struct q_ctx *c = crypto_tfm_ctx(tfm);
@@ -47,12 +50,13 @@
  	return 0;
  }
  
-@@ -53,9 +70,10 @@
+@@ -76,10 +93,11 @@
  			unsigned int slen, u8 *dst, unsigned int *dlen)
  {
  	struct q_ctx *c = crypto_tfm_ctx(tfm);
 +	unsigned int add = slen < 2 ? 0 : get_unaligned_le16(src + slen - 2);
  
+ 	q_prefetch(src, slen);
 -	if (*dlen < SEQLZ_BLOCK_SIZE ||
 -	    seqlz_decompress(src, slen, dst, c->scratch))
 +	if (*dlen < SEQLZ_BLOCK_SIZE || add < 2 || add >= slen ||
@@ -60,7 +64,7 @@
  		return -EINVAL;
  	*dlen = SEQLZ_BLOCK_SIZE;
  	return 0;
-@@ -64,8 +82,8 @@
+@@ -88,8 +106,8 @@
  /* one per level; build.sh puts the build's name into each */
  #define Q_ALG(level)                                                         \
  	{                                                                    \

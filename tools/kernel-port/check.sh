@@ -94,11 +94,13 @@ echo "stack: $(head -3 <<<"$frames" | awk '{ printf "%s%s %s", (NR > 1 ? ", " : 
 deepest=$(head -1 <<<"$frames" | cut -d' ' -f1)
 [[ $deepest =~ ^[0-9]+$ ]] || { echo "no stack usage of lib/seqlz/ found" >&2; exit 1; }
 [[ $deepest -lt 1024 ]] || { echo "a stack frame of $deepest bytes, they stay below 1024" >&2; exit 1; }
-# x86-64: the decoder's prefetches are there; with clang only because of x86-prefetcht0.patch
+# x86-64: the prefetches of the decoder and of the backend are there; with clang only because of x86-prefetcht0.patch
 if grep -q '^CONFIG_X86_64=y' "$work/build/.config"; then
     n=$(objdump -d "$work/build/lib/seqlz/seqlz_decompress.o" | grep -c prefetcht0 || true)
     [[ $n -gt 0 ]] || { echo "lib/seqlz/seqlz_decompress.o has no prefetcht0" >&2; exit 1; }
-    echo "prefetch: $n prefetcht0"
+    b=$(objdump -d "$work/build/drivers/block/zram/backend_seqlz.o" | grep -c prefetcht0 || true)
+    [[ $b -gt 0 ]] || { echo "backend_seqlz.o has no prefetcht0, the compressed page's" >&2; exit 1; }
+    echo "prefetch: $n prefetcht0, $b in the backend"
 fi
 
 # arm64: the library and its tests with 16 KiB and 64 KiB pages too, it works on blocks of 4 KiB whatever

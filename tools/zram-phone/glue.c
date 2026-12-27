@@ -8,10 +8,33 @@
 #include <linux/crypto.h>
 #include <linux/init.h>
 #include <linux/module.h>
+#include <linux/prefetch.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 
+#include <asm/cputype.h>
+
 #include "seqlz.h"
+
+/*
+ * The page's compressed data prefetched before it is decoded, as the kernel's
+ * backend does (../kernel-port/backend_seqlz.c): 1 on every core, 0 not, 2 on
+ * the A55 only. prefetch/pfread.c switches it.
+ */
+static int q_pf = 1;
+module_param_named(pf, q_pf, int, 0644);
+
+static void q_prefetch(const u8 *src, unsigned int slen)
+{
+	int what = READ_ONCE(q_pf);
+	unsigned int i;
+
+	/* 0x805 is the part number of Qualcomm's A55 */
+	if (!what || (what == 2 && read_cpuid_part_number() != 0x805))
+		return;
+	for (i = 0; i < slen; i += 64)
+		prefetch(src + i);
+}
 
 /*
  * per tfm, so per CPU in zram: the matcher's hash table, and the decoder's work
@@ -54,6 +77,7 @@ static int q_decompress(struct crypto_tfm *tfm, const u8 *src,
 {
 	struct q_ctx *c = crypto_tfm_ctx(tfm);
 
+	q_prefetch(src, slen);
 	if (*dlen < SEQLZ_BLOCK_SIZE ||
 	    seqlz_decompress(src, slen, dst, c->scratch))
 		return -EINVAL;
