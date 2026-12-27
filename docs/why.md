@@ -103,7 +103,14 @@ With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn
 `kswapd` ([20 runs](explored-designs.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
 The runs are two series of 10, and in both `seqlz-3` launches faster than `zstd` 3, by 295 ms (p = 0.010) and by 129 ms (p = 0.001). So the order is
 safe, the size of the gap is not. For the cold launches the lead is weaker (p = 0.051 over all runs, 0.26 in the second series alone). `seqlz-2` and
-`zstd` 3 can't be told apart in the launch time (p = 0.17) or in the apps kept. With 256 MiB less locked `seqlz-3` is no better than `seqlz-2`
+`zstd` 3 can't be told apart in the launch time (p = 0.17) or in the apps kept.
+
+That `zstd` 3 is the one of kernels up to 6.11, which gives it 768 KiB of tables for a page of 4 KiB. They are not in the cache in real use, so a
+write takes 112 µs on average in this test, 17 with `seqlz-3`. zram's own backend since 6.12 passes the page size and gets 32 KiB, and then a write takes 47 µs. With
+these tables the mean launch took 670 ms, 598 with `seqlz-3` and 783 with `seqlz-2`, 8 runs each. `seqlz-3` was faster in 8 of 8 repetitions (p = 0.066, 0.007 within the repetitions), but
+keeps no more apps. `seqlz-2` is behind `zstd` 3 there ([the tables](explored-designs.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
+
+With 256 MiB less locked `seqlz-3` is no better than `seqlz-2`
 ([1280 MiB](explored-designs.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). To launch
 the apps as fast as `seqlz-3`, `lz4` needs 1035 MiB more RAM, 95% interval 920 to 1085, and still has more cold launches
 ([RAM](explored-designs.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)). It is one

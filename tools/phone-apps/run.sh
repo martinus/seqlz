@@ -14,6 +14,9 @@
 #   NBR=1                       nbr (nbr.c, built as hog.c) around every launch from round 2 on: which
 #                               neighbouring pages come back from swap together, nbr.py results. The
 #                               launch times of such a run are not to be used
+#   TM=1                        with algorithms tm-<codec>: how long the codec takes per page, on which cores
+#                               and for whom, into tm-<round>.txt, ../zram-phone/timer/summary.py results.
+#                               The launch times of such a run are not to be used
 #   RESULTS=results             the directory for the results, one subdirectory per run
 #   END=05:55                   start no run that would end after this time (a run takes about 23 min)
 #
@@ -32,7 +35,7 @@ one() {
   # the phone is busy for a while after boot
   sleep 90
   adb shell "su -mm -c 'sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} $disk'" 2>&1 | tail -6
-  adb shell "su -c 'cd /data/local/tmp/seqlz && rm -rf run && NBR=${NBR:-} sh swapbench.sh run ${ROUNDS:-4} ${SET:-}'" 2>&1 | tail -1
+  adb shell "su -c 'cd /data/local/tmp/seqlz && rm -rf run && NBR=${NBR:-} TM=${TM:-} sh swapbench.sh run ${ROUNDS:-4} ${SET:-}'" 2>&1 | tail -1
   rm -rf -- "${run:?}"; adb pull /data/local/tmp/seqlz/run "$run" > /dev/null
 }
 spoiled() { awk '($NF == "reset" && $1 > 1) || $NF == "hung"' "$1/limit.txt" 2>/dev/null | grep -q .; }

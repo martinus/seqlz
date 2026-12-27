@@ -3,7 +3,8 @@
 
     summary.py <log.txt>
 
-Times are zramphone's means over the pages, in us: write, warm read (r0K), cold read (r2048K). With
+Times are zramphone's means over the pages, in us: write, warm read (r0K), cold read (r2048K), with WCOLD
+also a write after reading other data. With
 COUNTS=1 also the kernel instructions per page of the whole run, writes and reads together. A run whose
 core was not at the clock of CORES before or after it, e.g. held lower by the thermal limit, is left out
 of the mean and the range; the column "core" has the number of such runs, "memory" the runs whose
@@ -54,9 +55,9 @@ for line in open(sys.argv[1], errors="replace"):
     m = re.match(r"RESULT pages (\d+)", line)
     if m:
         pages = int(m[1])
-    m = re.match(r"RESULT (\S+) +(write|r0K|r2048K) .*mean (\d+)", line)
+    m = re.match(r"RESULT (\S+) +(write|wcold|r0K|r2048K) .*mean (\d+)", line)
     if m and cur:
-        run.append((cur + ({"write": "write", "r0K": "warm", "r2048K": "cold"}[m[2]],), int(m[3]) / 1000))
+        run.append((cur + ({"write": "write", "wcold": "cold write", "r0K": "warm", "r2048K": "cold"}[m[2]],), int(m[3]) / 1000))
     m = re.match(r"([\d,]+)\s+instructions", line)
     if m and cur and pages:
         run.append((cur + ("instr",), int(m[1].replace(",", "")) / pages))
@@ -64,7 +65,7 @@ for line in open(sys.argv[1], errors="replace"):
 print(setup)
 cores = sorted({k[0] for k in times}, key=int)
 codecs = list(dict.fromkeys(k[1] for k in times))
-cols = ["write", "warm", "cold"] + (["instr"] if any(k[2] == "instr" for k in times) else [])
+cols = ["write", "warm", "cold"] + [x for x in ("cold write", "instr") if any(k[2] == x for k in times)]
 for c in cores:
     print(f"\ncpu{c}, mean (min to max) over the rounds whose core clock held")
     print(f"{'codec':18s}" + "".join(f"{x:>24s}" for x in cols) + "  core memory")

@@ -9,6 +9,8 @@
 #   CORES    core:kHz, the clock each core is fixed at, default "2:1804800 7:2208000" (A55, A76)
 #   BUS=1    the memory's devfreq devices (L3, LLCC, DDR) on performance, at their highest frequency
 #   STOP=1   Android stopped while timing (stop/start, adbd keeps running), no UI meanwhile
+#   WCOLD    bytes of other data to read before every page of a second round of writes, e.g. 2097152,
+#            column "cold write"
 #   COUNTS=1 kernel instructions, cycles and branch misses per run, with simpleperf
 #   COOL     before every run, wait until both clusters are below this temperature, default 45 (C). With
 #            BUS=1 a long run heated them to 69 C, and the kernel then held the A76 at 1843 MHz
@@ -19,7 +21,7 @@
 # Everything is set back at the end, also after an error: the governors as they were, the cores' min and
 # max to the hardware's limits. The pages, a copy of a corpus, are deleted from the phone. Needs root on the phone, and lz4 as a module if it is a codec.
 set -euo pipefail
-[[ $# -ge 3 ]] || { sed -n '2,20p' "$0" >&2; exit 2; }
+[[ $# -ge 3 ]] || { sed -n '2,22p' "$0" >&2; exit 2; }
 pages=$1; out=$(realpath -m "$2"); shift 2
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
@@ -40,6 +42,7 @@ bus=${BUS:-0}
 stop=${STOP:-0}
 counts=${COUNTS:-0}
 cool=${COOL:-45}
+export WCOLD=${WCOLD:-0}
 PARAMS
 
 D=/data/local/tmp/zram-phone

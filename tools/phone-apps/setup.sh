@@ -19,7 +19,9 @@ device_config put activity_manager max_cached_processes 96
 # silent: the media apps of the workload start playing on their own
 for s in 1 2 3 4 5; do cmd media_session volume --stream $s --set 0 > /dev/null 2>&1; done
 insmod lz4_compress.ko 2>/dev/null; insmod lz4.ko 2>/dev/null; insmod seqlz_crypto.ko 2>/dev/null
-insmod xxhash.ko 2>/dev/null; insmod zstd_compress.ko 2>/dev/null; insmod zstd_decompress.ko 2>/dev/null; insmod zstd.ko 2>/dev/null
+insmod xxhash.ko 2>/dev/null; insmod zstd_compress.ko 2>/dev/null; insmod zstd_decompress.ko 2>/dev/null; insmod zstd.ko 2>/dev/null; insmod zstd_4k.ko 2>/dev/null
+# the timer around a codec, ../zram-phone/timer/, for the algorithms tm-<codec>
+case $algo in tm-*) (echo 777 > /proc/self/oom_score_adj; insmod tm.ko adj=777); dmesg | grep "tm: insmod" | tail -1;; esac
 swapoff /dev/block/zram0 || exit 1
 echo 1 > /sys/block/zram0/reset
 echo $algo > /sys/block/zram0/comp_algorithm || exit 1
