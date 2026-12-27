@@ -67,29 +67,31 @@ a document needs the minimum equal to the maximum and `boost: 0`. A reboot reset
 ## In the kernel
 
 `tools/zram-vm/run.sh` builds a kernel from a Linux tree with seqlz as a zram backend, boots it in a
-VM pinned to CPU 2, and measures zram's reads and writes. With `MODE=swap` it measures the whole page
-fault of a swap-out and a swap-in instead. zram stores a same-filled page without the codec, so a fault
-on such a page is the kernel's part. `KARGS` adds to the kernel command line, and
-`zram.zram_prefetch=8` gives seqlz the prefetch that its backend has. `LLVM=1` builds the kernel with
-clang, as Android does. `run.sh` works on trees with zram's contexts split into compression and
-decompression (`tools/kernel-port/zcomp-split.sh` makes one from `mm-unstable`), and on trees whose zram
-reads the compressed data through a scatterlist, with `zram-prefetch-sg.patch`. `VARIANTS` puts more builds of
-seqlz into the same kernel, from another checkout's `src/` or with other flags, as backends `<name>-1`
-to `<name>-3`, one per level: variants of the codec are compared in one boot, taking turns, which a kernel
-per variant cannot do. A `src/` from before the levels is refused. At most 8 codecs fit into one boot, `run.sh` refuses more. 7 codecs, 3 boots and 20 000 pages take
-about 5 minutes per kernel. `PORT=1` builds the kernel copy as
-`tools/kernel-port/port.py` writes it instead of `src/` with the VM's backend, `ALGOS=lz4,seqlz:2`:
-the code the kernel would get, with its tables in one global; it is what to measure a change of
-`port.py` or of `static` and inlining with. `wkdm` in `ALGOS` adds WKdm, the page compressor of Wilson
-and Kaplan, in Apple's C version: `run.sh` downloads it from xnu, checks its SHA-256 and builds it as
-backend `wkdm`; Apple's code is not in this repository.
+VM pinned to CPU 2, and measures zram's reads and writes. With `MODE=swap` it measures the whole
+page fault of a swap-out and a swap-in instead. zram stores a same-filled page without the codec, so
+a fault on such a page is the kernel's part. `KARGS` adds to the kernel command line. seqlz's
+backend prefetches the compressed page; for a checkout in `VARIANTS` from before 27 Dec 2026 that
+needs `KARGS=zram.zram_prefetch=8`. `LLVM=1` builds the kernel with clang, as Android does. `run.sh`
+works on trees with zram's contexts split into compression and decompression
+(`tools/kernel-port/zcomp-split.sh` makes one from `mm-unstable`), and on trees whose zram reads the
+compressed data through a scatterlist, with `zram-prefetch-sg.patch`. `VARIANTS` puts more builds of
+seqlz into the same kernel, from another checkout's `src/` or with other flags, as backends
+`<name>-1` to `<name>-3`, one per level: variants of the codec are compared in one boot, taking
+turns, which a kernel per variant cannot do. A `src/` from before the levels is refused. At most 8
+codecs fit into one boot, `run.sh` refuses more. 7 codecs, 3 boots and 20 000 pages take about 5
+minutes per kernel. `PORT=1` builds the kernel copy as `tools/kernel-port/port.py` writes it instead
+of `src/` with the VM's backend, `ALGOS=lz4,seqlz:2`: the code the kernel would get, with its tables
+in one global; it is what to measure a change of `port.py` or of `static` and inlining with. `wkdm`
+in `ALGOS` adds WKdm, the page compressor of Wilson and Kaplan, in Apple's C version: `run.sh`
+downloads it from xnu, checks its SHA-256 and builds it as backend `wkdm`; Apple's code is not in
+this repository.
 
 ```sh
 ALGOS=lz4,lzo-rle,zstd,seqlz-2 tools/zram-vm/run.sh <linux tree> corpus/first >reads.log
 VARIANTS="o2=.:-O2 same=." ALGOS=seqlz-1,seqlz-2,o2-1,o2-2,same-1,same-2 BOOTS=3 MODE=swap \
     tools/zram-vm/run.sh <linux tree> corpus/first >variants.log
 tools/zram-vm/variants.py variants.log    # each variant <name>-<level> against seqlz-<level>, in us and %
-KARGS=zram.zram_prefetch=8 MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
+MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
     tools/zram-vm/run.sh <linux tree> corpus/first >swap.log
 ```
 

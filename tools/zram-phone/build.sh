@@ -5,7 +5,8 @@
 # as lib/lz4, every function aligned to 64 bytes so that a change in one does not move the others. The
 # module's symbol versions get the phone's CRCs (patch_versions.py), else 4.14 refuses it. OPT=-O2
 # builds the codec with that instead of -O3, ALIGN=0 without -falign-functions=64, as the kernel builds
-# arm64, where a function can start at any 4 bytes.
+# arm64, where a function can start at any 4 bytes. glue.c is the one next to <src dir>: since 27 Dec 2026
+# it prefetches the compressed page, so against a module from before, load the new one with pf=0.
 #
 # Needs, in $MI9T_KERNEL (default ~/opt/mi9t-kernel):
 #   src/            phoenix-r-oss of MiCode/Xiaomi_Kernel_OpenSource, 4.14.180 for the same SoC family
@@ -15,7 +16,7 @@
 #   phone-crcs.txt  the CRCs of the phone's own modules, from crcs.py
 # and NDK r21e in $NDK_R21E (default ~/opt/android-ndk-r21e).
 set -euo pipefail
-[[ $# -eq 3 ]] || { sed -n '2,15p' "$0" >&2; exit 2; }
+[[ $# -eq 3 ]] || { sed -n '2,16p' "$0" >&2; exit 2; }
 name=$1; src=$(realpath "$2"); out=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 K=${MI9T_KERNEL:-$HOME/opt/mi9t-kernel}

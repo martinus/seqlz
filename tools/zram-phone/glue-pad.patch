@@ -50,21 +50,23 @@
  	return 0;
  }
  
-@@ -76,10 +93,11 @@
+@@ -76,10 +93,12 @@
  			unsigned int slen, u8 *dst, unsigned int *dlen)
  {
  	struct q_ctx *c = crypto_tfm_ctx(tfm);
 +	unsigned int add = slen < 2 ? 0 : get_unaligned_le16(src + slen - 2);
  
- 	q_prefetch(src, slen);
+-	q_prefetch(src, slen);
 -	if (*dlen < SEQLZ_BLOCK_SIZE ||
 -	    seqlz_decompress(src, slen, dst, c->scratch))
-+	if (*dlen < SEQLZ_BLOCK_SIZE || add < 2 || add >= slen ||
-+	    seqlz_decompress(src, slen - add, dst, c->scratch))
++	if (*dlen < SEQLZ_BLOCK_SIZE || add < 2 || add >= slen)
++		return -EINVAL;
++	q_prefetch(src, slen - add);
++	if (seqlz_decompress(src, slen - add, dst, c->scratch))
  		return -EINVAL;
  	*dlen = SEQLZ_BLOCK_SIZE;
  	return 0;
-@@ -88,8 +106,8 @@
+@@ -88,8 +107,8 @@
  /* one per level; build.sh puts the build's name into each */
  #define Q_ALG(level)                                                         \
  	{                                                                    \

@@ -450,7 +450,7 @@ static long long folio_pageout(char* p, size_t size) {
 
 static int folio_main(const char* pages, size_t n, char algos[][32], int n_algos) {
     /* zram_prefetch: 32 this page, 4 the next page of the bio, 16 the next index; none twice, the
-     * second one is the control */
+     * second one is the control. seqlz's backend prefetches this page itself, 32 adds nothing to it */
     static const struct {
         int order, prefetch, control;
     } conf[] = {{0, 0, 0}, {0, 0, 1}, {0, 32, 0}, {0, 16, 0}, {0, 48, 0}, {2, 0, 0}, {2, 0, 1}, {2, 32, 0}, {2, 4, 0}, {2, 36, 0}, {2, 48, 0},

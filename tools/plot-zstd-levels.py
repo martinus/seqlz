@@ -10,7 +10,7 @@ order of the levels. Other codecs in the logs than zstd, lz4, lzo-rle and seqlz'
 left out, also of the line of the best choices. The numbers come from seqlz-score, so they are the score's: the corpus's pages
 without the same-filled ones the swap mode adds. Lower left is better.
 
-    ALGOS=lz4,seqlz-2,zstd:-5,zstd:-1,zstd:1,zstd:3 MODE=swap KARGS=zram.zram_prefetch=8 \\
+    ALGOS=lz4,seqlz-2,zstd:-5,zstd:-1,zstd:1,zstd:3 MODE=swap \\
         tools/zram-vm/run.sh <linux tree> <corpus> >a.log
     tools/plot-zstd-levels.py --row "Desktop=a.log,b.log" --out zstd-levels.svg
 

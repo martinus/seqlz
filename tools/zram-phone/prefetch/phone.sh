@@ -20,6 +20,8 @@ restore() {
 trap restore EXIT
 for m in lz4_compress lz4 seqlz_crypto xxhash zstd_compress zstd_decompress zstd; do insmod $Q/$m.ko 2>/dev/null; done
 [ -z "$MODULE" ] || insmod ./$MODULE.ko || exit 1
+# the codecs' own prefetch off, else "off" would have it; pfread switches $MODULE's
+for p in /sys/module/seqlz_*/parameters/pf; do [ -e $p ] && echo 0 > $p; done
 insmod ./zrampf.ko || { dmesg | tail -5; exit 1; }
 cat /sys/block/zrampf0/comp_algorithm
 for cc in 7:2208000 2:1804800; do

@@ -3,7 +3,7 @@
 """The README's chart: seqlz's three levels against lz4, lzo-rle and zstd 3 in zram, memory against the
 time per page written, the mean over several zram dumps.
 
-    ALGOS=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap KARGS=zram.zram_prefetch=8 \\
+    ALGOS=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap \\
         tools/zram-vm/run.sh <linux tree> <corpus> >p3.log
     ./build/seqlz-score p3.log >p3.score
     tools/plot-readme.py --title "..." --note "..." --out docs/plots/levels-vm.svg p3.score p5.score ...

@@ -60,6 +60,6 @@ if ! grep -q '^boost: 0' "$out/clock.txt" || ! awk '$1 == "cpu2:" { exit !($3 ==
 fi
 
 ALGOS=${ALGOS:-lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3} BOOTS=${BOOTS:-3} MODE=swap \
-    KARGS=zram.zram_prefetch=8 "$here/zram-vm/run.sh" "$tree" "$out/sample" >"$out/swap.log"
+    "$here/zram-vm/run.sh" "$tree" "$out/sample" >"$out/swap.log"
 "$build/seqlz-score" "$out/swap.log" | tee "$out/score.txt"
 echo "$out has your pages: rm -rf $out when you are done" >&2
