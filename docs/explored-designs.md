@@ -81,9 +81,10 @@ As of 23 Dec 2026, `main` at `8e08cb6`, numbers of 22 and 23 Dec.
   ([recompression](#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)).
   An optimal parse in today's format would store 56 bytes per page less than level 3, a bound for a
   level for recompression only ([optimal parse](#an-optimal-parse-in-todays-format-the-bound-for-a-level-for-recompression-only-56-bytes-per-page-under-level-3-half-of-it-matches-level-3s-matcher-does-not-find-not-built)).
-- Apps kept on the Mi 9T, 25 apps, about the same RAM for zram, 10 runs of 48 launches per codec, 23 Dec: cold launches
-  per run `lzo` 41.4, `lz4` 43.7, `seqlz-1` 23.6, `seqlz-2` 16.0, `seqlz-3` 7.8, `zstd` 3 16.3, which takes 1.6 times the
-  kswapd CPU time of `seqlz-3` ([10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+- Apps kept on the Mi 9T, 25 apps, about the same RAM for zram, 20 runs of 48 launches per codec, 22 to 25 Dec: cold launches
+  per run `lzo` 42.5, `lz4` 43.9, `seqlz-1` 22.2, `seqlz-2` 16.1, `seqlz-3` 6.0, `zstd` 3 11.4, which takes 1.6 times the
+  kswapd CPU time of `seqlz-3` ([20 runs](#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)). `lz4` needs about 1 GiB more RAM to launch
+  them as fast as `seqlz-3` ([RAM](#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)).
 - WKdm (Apple's C version) in a VM run with the six codecs of the README: 50.1% of the page at 8.18 µs per page written, against
   `lz4`'s 36.5% at 9.21; on the hull in `lz4`'s place, to `seqlz-1` at 580 bytes per µs
   ([WKdm](#wkdm-in-the-kernel-vm-818-µs-per-page-written-against-lz4s-921-at-501-of-the-page-against-365-not-pursued)).
@@ -407,12 +408,14 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 - 2026-10-07 **kept** [x86-64 prefetch() kernel patch for clang builds](#the-kernels-prefetch-on-x86-64-fixed-in-the-kernel-a-patch-gives-clang-its-prefetches-back): Patch defines ARCH_HAS_PREFETCH and a prefetcht0 prefetch() on x86-64: clang vmlinux 10 to 89 prefetcht0, gcc unchanged. Clang VM: codec on prefetch() without patch 120 to 180 ns slower per swap-in, 740 to 810 ns at p99; with patch as fast as own prefetcht0. Code: Linux commit d746b5e94690, branch x86-prefetcht0; sent to tip 3 Nov 2026 (https://lore.kernel.org/20261103060658.696994-1-martin.ankerl@gmail.com/), Acked-by Nick Desaulniers; tools/kernel-port/x86-prefetcht0.patch applied by port.py (#151); check.sh. Now: Line 5404 ("inline assembly stays") stale: "The kernel copy's choices" moved the codec to prefetch() with the patch in the series (#151). Untried: zstd with prefetches in a clang build. Other users, 24 Oct: polled io_uring on null_blk -2.25%, getcwd() -1.26%, the rest within noise. 25 Oct: also a working prefetch_range() on x86-64 (hfi1, scsi_debug, gcc too); Fixes: ab483570a13b.
 - 2026-09-30 **kept** [seqlz code simplified, lz4-match codecs dropped](#seqlz-simplified-the-same-bytes-800-lines-less-compressing-4-faster): 1066 lines removed, 259 added; same bytes and tables on three dumps and the 16 KiB corpus. Compress cycles 4% fewer (seqlz-2 23 779 to 22 759, first dump) at the same instructions: code placement. Kernel VM cold reads 0.03 to 0.06 us slower. Code: seqlz_encode(), seqlz_compress(), seqlz_decode() in src/seqlz.c (since split into src/seqlz_compress.c, src/seqlz_decompress.c). Now: Split later in "seqlz.c split in three, as lib/lz4 is". Tables trained again in "The tables trained again: 4% less on one desktop dump". Untried: Retraining token and length tables for the matcher without its step.
 - 2026-09-26 **fixed** [Clang kernel dropped decoder prefetches on x86-64](#a-kernel-built-with-clang-dropped-the-decoders-prefetches-fixed-p99-back-at-gccs): x86-64 kernel builds with -mno-sse; clang then drops __builtin_prefetch: 0 prefetcht0 in seqlz.o vs 36 with gcc, seqlz-2 cold p99 22% and 26% above gcc's. Inline-asm prefetcht0 put clang's p99 within 40 to 91 ns of gcc's. arm64 unaffected. Code: PAGE_LZ_PREFETCH in src/page_lz.h; test kernel_seqlz_prefetch. Now: Inline asm replaced by the kernel's prefetch() plus tools/kernel-port/x86-prefetcht0.patch ("The kernel's prefetch() on x86-64", "The kernel copy's choices", #151); PAGE_LZ_PREFETCH no longer in src/.
-- 2026-09-23 **kept** [Prefetch compressed data before decompression, kernel VM](#zram-prefetch-the-compressed-data-before-decompression): Kernel VM x86-64, cold compressed data: prefetching all its lines took lz4 read p99 from 5600 to 3891 ns; destination prefetch no help. In seqlz-1's backend: p99 5400 to 4440 ns. Also kept: decoder fast path, 5-byte hash, refill below 23 bits. Code: tools/zram-vm/ (run.sh, zram-prefetch.patch, backend_seqlz.c, init.c); now src/zram_seqlz.c, prefetch_lines() in src/seqlz_decompress.c, bench_prefetch_page() in bench/kernel_codecs/zram_codec.h; bench/harness.cpp. Now: clang kernels dropped the prefetches: "A kernel built with clang dropped the decoder's prefetches", "The kernel's prefetch() on x86-64". Literal codes now 10 bits, 5 per refill (SEQLZ_LIT_ROUNDS), 8 streams. Lazy step is level 3. The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). Untried: How often compressed data is cold at a real fault; arm64 little cores; lz4's backend prefetch (4 line change); offsets as a byte stream.
+- 2026-09-23 **kept** [Prefetch compressed data before decompression, kernel VM](#zram-prefetch-the-compressed-data-before-decompression): Kernel VM x86-64, cold compressed data: prefetching all its lines took lz4 read p99 from 5600 to 3891 ns; destination prefetch no help. In seqlz-1's backend: p99 5400 to 4440 ns. Also kept: decoder fast path, 5-byte hash, refill below 23 bits. Code: tools/zram-vm/ (run.sh, zram-prefetch.patch, backend_seqlz.c, init.c); now src/zram_seqlz.c, prefetch_lines() in src/seqlz_decompress.c, bench_prefetch_page() in bench/kernel_codecs/zram_codec.h; bench/harness.cpp. Now: clang kernels dropped the prefetches: "A kernel built with clang dropped the decoder's prefetches", "The kernel's prefetch() on x86-64". Literal codes now 10 bits, 5 per refill (SEQLZ_LIT_ROUNDS), 8 streams. Lazy step is level 3. The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). In the codec's module: [26 Dec](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76). Untried: How often compressed data is cold at a real fault; arm64 little cores; lz4's backend prefetch (4 line change); offsets as a byte stream.
 
 **Phones: Mi 9T, Pixel 9a**
 
+- 2026-12-26 **measurement** [The page's own prefetch in the phone's backend](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76): Mi 9T, 4 KiB cold, prefetch of the page's compressed data in the codec's module, seqlz-1 / 2 / 3: A55 -7.1 / -5.6 / -5.0% (about 1 us), A76 +0.65 / +0.65 / +0.35% (0.03 us), limit was 0.5%; warm within 0.4%. A55 only: same gain, A76 unchanged cold, +0.3 to 0.5% warm. Code: tools/zram-phone/glue-prefetch.patch. Now: current, decision open. Untried: app launches with it.
 - 2026-12-24 **measurement** [Neighbouring pages that come back together](#neighbouring-pages-that-come-back-from-swap-together-on-the-mi-9t-30-of-4-and-105-of-16-in-the-app-that-is-opened-26-and-77-in-the-rest): Mi 9T, 25 apps, 3 runs with seqlz-3. Of blocks wholly in swap the opened app used 3.02 of 4 pages (16 KiB), 5.50 of 8, 10.51 of 16 (64 KiB), the rest of the system 2.64, 4.44, 7.69. Break-even with the PC's fault times for seqlz-2: 2.7 and 9.0. Code: tools/phone-apps/nbr.c, nbr.py, NBR=1 run.sh. Now: current. Untried: large folios on a phone; other codecs.
-- 2026-12-24 **measurement** [Swap-in of 16 and 64 KiB in one fault, prefetch of the next page](#swap-in-of-16-and-64-kib-in-one-fault-13-to-20-times-as-fast-per-page-as-4-kib-for-every-codec-if-all-pages-are-used-the-next-pages-prefetch-not-worth-it): Kernel VM, cold, us per page at 4 / 16 / 64 KiB per fault, desktop dump: lz4 3.36 / 2.14 / 1.75, seqlz-2 4.12 / 2.75 / 2.32, seqlz-3 4.27 / 2.89 / 2.47, zstd 3 6.79 / 5.36 / 4.86. Next page's compressed data prefetched: -1.1 to +1.4% cold, 1 to 5% slower in cache; Mi 9T A76 up to 3% slower, A55 4 to 6% faster with seqlz-2, but no more than the page's own prefetch gives (5 to 7%): not kept. Code: MODE=folio of tools/zram-vm/run.sh, folio.py, tools/zram-phone/prefetch/. Now: current. Untried: the page's own prefetch on in-order cores only, in the backend.
+- 2026-12-24 **measurement** [Swap-in of 16 and 64 KiB in one fault, prefetch of the next page](#swap-in-of-16-and-64-kib-in-one-fault-13-to-20-times-as-fast-per-page-as-4-kib-for-every-codec-if-all-pages-are-used-the-next-pages-prefetch-not-worth-it): Kernel VM, cold, us per page at 4 / 16 / 64 KiB per fault, desktop dump: lz4 3.36 / 2.14 / 1.75, seqlz-2 4.12 / 2.75 / 2.32, seqlz-3 4.27 / 2.89 / 2.47, zstd 3 6.79 / 5.36 / 4.86. Next page's compressed data prefetched: -1.1 to +1.4% cold, 1 to 5% slower in cache; Mi 9T A76 up to 3% slower, A55 4 to 6% faster with seqlz-2, but no more than the page's own prefetch gives (5 to 7%): not kept. Code: MODE=folio of tools/zram-vm/run.sh, folio.py, tools/zram-phone/prefetch/. Now: the page's own prefetch in the backend is measured, [26 Dec](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
+- 2026-12-26 **measurement** [How much more RAM lz4 needs to equal seqlz-3](#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib): Mi 9T, 25 apps, seqlz-3 with 1536 MiB locked against lz4 with 512 to 1152 MiB less locked. Mean launch 647 ms against 939 / 838 / 823 / 755 / 656 / 531 ms at +512 / 640 / 768 / 896 / 1024 / 1152 MiB: equal at +1035 MiB, 95% 920 to 1085. Cold launches and kills not equal at +1152. Code: tools/phone-apps/ram.py. Now: current. Untried: zstd 3 and the other levels; another phone.
 - 2026-12-25 **measurement** [The app test, 20 runs per codec](#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4): Mi 9T, 25 apps, 1536 MiB locked, the 10 runs again and both together. lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3 over 20 runs: cold launches of 48 42.5 / 43.9 / 22.2 / 16.1 / 6.0 / 11.4; kills 231 / 242 / 157 / 128 / 99 / 121; mean launch 1272 / 1297 / 921 / 804 / 682 / 894 ms; kswapd 230 / 223 / 217 / 205 / 199 / 310 s. seqlz-3 against zstd 3 mean launch p = 0.001 in the new runs, <0.001 in all, gap 295 then 129 ms; seqlz-2 and zstd 3 not told apart. Code: tools/phone-apps/. Now: current.
 - 2026-12-24 **measurement** [Why zstd 3 opens apps slower than seqlz-3](#why-zstd-3-opens-apps-slower-than-seqlz-3-on-the-mi-9t-its-time-and-its-bytes-the-bytes-about-a-third-of-it-the-split-not-settled): Mi 9T, app test, 1536 MiB locked. Mean launch seqlz-3 / with zstd's bytes / zstd 3: 605 / 665 / 778 ms, 6 runs each; bytes 0.35 of the gap, 95% 0.04 to 0.87. seqlz-3 / slowed / zstd 3: 675 / 762 / 885 ms, 4 runs, the slowed one not as slow as zstd in the real test. Code: tools/zram-phone/glue-pad.patch, glue-slow.patch, tools/phone-apps/compare.py. Now: current. Untried: zstd with less work memory.
 - 2026-12-24 **measurement** [The app test with 1280 MiB locked](#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123): Mi 9T, 6 runs per codec, lzo / lz4 / seqlz-1 / seqlz-2 / seqlz-3 / zstd 3: mean launch 1115 / 1123 / 845 / 663 / 645 / 751 ms, cold launches of 48 40.2 / 41.8 / 19.3 / 6.3 / 4.7 / 6.3, kswapd 209 / 191 / 198 / 179 / 184 / 266 s. seqlz-3 against zstd 3 mean launch p = 0.012, against seqlz-2 0.69. Flight mode swaps a third as much, codecs alike, not used. Code: tools/phone-apps/. Now: current.
@@ -423,7 +426,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 - 2026-10-16 **measurement** [Pixel 9a, Tensor G4, userspace](#a-current-phone-the-pixel-9a-seqlz-1-as-fast-as-lz4-on-the-big-cores-seqlz-1-and-seqlz-2-14-and-17-times-lz4s-time-on-the-little-one): codecs on the X4, A720 and A520 without root, the Mi 9T's p3 pages; time per page written seqlz-1 4.82 / 5.62 / 21.55 µs against lz4 5.06 / 5.24 / 14.99, seqlz-2 5.54 / 6.56 / 25.23; seqlz-3 at zstd 3's memory in 49% to 54% of its time; hull lzo-rle, seqlz-1, seqlz-2, seqlz-3, zstd 3 on every core. The cycle counter does not run there, the harness uses steady_clock. Code: tools/phone-cores.sh, tools/plot-cores.py, bench/harness.cpp. Now: current. Untried: zram in its kernel, its own pages.
 - 2026-10-06 **not kept** [A55 write profile and decoder code prefetch](#the-a55-again-the-write-as-on-4-october-the-decoders-code-prefetched-for-cold-reads-not-kept): A55 compress cycles per page: lz4 30 032, seqlz-1 42 298, seqlz-2 47 776; pointer index in code_literals() same cycles. Prefetching the decoder's code: A55 cold -1.66 µs [-4.09, +0.51], warm reads +0.09 to +0.37 µs, A76 only slower. Not kept. Code: code_literals(); prefetch of seqlz_decode/decode_literals code (variants, not merged). Now: "The matcher without its step back" (15 Oct) removed the backward step at levels 1 and 2, part of the 9.6% the profile counted after a hit. Untried: Section says nothing new to try in C for the write; most of the 10.6 µs cold-read gap to lz4 stays unexplained.
 - 2026-10-06 **measurement** [Numbers with bit order and per-core token prefetch](#the-numbers-again-with-the-bit-order-and-the-token-tables-prefetch-cold-reads-on-the-a76-3-µs-faster): Mi 9T, three modules: MSB-first plus token prefetch on in-order cores reads cold 3.0 µs faster on the A76 (13.49 to 10.43), 6.2 µs at p99; compressed-data prefetch makes A55 warm reads 2.2 µs faster. VM: seqlz-2 1055.3 bytes per page. Code: tools/plot-devices.py, docs/plots/devices.svg. Now: VM numbers replaced by "The numbers again on 14th October". Per-core prefetch replaced (#152). Phone runs since 8 Oct use one codec per process and BUS=1 ("Less noise on the phone").
-- 2026-10-06 **kept** [Phone module prefetches the compressed data](#7-the-phones-module-did-not-prefetch-the-compressed-data-23-µs-faster-warm-reads-on-the-a55): Prefetching the compressed data in the Mi 9T module: A55 warm reads 2.3 µs faster (15%), cold p99 4.5 µs; page prefetch costs the A76 2 µs cold. Same prefetch gives lz4 nothing (A76 6.77 vs 6.80 µs). Every earlier phone number lacks it. Code: src/zram_seqlz.c (PC backend); ~/opt/mi9t-kernel/seqlz-mod/seqlz_crypto_glue.c (phone module). Now: Phone module prefetches the compressed data since ("The numbers again, with the bit order"). Its per-core token prefetch replaced by prefetch on every core (#152). The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec).
+- 2026-10-06 **kept** [Phone module prefetches the compressed data](#7-the-phones-module-did-not-prefetch-the-compressed-data-23-µs-faster-warm-reads-on-the-a55): Prefetching the compressed data in the Mi 9T module: A55 warm reads 2.3 µs faster (15%), cold p99 4.5 µs; page prefetch costs the A76 2 µs cold. Same prefetch gives lz4 nothing (A76 6.77 vs 6.80 µs). Every earlier phone number lacks it. Code: src/zram_seqlz.c (PC backend); ~/opt/mi9t-kernel/seqlz-mod/seqlz_crypto_glue.c (phone module). Now: Phone module prefetches the compressed data since ("The numbers again, with the bit order"). Its per-core token prefetch replaced by prefetch on every core (#152). The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). In the codec's module: [26 Dec](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
 - 2026-10-05 **measurement** [Six PC-made choices measured on the Mi 9T](#six-choices-made-on-the-pc-measured-on-the-phone-the-token-table-and-the-prefetches-matter-the-rest-does-not): Each variant a module in the Mi 9T kernel, second phone dump. Noise: the same source built twice differs 0.66 µs per page written on the A76; the A55 moves up to 3.6 µs between rounds. Only A76 differences above about 1 µs count. Code: ~/opt/mi9t-kernel/mkvar.sh (one module per variant), zramphone. Now: Noise cut by "Less noise on the phone: one codec per process" (8 Oct) to 0.11 µs (A55) and 0.06 µs (A76) write spread. Byte numbers predate later table retrains.
 - 2026-10-05 **measurement** [App launches on the phone by codec](#apps-on-the-phone-with-the-same-ram-no-cold-launch-in-6-runs-of-seqlz-54-in-3-runs-of-lz4): Mi 9T, 25 apps, 3 runs each, rounds 2 to 4. Same 2.5 GiB disksize: cold launches lz4 24, seqlz-1 18, seqlz-2 3, zstd 6. Same RAM: 0 for seqlz-1, seqlz-2, zstd, 54 for lz4; mean launch seqlz-1 470 vs lz4 624 ms. Code: tools/phone-apps/ (setup.sh, swapbench.sh); PR #65 (commit 6ee57d8). Now: Spread measured in "The app test's spread": cold launches move 51% to 173% between runs, zram memory 2.3% to 3.3%; again 22 Dec with today's seqlz-2 ([again](#the-app-test-again-with-todays-seqlz-2-32-cold-launches-in-3-runs-against-132-of-lz4-as-many-apps-kept-as-zstd-3-for-37-less-kswapd-time)), 23 Dec with 10 runs per codec ([10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)). Untried: seqlz-1 vs seqlz-2: 5 runs cannot tell 6% of RAM apart (cold launches p = 0.33).
 - 2026-10-04 **measurement** [seqlz-1 in the Mi 9T's own kernel](#in-the-phones-own-kernel-cold-reads-on-the-little-core-cost-seqlz-fast-9-µs-more-than-lz4): zram on Linux 4.14, 19 752 pages of the second phone dump: mem_used seqlz-1 19.6 MB, lz4 25.8, lzo 24.1. A55 cold read p50 54.3 vs 45.2 µs (p99 +11.4); A76 within 1.1 to 1.2x lz4. Smaller tables, fewer prefetches: not kept. Code: crypto module built against MiCode phoenix-r-oss 4.14.180, NDK r21e clang 9; PR #65 (commit dbe0836). Now: Revisited in "Six choices made on the PC" (items 1 token table, 4 prefetching, 7 the module lacked the compressed-data prefetch) and "The A55 again". Untried: Fewer table bytes need shorter token codes, a format change.
@@ -3720,7 +3723,7 @@ Two causes for the kernel's extra, measured, neither is it:
 
 ## Swap-in of 16 and 64 KiB in one fault: 1.3 to 2.0 times as fast per page as 4 KiB for every codec if all pages are used, the next page's prefetch not worth it
 
-Status: measurement, 2026-12-24. Now: current.
+Status: measurement, 2026-12-24. Now: current; its open point, the page's own prefetch in the backend, is [measured](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
 
 *What helps every codec, outside the codec? Two ideas: several pages per page fault, which Linux does
 since 6.12 with large folios on zram (242d12c98174, off by default), and a prefetch of the next page's
@@ -3795,7 +3798,7 @@ prefetcher follows; `seqlz` and `zstd` read several streams at once, which the A
 into the L2 cache instead of the L1 is within 1.1 points of these cold. The module looks the page's object up
 a second time to prefetch it, which the backend would not, so the page's own prefetch is worth a bit more than
 these numbers. The A55's 5 to 7% for the page itself is open: the backend could prefetch its compressed data on in-order cores, as item 7
-of "Six choices made on the PC" had it; `zram-phone/glue.c` and the kernel copy have no such prefetch today.
+of "Six choices made on the PC" had it; `zram-phone/glue.c` and the kernel copy have no such prefetch today. Measured there on 26 Dec: [the page's own prefetch](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
 
 Not measured: a swap-in of large folios on a phone; what it does to memory, a fault of 64 KiB brings back
 pages nobody asked for; folios with more than one reader. The module's first version crashed the phone:
@@ -3805,6 +3808,45 @@ pages nobody asked for; folios with more than one reader. The module's first ver
 MODE=folio ALGOS=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=4 tools/zram-vm/run.sh <linux tree> <corpus> >log
 tools/zram-vm/folio.py log
 tools/zram-phone/prefetch/phone.sh   # its header has the steps
+```
+
+## The page's own prefetch in the phone's backend: a cold swap-in 5 to 7% faster on the A55, 0.6% slower on the A76
+
+Status: measurement, 2026-12-26. Now: current, not in the backend, decision open.
+
+*Should zram's backend prefetch a page's compressed data before it decodes it? On the Mi 9T's A55 a cold swap-in gets 4.9 to 7.1% faster, about
+1 µs. On the A76 it gets 0.6% slower, 0.03 µs. The limit set before the run was 0.5% there, so on every core it narrowly fails. With a check for the A55 it passes, but then the backend looks at
+the core on every page. Neither is in the backend, the decision is open.* Code: `tools/zram-phone/glue-prefetch.patch`, `tools/zram-phone/prefetch/`.
+
+It is the open point of [Swap-in of 16 and 64 KiB in one fault](#swap-in-of-16-and-64-kib-in-one-fault-13-to-20-times-as-fast-per-page-as-4-kib-for-every-codec-if-all-pages-are-used-the-next-pages-prefetch-not-worth-it). There the zram module did the prefetch and looked the object up a second time. Here the codec's
+module does it at the start of its decompress call, for every 64-byte line of the compressed data, as a backend would.
+
+**Setup** as there: 6000 pages of p3 in 375 regions of 64 KiB, 2 rounds, 5 passes in random order, 26 Dec, A76 at 2208 MHz, A55 at 1804.8 MHz. Every page came back equal. The
+rule: worth it on every core if the A55 is at least 3% faster and the A76 at most 0.5% slower cold and 1% warm, `seqlz-2` at 4 KiB first. In µs per page without a prefetch, and the change with it in %, round 1 / round 2:
+
+| | `seqlz-1` | `seqlz-2` | `seqlz-3` |
+| --- | ---: | ---: | ---: |
+| A55, 4 KiB, cold, none | 14.71 µs | 17.35 µs | 21.82 µs |
+| on every core | -7.0 / -7.1 | -5.6 / -5.5 | -4.9 / -5.1 |
+| on the A55 only | -7.0 / -7.1 | -5.6 / -5.6 | -5.1 / -5.2 |
+| A76, 4 KiB, cold, none | 4.19 µs | 4.81 µs | 5.52 µs |
+| on every core | +0.5 / +0.8 | +0.4 / +0.9 | +0.0 / +0.7 |
+| on the A55 only | -0.2 / +0.2 | +0.0 / -0.1 | -0.3 / -0.1 |
+| A55, 64 KiB, cold, none | 11.94 µs | 14.37 µs | 18.53 µs |
+| on every core | -8.3 / -8.2 | -6.3 / -6.7 | -5.8 / -6.3 |
+| A76, 64 KiB, cold, none | 3.66 µs | 4.23 µs | 4.90 µs |
+| on every core | +0.8 / +0.5 | +0.5 / +0.5 | +0.6 / +0.6 |
+
+The controls, the same read without a prefetch twice more, are within 0.4% of it. Warm, the prefetch on every core is within 0.4% on both cores. The check for the A55 alone costs the
+A76 0.3 to 0.5% warm.
+
+For a phone the gain on the little core is about 30 times the loss on the big one, per cold swap-in. In the x86 VM the page's own prefetch made `seqlz-2` 1.2% faster at 4 KiB (24 Dec).
+
+Not measured: app launches with it; which core does the swap-ins of an app that is opened; newer cores.
+
+```sh
+git apply tools/zram-phone/glue-prefetch.patch    # then tools/zram-phone/build.sh; the steps are in prefetch/phone.sh
+MODULE=seqlz_pfg CODECS="seqlz-pfg-1 seqlz-pfg-2 seqlz-pfg-3" sh phone.sh    # on the phone
 ```
 
 ## Neighbouring pages that come back from swap together on the Mi 9T: 3.0 of 4 and 10.5 of 16 in the app that is opened, 2.6 and 7.7 in the rest
@@ -3846,9 +3888,49 @@ is why the app stands first. `seqlz-3` was the only codec.
 A first run is not counted: `nbr` then kept an entry for every page of each 2 MiB, 220 MB locked during a
 launch, and 32 of the launches were cold. It keeps the swapped pages only since, 13 to 14 MB.
 
+## How much more RAM `lz4` needs to open apps as fast as `seqlz-3` on the Mi 9T: about 1 GiB, 95% 920 to 1085 MiB
+
+Status: measurement, 2026-12-26. Now: current.
+
+*What is `seqlz-3` worth in RAM? `lz4` gets more and more of it until it launches the 25 apps as fast as `seqlz-3`. That takes
+1035 MiB, 95% interval 920 to 1085. Even with 1152 MiB more it still has more cold launches, 6.5 of 48 against 4.2.* Code: `HOG=<MiB> tools/phone-apps/run.sh`, `tools/phone-apps/ram.py`.
+
+**Setup** as for [the 20 runs](#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4), same modules and disksizes, 18:56 on 25 Dec to 08:26 on 26 Dec. `seqlz-3` runs with 1536 MiB locked by `hog`, `lz4` with less, so it has the
+difference as more RAM. The rules were written down before the first run: +512 to +896 MiB in 6 repetitions, and if `lz4` is still slower at +896, 4 more with +1024
+and +1152, which have `seqlz-3` runs of their own. That was the case.
+
+| mean of the runs | `seqlz-3` | `lz4` +512 | +640 | +768 | +896 | +1024 | +1152 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| runs | 10 | 6 | 6 | 6 | 6 | 3 | 4 |
+| all launches, mean | 647 ms | 939 ms | 838 ms | 823 ms | 755 ms | 656 ms | 531 ms |
+| range of the runs | 583-687 | 815-1078 | 613-1022 | 534-935 | 581-880 | 571-728 | 489-564 |
+| all launches, median | 573 ms | 813 ms | 735 ms | 720 ms | 634 ms | 576 ms | 449 ms |
+| cold launches of 48 | 4.2 | 32.2 | 27.3 | 27.0 | 21.3 | 15.3 | 6.5 |
+| processes killed or died | 101 | 192 | 168 | 173 | 152 | 134 | 104 |
+| kswapd CPU | 198 s | 155 s | 138 s | 132 s | 119 s | 107 s | 95 s |
+| mean launch, `lz4` minus `seqlz-3` | | +281 ms | +180 ms | +165 ms | +97 ms | +9 ms | -100 ms |
+
+The last row compares runs of the same repetitions. The 1035 MiB are where straight lines between its values reach 0, the interval is a bootstrap over
+the repetitions. The median launch gives 1052 MiB, 890 to 1084. Cold launches and kills do not get to `seqlz-3`'s numbers within the range, the lower ends of their intervals
+are 1139 and 1147 MiB.
+
+**Why so much.** In the 20 runs zram took about the same RAM with both codecs, 667 and 686 MiB, but held 2982 MiB of pages with `seqlz-3` and 2122 MiB with
+`lz4`, 860 MiB less. So most of it is the denser pages. The disksizes differ by codec to get there, and `lz4` keeps the one it had with 1536 MiB locked.
+
+**Hung launches.** `lz4` at +1024 hung once, on Photos, and its repeat did not count either, so that cell has 3 runs. With the hung run in its place the result is
+1012 MiB, 893 to 1072.
+
+Not measured: more runs at +1024 and +1152, `lz4`'s runs spread a lot; another phone, other apps. The RAM is taken by a locked process, so it is not a phone with more memory
+chips. `zstd` 3 and the other levels were not tried.
+
+```sh
+HOG=640 ALGOS=lz4 REPS=1 RESULTS=results-ram/lz4-640 tools/phone-apps/run.sh   # and so on, the cells in turns
+tools/phone-apps/ram.py results-ram seqlz-main-3-1536 1-6 7-10
+```
+
 ## The app test with 20 runs per codec: 6.0 cold launches of 48 with `seqlz-3`, 11.4 with `zstd` 3, 16.1 with `seqlz-2`, 43.9 with `lz4`
 
-Status: measurement, 2026-12-25. Now: current.
+Status: measurement, 2026-12-25. Now: current; in RAM the lead of `seqlz-3` over `lz4` is [about 1 GiB](#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib).
 
 *Do the results of [the 10 runs](#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4) come again? Yes, 10 more runs per codec have the same order: `seqlz-3`
 opens apps faster than `zstd` 3 (p = 0.001) and `seqlz-2` (p = 0.019), and all levels are far ahead of `lz4` and `lzo`. The gap to `zstd` 3 is smaller than
@@ -4877,7 +4959,7 @@ the copies behind them cost more than the branches they save. As they are.
 
 ### 7. The phone's module did not prefetch the compressed data: 2.3 µs faster warm reads on the A55
 
-Status: kept, 2026-10-06. Now: Phone module prefetches the compressed data since ("The numbers again, with the bit order"). Its per-core token prefetch replaced by prefetch on every core (#152). The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec).
+Status: kept, 2026-10-06. Now: Phone module prefetches the compressed data since ("The numbers again, with the bit order"). Its per-core token prefetch replaced by prefetch on every core (#152). The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). In the codec's module: [26 Dec](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
 
 zram's backend for `seqlz` on the PC, `src/zram_seqlz.c`, prefetches the compressed data from its
 second line on and the page it decodes into, before `seqlz_decode()`, as "zram: prefetch the compressed
@@ -6890,7 +6972,7 @@ any of it is written.
 
 ## zram: prefetch the compressed data before decompression
 
-Status: kept, 2026-09-23. Now: clang kernels dropped the prefetches: "A kernel built with clang dropped the decoder's prefetches", "The kernel's prefetch() on x86-64". Literal codes now 10 bits, 5 per refill (SEQLZ_LIT_ROUNDS), 8 streams. Lazy step is level 3. The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec).
+Status: kept, 2026-09-23. Now: clang kernels dropped the prefetches: "A kernel built with clang dropped the decoder's prefetches", "The kernel's prefetch() on x86-64". Literal codes now 10 bits, 5 per refill (SEQLZ_LIT_ROUNDS), 8 streams. Lazy step is level 3. The next page's data too, and the Mi 9T's A55 and A76: "Swap-in of 16 and 64 KiB in one fault" (24 Dec). In the codec's module: [26 Dec](#the-pages-own-prefetch-in-the-phones-backend-a-cold-swap-in-5-to-7-faster-on-the-a55-06-slower-on-the-a76).
 
 *A zram change for every codec, not a format. In the kernel, with cold compressed data, `lz4`'s p99 read
 latency is 30% lower.* Code: `tools/zram-vm/`, `run.sh <linux tree> <corpus>`.

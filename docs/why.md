@@ -104,7 +104,9 @@ With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn
 The runs are two series of 10, and in both `seqlz-3` launches faster than `zstd` 3, by 295 ms (p = 0.010) and by 129 ms (p = 0.001). So the order is
 safe, the size of the gap is not. For the cold launches the lead is weaker (p = 0.051 over all runs, 0.26 in the second series alone). `seqlz-2` and
 `zstd` 3 can't be told apart in the launch time (p = 0.17) or in the apps kept. With 256 MiB less locked `seqlz-3` is no better than `seqlz-2`
-([1280 MiB](explored-designs.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). It is one
+([1280 MiB](explored-designs.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). To launch
+the apps as fast as `seqlz-3`, `lz4` needs 1035 MiB more RAM, 95% interval 920 to 1085, and still has more cold launches
+([RAM](explored-designs.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)). It is one
 phone, and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up as apps
 kept, not by how much on another phone.
 

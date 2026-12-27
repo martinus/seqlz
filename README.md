@@ -27,7 +27,9 @@ I launched 25 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `lz4` 4
 start the app from scratch, because Android had closed it. With `seqlz-3` it was 6, and with `zstd` 11. That
 also makes the average launch faster: 0.7 s with `seqlz-3`, 1.3 s with `lz4` and 0.9 s with `zstd`
 ([app test](docs/explored-designs.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
-These are means of 20 runs per codec, and the phone was busy with them for 41 hours.
+These are means of 20 runs per codec, and the phone was busy with them for 41 hours. I also gave `lz4` more and more RAM
+until it launched the apps as fast as `seqlz-3`. That took about 1 GiB
+([RAM test](docs/explored-designs.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)).
 
 <img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 25 apps launched in turn, shorter is better, with a dot per run. Cold launches of 48: lzo 42.5, lz4 43.9, seqlz-1 22.2, seqlz-2 16.1, seqlz-3 6.0, zstd 3 11.4. Mean time of all launches: lzo 1272 ms, lz4 1297, seqlz-1 921, seqlz-2 804, seqlz-3 682, zstd 3 894.">
 
@@ -72,7 +74,7 @@ four zram dumps of a phone and a desktop. The time is one swap-out plus 0.73 swa
 phone in daily use ([the
 run](docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
 The app launches are the mean of 20 runs on the Mi 9T, with 1.5 GiB of its RAM locked. The kernel
-build is with 1280 MiB, on 16 CPUs of the same Ryzen at 3.6 GHz. All of it is from 22nd to 25th December 2026.
+build is with 1280 MiB, on 16 CPUs of the same Ryzen at 3.6 GHz. All of it is from 22nd to 26th December 2026.
 
 <img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 to seqlz-3 lie between lz4 and zstd 3 in time; seqlz-3 stores less than zstd 3, in less time. A dashed line joins lz4 and the three levels, the codecs with the lowest score for some exchange rate of bytes against time.">
 
