@@ -106,7 +106,7 @@ static int seqlz_zcomp_decompress(struct zcomp_params *params,
 		return -EINVAL;
 	/*
 	 * In a swap-in the compressed page is often no longer in the cache.
-	 * Asking for all of its lines at once lets the misses overlap.
+	 * Asking for its lines all at once lets the misses overlap.
 	 */
 	for (i = 0; i < req->src_len; i += L1_CACHE_BYTES)
 		prefetch(req->src + i);

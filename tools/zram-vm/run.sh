@@ -9,15 +9,13 @@
 # written with mode 600 and deleted at the end, like the corpus it contains private data. MODE=swap
 # measures zram as swap instead, the whole page fault of a swap-out and a swap-in (init.c). MODE=folio
 # measures swap with folios of 4, 16 and 64 KiB and the prefetch of the next page's compressed data;
-# folio.py makes a table of its output, needs a tree with zs_obj_read_sg_begin(). KARGS adds to the
-# kernel command line, e.g. KARGS=zram.zram_prefetch=8, without which the backend of a VARIANTS
-# checkout from before 27 Dec 2026 does not prefetch the compressed page, as today's does. BOOTS=n
-# boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a
-# line "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be
-# off by 18%. seqlz-score takes the mean over the boots. VARIANTS="name=dir[:cflags] ..." adds more
-# builds of seqlz as backends <name>-1 to <name>-3, from <dir>/src, e.g. another worktree, with
-# cflags after its -O3, e.g. VARIANTS="o2=.:-O2 le16=../other": variants compared within one boot,
-# the codecs taking turns.
+# folio.py makes a table of its output, needs a tree with zs_obj_read_sg_begin(). KARGS adds
+# to the kernel command line, e.g. KARGS=zram.zram_warm=2, see zram-prefetch.patch. BOOTS=n
+# boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a line
+# "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be off by
+# 18%. seqlz-score takes the mean over the boots. VARIANTS="name=dir[:cflags] ..." adds more builds of
+# seqlz as backends <name>-1 to <name>-3, from <dir>/src, e.g. another worktree, with cflags after its
+# -O3, e.g. VARIANTS="o2=.:-O2 le16=../other": variants compared within one boot, the codecs taking turns.
 # PORT=1 builds seqlz as tools/kernel-port/port.py writes it into the tree, the kernel's own copy, with
 # its backend seqlz and the level as zram's parameter, e.g. ALGOS=lz4,seqlz:2.
 # ALGOS with wkdm adds WKdm, the page compressor of Wilson and Kaplan, Apple's C version downloaded from

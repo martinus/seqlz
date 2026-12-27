@@ -13,15 +13,16 @@
 # waits up to 5 minutes for 45 C. The clocks are set back at the end, also after an error.
 cd "$(dirname "$0")" || exit 1
 Q=/data/local/tmp/seqlz; saved=""
+own_pf() { for p in /sys/module/seqlz_*/parameters/pf; do [ -e $p ] && echo $1 > $p; done; }
 restore() {
   for x in $saved; do set -- $(echo $x | tr , ' '); echo $2 > $1/scaling_governor; echo $4 > $1/scaling_max_freq; echo $3 > $1/scaling_min_freq; echo $4 > $1/scaling_max_freq; done
-  echo 1 > /sys/block/zrampf0/reset 2>/dev/null; rmmod zrampf; [ -z "$MODULE" ] || rmmod $MODULE; rm -f pages; echo RESTORED
+  echo 1 > /sys/block/zrampf0/reset 2>/dev/null; rmmod zrampf; [ -z "$MODULE" ] || rmmod $MODULE; own_pf 1; rm -f pages; echo RESTORED
 }
 trap restore EXIT
 for m in lz4_compress lz4 seqlz_crypto xxhash zstd_compress zstd_decompress zstd; do insmod $Q/$m.ko 2>/dev/null; done
 [ -z "$MODULE" ] || insmod ./$MODULE.ko || exit 1
 # the codecs' own prefetch off, else "off" would have it; pfread switches $MODULE's
-for p in /sys/module/seqlz_*/parameters/pf; do [ -e $p ] && echo 0 > $p; done
+own_pf 0
 insmod ./zrampf.ko || { dmesg | tail -5; exit 1; }
 cat /sys/block/zrampf0/comp_algorithm
 for cc in 7:2208000 2:1804800; do

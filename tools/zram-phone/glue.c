@@ -12,28 +12,23 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 
-#include <asm/cputype.h>
-
 #include "seqlz.h"
 
 /*
  * The page's compressed data prefetched before it is decoded, as the kernel's
- * backend does (../kernel-port/backend_seqlz.c): 1 on every core, 0 not, 2 on
- * the A55 only. prefetch/pfread.c switches it.
+ * backend does (../kernel-port/backend_seqlz.c). pf=0 is without it,
+ * prefetch/pfread.c switches it.
  */
-static int q_pf = 1;
-module_param_named(pf, q_pf, int, 0644);
+static bool q_pf = true;
+module_param_named(pf, q_pf, bool, 0644);
 
 static void q_prefetch(const u8 *src, unsigned int slen)
 {
-	int what = READ_ONCE(q_pf);
 	unsigned int i;
 
-	/* 0x805 is the part number of Qualcomm's A55 */
-	if (!what || (what == 2 && read_cpuid_part_number() != 0x805))
-		return;
-	for (i = 0; i < slen; i += 64)
-		prefetch(src + i);
+	if (READ_ONCE(q_pf))
+		for (i = 0; i < slen; i += 64)
+			prefetch(src + i);
 }
 
 /*
@@ -77,9 +72,10 @@ static int q_decompress(struct crypto_tfm *tfm, const u8 *src,
 {
 	struct q_ctx *c = crypto_tfm_ctx(tfm);
 
+	if (*dlen < SEQLZ_BLOCK_SIZE)
+		return -EINVAL;
 	q_prefetch(src, slen);
-	if (*dlen < SEQLZ_BLOCK_SIZE ||
-	    seqlz_decompress(src, slen, dst, c->scratch))
+	if (seqlz_decompress(src, slen, dst, c->scratch))
 		return -EINVAL;
 	*dlen = SEQLZ_BLOCK_SIZE;
 	return 0;

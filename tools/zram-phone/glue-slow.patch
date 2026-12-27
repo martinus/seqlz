@@ -1,6 +1,6 @@
 --- a/tools/zram-phone/glue.c
 +++ b/tools/zram-phone/glue.c
-@@ -8,7 +8,9 @@
+@@ -8,12 +8,29 @@
  #include <linux/crypto.h>
  #include <linux/init.h>
  #include <linux/module.h>
@@ -9,8 +9,6 @@
 +#include <linux/smp.h>
  #include <linux/slab.h>
  #include <linux/vmalloc.h>
- 
-@@ -16,6 +18,21 @@
  
  #include "seqlz.h"
  
@@ -31,8 +29,8 @@
 +
  /*
   * The page's compressed data prefetched before it is decoded, as the kernel's
-  * backend does (../kernel-port/backend_seqlz.c): 1 on every core, 0 not, 2 on
-@@ -56,6 +73,7 @@
+  * backend does (../kernel-port/backend_seqlz.c). pf=0 is without it,
+@@ -51,6 +68,7 @@
  	len = seqlz_compress_block(&c->st, src, dst, *dlen, level);
  	if (!len)
  		return -EINVAL;
@@ -40,9 +38,9 @@
  	*dlen = len;
  	return 0;
  }
-@@ -81,6 +99,7 @@
- 	if (*dlen < SEQLZ_BLOCK_SIZE ||
- 	    seqlz_decompress(src, slen, dst, c->scratch))
+@@ -77,6 +95,7 @@
+ 	q_prefetch(src, slen);
+ 	if (seqlz_decompress(src, slen, dst, c->scratch))
  		return -EINVAL;
 +	q_spin(r_big, r_little);
  	*dlen = SEQLZ_BLOCK_SIZE;
