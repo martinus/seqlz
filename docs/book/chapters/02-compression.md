@@ -204,7 +204,7 @@ full one.
 
 Other coders can use fractions of a bit, e.g. the one that `zstd` uses for its sequences. Their decoders do
 more work for each symbol. For seqlz it would not pay: on real pages Huffman codes are within 0.3% of the entropy
-([explored-designs.md, "How tight the bits are"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#how-tight-the-bits-are-ans-would-give-03-at-most-the-offsets-have-2-16-literal-tables-01-to-2)).
+([explored-designs.md, "How tight the bits are"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#how-tight-the-bits-are-ans-would-give-03-at-most-the-offsets-have-2-16-literal-tables-01-to-2)).
 
 ### One symbol for the whole sequence
 
@@ -409,7 +409,7 @@ priced them in several ways:
   </g>
 </svg>
 </div>
-<figcaption>The same matches, priced in four formats, on the zram pages of a desktop. The codes are fitted to the pages they are measured on, so these are optimistic numbers (<a href="https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#where-the-ratio-of-zstd-comes-from">explored-designs.md, "Where the ratio of zstd comes from"</a>).</figcaption>
+<figcaption>The same matches, priced in four formats, on the zram pages of a desktop. The codes are fitted to the pages they are measured on, so these are optimistic numbers (<a href="https://github.com/martinus/seqlz/blob/main/docs/explored-designs/other-codecs.md#where-the-ratio-of-zstd-comes-from">explored-designs.md, "Where the ratio of zstd comes from"</a>).</figcaption>
 </figure>
 
 The largest step is not better matches and not the literals. It is just writing the sequences down in short codes. This is also
@@ -433,8 +433,8 @@ for all sequences. `lz4`'s format needs {{ch02.lz4.bytes}} bytes besides the sam
 
 Fixed codes are a bet that other pages look like those they were trained on. On the project's own pages, codes
 fitted to each set of pages would be about 25 bytes per page better, most of it on the desktop
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#how-tight-the-bits-are-ans-would-give-03-at-most-the-offsets-have-2-16-literal-tables-01-to-2)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#how-tight-the-bits-are-ans-would-give-03-at-most-the-offsets-have-2-16-literal-tables-01-to-2)).
 On pages from other programs and devices that the training never saw, tables of their own would save about
 1%
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 So far the bet looks good. A workload that looks like none of them was not measured.

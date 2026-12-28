@@ -174,7 +174,7 @@ There were two other ways to do this:
   zswap, another user of compression in the kernel, has only one page.
 
 With both ends, any buffer works. If the two meet, the page does not fit, and the caller gets a 0
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-into-a-buffer-of-any-size-the-bitstream-from-the-back-the-same-bytes-in-zram-writes-2-faster-in-the-vm-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#the-compressor-into-a-buffer-of-any-size-the-bitstream-from-the-back-the-same-bytes-in-zram-writes-2-faster-in-the-vm-kept)).
 @end
 @more {#ch-encoder--room-check} Why 32 bytes of room, and what this costs
 The two ends must never overwrite each other. So before each sequence there has to be enough room for
@@ -351,7 +351,7 @@ of room, and the encoder would write over its own data.
 
 The first version had exactly this bug. Two pages out of a phone sample could not be decompressed any
 more, and the test that compresses into buffers of any size failed
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
 @end
 
 @@ 187-196
@@ -480,7 +480,7 @@ on all the pages that get no deltas. This was most of the work.
 
 Now nothing has to be moved. Level 3 writes 4% faster on the phone, and a few pages in 20 000 do not get
 their deltas because of the room
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3s-records-behind-the-literals-not-between-them-level-3-writes-42-faster-on-the-mi-9ts-a76-and-20-on-its-a55-002-bytes-per-page-more-kept)).
 @end
 
 @@ 246-255

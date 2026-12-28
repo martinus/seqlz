@@ -341,12 +341,12 @@ How much it is worth depends on the CPU. A small core waits for each miss, so th
 largest improvements](#ch-decisions--prefetch). A large core can look ahead by itself, and for some time
 only the small ones did the prefetch. Later it was measured again and made no difference there, so now
 all cores do it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
 
 ::: why 8 lines per round, not 1
 A simple loop would be: prefetch, add 64, compare, jump back. So of four instructions one does the work.
 With 8 prefetches in a row it's 8 of 11. On the small core this can be measured
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
 :::
 @end
 

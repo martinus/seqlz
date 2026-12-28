@@ -42,7 +42,7 @@ fuzzers](#ch-zram-glue--fuzzing)).
 @more {#ch-literals-dec--cost-read} What coded literals cost when a page is read
 There are two parts. One is for each literal: a lookup, a store, and a shift, about 8 instructions. A
 large core does several of these at once, a small one does not
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
 
 The other part is the same for all pages: getting 2 KiB of table into the cache, and copying each
 literal a second time from the buffer into the page. For a page with few literals this is most of the
@@ -51,7 +51,7 @@ cost. So the compressor codes them only if [it saves enough](#ch-literals-enc--5
 Could the second copy be avoided, by decoding the literals directly into the page? One can put them at
 the end of the page, and the loop then writes the page from the front. This works, and saves the buffer.
 But for 4 KiB pages it was a bit slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#16-kib-pages-tuned-c5-does-not-hold-the-literals-in-the-page-would-fix-it-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/16k-pages.md#16-kib-pages-tuned-c5-does-not-hold-the-literals-in-the-page-would-fix-it-not-kept)).
 @end
 @intro 3
 Level 3 can send its own table with the page. Then it has to be built before the first literal can be
@@ -285,7 +285,7 @@ either adds a code, and there is only room for 1024, or skips at least one byte,
 The first version had a lookup for each symbol, then sorted the bytes by length, then wrote the table.
 Now there are buckets instead of the sorting, two symbols are decoded with one lookup, and nearly all
 checks have moved out of the loop. All together, building a table takes about a third less time
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept)).
 @end
 
 @@ 245-262
@@ -402,7 +402,7 @@ call this.
 Most of the code works with the 8 streams as arrays, because it is short and easy to read. Only the main
 loop has everything in single variables, `b0` to `b7`. With an array the compiler wants to store each
 change back into memory. This is not nice to look at, but it makes a difference
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
 @end
 
 @@ 404-422
@@ -434,7 +434,7 @@ streams the CPU has nothing to do for some of that time. With 8 it is busy.
 
 The price is the header. 8 sizes and 8 partly used bytes at the end are a few bytes more than for 4. It
 was tried several times, also on the phone. 4 streams save 1 to 3 bytes per page, but the PC gets slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
 @end
 
 @@ 474-516

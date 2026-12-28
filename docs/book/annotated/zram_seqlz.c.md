@@ -53,7 +53,7 @@ struct bench_codec {   /* struct zcomp_ops */
 Why are there two kinds of contexts, one for writing and one for reading? At first zram had only one for
 both. But some compressors need a lot of memory for one direction and little for the other. A series of
 patches from October 2026 splits them. It isn't merged yet, but the benchmarks already do it like this
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zrams-contexts-split-into-compression-and-decompression-the-same-time-in-the-vm-the-same-memory-for-seqlz)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zrams-contexts-split-into-compression-and-decompression-the-same-time-in-the-vm-the-same-memory-for-seqlz)).
 @end
 @more {#ch-zram-glue--port} How seqlz gets into the kernel
 The kernel needs its own copy of the files, together with a Makefile, a configuration option,
@@ -393,7 +393,7 @@ the kernel [it's an error](book:#ch-zram-glue--backend-params).
 @more {#ch-zram-glue--head} Couldn't a dictionary have better tables?
 That was the idea once. Someone could train tables with the pages from their own phone, and give them to
 zram. But when it was measured, this [saved too
-little](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are).
+little](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are).
 So the tables are fixed, and this has a big advantage: a page can always be read, and nobody has to know
 with which tables it was written.
 @end
@@ -445,11 +445,11 @@ decoder reads in many places at once: the literals, the sequences, and with code
 it could help to tell it in advance.
 
 It was tried in the kernel. For the compressed page it was clearly faster, for `lz4` as well
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
 But this would be a change in zram, and not in seqlz.
 
 For the page that is *written*, it didn't help. On the phone's large core it even made things slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#7-the-phones-module-did-not-prefetch-the-compressed-data-23-µs-faster-warm-reads-on-the-a55)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#7-the-phones-module-did-not-prefetch-the-compressed-data-23-µs-faster-warm-reads-on-the-a55)).
 @end
 
 @@ 79-88

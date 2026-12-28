@@ -126,7 +126,7 @@ The instruction is `prefetcht0`. It came with SSE, although it uses no SSE regis
 compiled without SSE. gcc then still emits the instruction. clang does not, and it does not tell you
 either: the prefetch is just gone. The code is correct, all tests pass, and the slowest reads take 24%
 longer
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-kernel-built-with-clang-dropped-the-decoders-prefetches-fixed-p99-back-at-gccs)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#a-kernel-built-with-clang-dropped-the-decoders-prefetches-fixed-p99-back-at-gccs)).
 
 A kernel built with clang has the same problem, and not only for seqlz. So the fix belongs into the
 kernel, and there is a small patch for it, `tools/kernel-port/x86-prefetcht0.patch`. The header here

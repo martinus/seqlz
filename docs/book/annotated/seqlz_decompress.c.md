@@ -60,21 +60,21 @@ a second decoder, which was written only from the text of the format's specifica
 And what is the slowest page somebody could make? One with very short matches, where each token is
 escaped. How much slower it is than normal pages was searched for with a program, for `lz4` as well, and
 for both it is about the same factor
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
 @end
 @more {#ch-decode--limits} Where time is still lost
 Mostly in mispredicted branches. A benchmark that decodes the same page twice in a row does not show
 them, because the CPU has just learned this page. In a swap-in each page is new
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 
 The two largest that are left:
 
 - [The condition of the fast path](#b593). It goes wrong for sequences with a length value, and which
   ones have it depends on the data. Four ways around it were tried, all were slower
-  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-fast-paths-condition-its-22-misses-per-page-are-the-length-values-four-ways-around-them-slower-not-kept)).
+  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-fast-paths-condition-its-22-misses-per-page-are-the-length-values-four-ways-around-them-slower-not-kept)).
 - [The test `off >= 8`](#b323) when a match is copied. One copy that works for all offsets has no
   branch, but it needs so many more instructions that it takes longer
-  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-offset-below-8-one-copy-for-every-offset-saves-12-misses-per-page-and-costs-more-not-kept)).
+  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-offset-below-8-one-copy-for-every-offset-saves-12-misses-per-page-and-costs-more-not-kept)).
 @end
 @intro 2
 At level 2 there is an additional step before the loop. [`seqlz_decode_literals()`](#b503) decodes all
@@ -138,7 +138,7 @@ wants exactly these bytes, the CPU can hand them over directly from there, this 
 forwarding**. But for offsets from 9 to 15 the load wants a few bytes from the last store and a few
 older ones. Most CPUs can't put that together and wait until the store is done. `lz4` has the same
 problem
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
 For offsets below 8 there is a better way, [`repeat_pattern()`](#b73).
 :::
 @end
@@ -235,7 +235,7 @@ First the offsets below 8: make the pattern, then store it until the match is do
 ends with a long run of zeros. Copied byte by byte, each load would have to wait for the store just
 before it, thousands of times. The very first version of seqlz did this at the end of a page, and those
 pages were more than ten times slower than with `lz4`
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-lz4s-matches-huffman-coded-sequences-with-static-tables)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-lz4s-matches-huffman-coded-sequences-with-static-tables)).
 @more {#ch-dec-basics--copy-match} Two matches as examples
 With offset 3 and length 20, the register is stored at 0, 6, 12 and 18, as in [the
 figure](#ch-dec-basics--pattern).
@@ -255,12 +255,12 @@ The byte by byte loop at the end is only for the last 7 bytes of the page.
 Is more always better? With 32 bytes even more matches would be done without a loop. The normal page got
 faster with this. But the slowest pages got slower, as these have a lot of very short matches, and for
 each of them 32 bytes are copied for nothing
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#second-round-branches-tails-and-table-sizes)).
 
 Today it hardly matters. This function gets mostly matches of {{ch12.ml_tok}} bytes and more, because
 the fast path takes the short ones. It was measured again with a real swap-in, the difference was within
 the noise, and it stayed at 16
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-branch-or-more-work-again-in-a-swap-in-the-old-choices-hold-and-loops-over-2000-pages-were-never-trained)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#a-branch-or-more-work-again-in-a-swap-in-the-old-choices-hold-and-loops-over-2000-pages-were-never-trained)).
 @assert ch12.ml_tok == ch03.token_ml_max + 1
 @end
 
@@ -430,7 +430,7 @@ a + b                   {{delta.add.plain}}      bytes 00 02: the carry of 0xf0 
 The first version of the deltas used XOR instead, a single instruction. But a difference is better for
 compression. Take a counter that goes from `7f` to `80`: the difference is 1, but the XOR is `ff`. Small
 steps should give small numbers, and with XOR they often don't. It was worth the additional instructions
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)).
 @end
 
 @@ 241-251
@@ -505,9 +505,9 @@ word before it has just written, so the words can't run at the same time. And th
 
 Two changes made it better, and both removed branches: steps of 16 bytes instead of a loop over what is
 left, and picking the distance once for the whole page
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept)).
 Later `copy_undelta_fast()` was changed to add while copying, before that it was copy first, then add
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#four-level-3-changes-from-arm64-instruction-counts-054-bytes-per-page-less-09-less-time-per-page-on-the-mi-9ts-a76-and-20-on-its-a55-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#four-level-3-changes-from-arm64-instruction-counts-054-bytes-per-page-less-09-less-time-per-page-on-the-mi-9ts-a76-and-20-on-its-a55-kept)).
 @end
 
 ## Helpers of the fast path
@@ -519,7 +519,7 @@ just a few `copy8()`.
 But why not always copy 40 bytes, and have no branch at all? It was tried. There are fewer wrong
 guesses, and it is still slower. The additional loads often need what the store just before them has
 written, and have to wait for it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#a-branch-or-more-work-again-in-a-swap-in-the-old-choices-hold-and-loops-over-2000-pages-were-never-trained)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#a-branch-or-more-work-again-in-a-swap-in-the-old-choices-hold-and-loops-over-2000-pages-were-never-trained)).
 The two branches here are also not that hard to guess, as most matches are short.
 
 @@ 347-364
@@ -546,7 +546,7 @@ A refill is a load, and the lookup needs its result. So refilling each time mean
 wait for a load that comes before it. Usually there are still enough bits from the last time: a token
 and its offset need at most {{ch14.need}}, and a refill gives 56 or more. If we refill only when needed,
 most lookups can start immediately
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
 @end
 
 @@ 379-408
@@ -578,12 +578,12 @@ the next fast sequence starts with a refill. The bits of that sequence itself ar
 The check "are there still 23 bits left" was here before. It saves a load, and in the kernel it had made
 the decoder faster. Later the branches were counted one by one, for pages that the CPU sees for the
 first time, and this check was the worst one of the whole decoder
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#which-branches-three-in-the-sequence-loop-are-58-of-the-130-misses-of-a-page-seen-once)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#which-branches-three-in-the-sequence-loop-are-58-of-the-130-misses-of-a-page-seen-once)).
 
 The schedule sometimes refills when it is not necessary. This costs a few instructions, and that is much
 less than a wrong guess. It got faster on the PC and on the big core of the phone. The small core got a
 bit slower, most likely because it can't do the unneeded work on the side
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-refill-without-its-branch-every-second-fast-sequence-63-ns-less-per-swap-in-on-x86-64-and-the-a76-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-refill-without-its-branch-every-second-fast-sequence-63-ns-less-per-swap-in-on-x86-64-and-the-a76-kept)).
 For one loop on all CPUs [that was accepted](#ch-decisions--one-loop-for-all-cores).
 @end
 
@@ -659,7 +659,7 @@ is explained [where it is used](#b679).
 @more {#ch-decode--paths} The loop as a flowchart
 The **fast path** takes all sequences with short lengths that are not near an end. On a normal page
 these are most of them, six out of seven
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-fast-paths-condition-its-22-misses-per-page-are-the-length-values-four-ways-around-them-slower-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-fast-paths-condition-its-22-misses-per-page-are-the-length-values-four-ways-around-them-slower-not-kept)).
 The **slow path** takes the rest and checks everything.
 
 <pre class="mermaid">
@@ -881,7 +881,7 @@ the caller throws away what was written.
 The first version had this check in the fast path, but no test for it. Without any check the slow path
 calculates `lit_end - lit`, gets a negative number, and as an unsigned one it is huge. So any number of
 literals is fine, and it reads far behind the input
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
 Now there is a test that has such a page, and the slow path compares `lit` first.
 :::
 @end
@@ -963,7 +963,7 @@ two copies of it: one where all the `if (deltas)` are always true, and one where
 @more {#ch-decode--deltas} Why two copies of the loop
 The first try was one loop with a test for each sequence. The test always has the same result, so the
 CPU guesses it right each time. Still it made pages *without* deltas slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
 Most likely it is the registers: what the deltas need has to be kept somewhere, and then there are not
 enough for the rest.
 

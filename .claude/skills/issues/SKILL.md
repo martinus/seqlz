@@ -125,7 +125,7 @@ Decide everything else yourself and say what you decided.
   compares the machine code first, function by function,
   `tools/samecode/samecode.sh <linux tree> origin/main`, and is measured where the code differs:
   restructuring alone has cost 0.2 to 0.8 µs through code generation.
-- Every measured design gets its entry in `docs/explored-designs.md` in the same PR (CLAUDE.md,
+- Every measured design gets its entry in `docs/explored-designs/` in the same PR (CLAUDE.md,
   Measuring, last bullet).
 - An agent that does an issue gets the issue's list in its prompt, and its result is checked against
   that list. "Done" from an agent is a claim, not a result.

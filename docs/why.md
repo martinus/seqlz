@@ -29,7 +29,7 @@ codec for single 4 KiB pages in between: LZ sequences coded with fixed Huffman t
 the format, three levels of the compressor, one decoder.
 
 zram as swap in a kernel VM, Ryzen 9 7950X at a fixed 4.5 GHz, the mean over four zram dumps of a phone
-and a desktop, 22nd December 2026 ([the run](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)):
+and a desktop, 22nd December 2026 ([the run](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)):
 `seqlz-2` stores a page in 26.4% of its size in 10.30 µs per page written, `lz4` in 36.5% in 9.46 µs.
 That is 28% less memory for 9% more time: about 103 MiB less for every GiB of pages in zram, for
 0.22 s more CPU time per GiB written. "Per page written" is a swap-out plus 0.73 swap-ins, the reads
@@ -57,7 +57,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 - **A maintainer.** One, me. Nobody uses seqlz outside this repository yet.
 - **Work memory per CPU.** 8 KiB for `seqlz-1`, 16 KiB for the other two, against 20 KiB for `lz4`
   and 188 KiB for `zstd` 3, as `kmalloc()` and `vmalloc()` hand them out with zram's split contexts
-  ([work memory](explored-designs.md#work-memory-per-cpu-in-the-score-zstd-3-drops-off-the-hull-below-27-and-79-mib-in-zram-per-cpu),
+  ([work memory](explored-designs/score.md#work-memory-per-cpu-in-the-score-zstd-3-drops-off-the-hull-below-27-and-79-mib-in-zram-per-cpu),
   the README for seqlz's).
 
 ## 3. What it buys
@@ -81,8 +81,8 @@ in a harness, not zram) use 19 775 pages of one phone session. `seqlz-3` is smal
 phone's pages, 5.7% on that session, but not on a desktop's: in the VM it takes 0.3% and 2.3% more memory
 on the two desktop dumps. In the harness's model of zsmalloc, over ten samples, it stores 3.2% less on the
 mean and up to 5.0% more on one of a desktop. The runs:
-[the VM and the Pixel 9a](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time),
-[the Mi 9T](explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept).
+[the VM and the Pixel 9a](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time),
+[the Mi 9T](explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept).
 
 Which codec is best depends on what a µs per page is worth to you in bytes per page. In the VM `lz4`,
 `seqlz-1`, `seqlz-2` and `seqlz-3` each have the lowest memory plus time for some such exchange rate:
@@ -94,13 +94,13 @@ On the Mi 9T's big core the steps are at 332, 67 and 27 bytes per µs, on its li
 A kernel build in a VM with zram as its only swap shows what this means for a whole job. On 16 CPUs of a Ryzen 9 7950X at 3.6 GHz,
 with 1280 MiB of RAM, it takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 207.8 s with `zstd` 3, the mean of 6 runs. With
 1 GiB it is 263.7 s against 331.7 s with `zstd` 3, and with `lz4` it runs out of memory in 3 of 3 runs. With 2 GiB all codecs are within 2%
-([kernel build](explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+([kernel build](explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
 The three levels are within 1.6% of each other there, so it does not tell which level to use.
 
 With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 48 counted launches per run and 20 runs per codec, from
 22nd to 25th December 2026. `lz4` had 43.9 cold launches per run, the phone's own `lzo` 42.5, `seqlz-1` 22.2, `seqlz-2` 16.1,
 `seqlz-3` 6.0 and `zstd` 3 11.4. The mean launch took 1297, 1272, 921, 804, 682 and 894 ms, and `zstd` 3 needed 1.6 times the CPU time of `seqlz-3` in
-`kswapd` ([20 runs](explored-designs.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
+`kswapd` ([20 runs](explored-designs/phones.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
 The runs are two series of 10, and in both `seqlz-3` launches faster than `zstd` 3, by 295 ms (p = 0.010) and by 129 ms (p = 0.001). So the order is
 safe, the size of the gap is not. For the cold launches the lead is weaker (p = 0.051 over all runs, 0.26 in the second series alone). `seqlz-2` and
 `zstd` 3 can't be told apart in the launch time (p = 0.17) or in the apps kept.
@@ -108,12 +108,12 @@ safe, the size of the gap is not. For the cold launches the lead is weaker (p = 
 That `zstd` 3 is the one of kernels up to 6.11, which gives it 768 KiB of tables for a page of 4 KiB. They are not in the cache in real use, so a
 write takes 112 µs on average in this test, 17 with `seqlz-3`. zram's own backend since 6.12 passes the page size and gets 32 KiB, and then a write takes 47 µs. With
 these tables the mean launch took 670 ms, 598 with `seqlz-3` and 783 with `seqlz-2`, 8 runs each. `seqlz-3` was faster in 8 of 8 repetitions (p = 0.066, 0.007 within the repetitions), but
-keeps no more apps. `seqlz-2` is behind `zstd` 3 there ([the tables](explored-designs.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
+keeps no more apps. `seqlz-2` is behind `zstd` 3 there ([the tables](explored-designs/phones.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
 
 With 256 MiB less locked `seqlz-3` is no better than `seqlz-2`
-([1280 MiB](explored-designs.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). To launch
+([1280 MiB](explored-designs/phones.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). To launch
 the apps as fast as `seqlz-3`, `lz4` needs 1035 MiB more RAM, 95% interval 920 to 1085, and still has more cold launches
-([RAM](explored-designs.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)). It is one
+([RAM](explored-designs/phones.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)). It is one
 phone, and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up as apps
 kept, not by how much on another phone.
 
@@ -141,10 +141,10 @@ left, in thousands of CPU cycles per page:
 time 99% of the 20 000 pages stay below: `seqlz-2` reads cold pages in 4.59 and 4.61 µs at p99,
 `lzo-rle` in 4.47 and 4.74, `lz4` in 4.02 and 4.00; it writes in 10.6 µs on both, `lz4` in 9.3 and
 9.6, `zstd` 3 in 23.7 and 24.1
-([the run](explored-designs.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts)).
+([the run](explored-designs/score.md#the-numbers-again-on-1st-november-seqlz-3-44-below-zstd-3-in-70-of-its-time-the-readmes-charts)).
 The slowest pages found, made up to be slow, cost `seqlz-2` 1.59 times the p99 of real pages to
 decode, `lz4` 2.58 times its own, 6th October 2026
-([worst case](explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
+([worst case](explored-designs/decoder.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
 
 **Work memory.** One `kmalloc()` per CPU: the matcher's hash table of 8192 bytes, and at levels 2 and
 3 the decoder's 6160 bytes, a buffer it decodes literals into and level 3's decode table of the page's
@@ -158,7 +158,7 @@ The tables are generated when the kernel is built, constant data that all CPUs s
 All in one kernel VM run of 11th November 2026, set up as the run of section 1 but with boost on, so its
 times are lower for every codec and compare only with each other:
 the mean over the same four dumps, memory as % of the page, µs per page written
-([the run](explored-designs.md#all-alternatives-in-one-run-11th-november-no-zstd-level-stores-less-than-seqlz-2-in-less-time-wkdm-on-the-hull-at-the-fast-end)).
+([the run](explored-designs/score.md#all-alternatives-in-one-run-11th-november-no-zstd-level-stores-less-than-seqlz-2-in-less-time-wkdm-on-the-hull-at-the-fast-end)).
 
 ![seqlz's levels, lz4 and lzo-rle against zstd at every level from -5 to 22, in zram as swap: memory against the swap-out, the cold swap-in and the time per page written](plots/zstd-levels-1111.svg)
 
@@ -188,10 +188,10 @@ per µs above it, next to `lzo-rle`. Three more, two of them from other runs:
   on the four dumps.
 - **`lz4` and `zstd` with a dictionary**, trained on one desktop dump and measured on a later one, in
   userspace on 23rd September: `lz4` 0.70% less memory, still 3.48% above `lzo-rle`; `zstd` 3 6.97%
-  more ([dictionaries](explored-designs.md#lz4-with-a-dictionary)). Not in the VM.
+  more ([dictionaries](explored-designs/other-codecs.md#lz4-with-a-dictionary)). Not in the VM.
 - **zram's recompression**, writing with a fast codec and compressing idle pages again with a second:
   7.8 to 10.1 µs per idle page with `seqlz-3`, 13.3 to 15.9 with `zstd` 3, VM, 16th October
-  ([recompression](explored-designs.md#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)).
+  ([recompression](explored-designs/recompression.md#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)).
   It complements seqlz rather than replacing it: `seqlz-1` writes, `seqlz-3` recompresses.
 
 ## 5. Objections
@@ -201,7 +201,7 @@ per µs above it, next to `lzo-rle`. Three more, two of them from other runs:
 against 25.02 µs, 35% more, 22nd December 2026. It is mostly the work of the decoding: `seqlz-2` needs 15 667 instructions per
 page on the A76, `lz4` 8 583. Mispredicted branches are not the reason any more, on 31st October 2026 `seqlz-2` had 4 per page
 more than `lz4` on the A76 and the Ryzen, and 15 more on the A55
-([branch misses per read](explored-designs.md#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)).
+([branch misses per read](explored-designs/decoder.md#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)).
 The exchange rates above weigh this: on the little core `seqlz-1` pays only where a µs per page
 written is worth less than 48 bytes per page. How much a phone's user feels 9 µs more per swap-in on a
 little core is not measured.
@@ -211,17 +211,17 @@ one phone under memory pressure, the resident pages of one desktop and a third z
 desktop. On five populations they never saw, Chrome and Firefox on the desktop, the same phone 12 days
 later, and the Android 13 and 15 emulators, tables trained on each would gain 1.2% at `seqlz-2` and
 0.7% at `seqlz-3`, and `seqlz-3` stayed below `zstd` 3 on all five, 16th October 2026
-([five populations](explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
+([five populations](explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 A workload whose pages look like none of these is not measured.
 
 **"Android is moving to 16 KiB pages."** That is right, and seqlz has no format for them. The library
 takes blocks of 4 KiB with any page size. On the 16 KiB pages of the Android 17 emulator four blocks
 of 4 KiB take 7.0% to 8.6% more memory than one block of 16 KiB with tables of its own, and `seqlz-3`
 then stores 2.4% more than `zstd` 3 instead of 4.3% less
-([16 KiB](explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured),
+([16 KiB](explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured),
 [plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). Blocks of 16 KiB would not need tables of
 their own: with the 4 KiB tables they take 0.5% to 2.2% more on the same pages
-([4 KiB tables on 16 KiB blocks](explored-designs.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+([4 KiB tables on 16 KiB blocks](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 Times on 16 KiB pages: not measured. A phone with 16 KiB pages: not measured.
 
 **"Just run `zstd` at a lower level."** The negative levels store more than `seqlz-2` and are still

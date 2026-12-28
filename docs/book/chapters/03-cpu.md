@@ -47,7 +47,7 @@ their inputs, and starts several of them in the same cycle. How many it gets don
 the **IPC**, instructions per cycle.
 
 On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.3
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)).
 So seqlz has more to do, but more of it can be done at the same time. That does not happen by itself. The format was made that way:
 the 8 streams of literals do not need anything from each other, and the lookup of the next token does not have to wait for the
 copies of the current one.
@@ -79,7 +79,7 @@ These are the tables, for one page:
 
 An early version of the format had a larger token table, 8 KiB of short entries for codes of up to 12 bits. The pages got smaller, and the slowest
 reads got slower by more than half a microsecond. Going back by one bit of code length fixed it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#second-round-branches-tails-and-table-sizes)).
 @assert ch03.tok_dec.bytes == 8192 and ch03.tok_dec.entries == 2048
 
 The table of today has 8 KiB again, but with half as many entries of twice the size. The same bytes, and yet a different trade: larger
@@ -101,7 +101,7 @@ table is next depends on the bits after the current code. So the misses would co
 seqlz's decoder does not know which lines it will need, but it knows that it will need many of them, and the
 tables are small. So before it even looks at the page, it asks for **all** lines of its tables. On the small core of a phone
 this matters a lot: without it, a cold read takes more than 20% longer
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
 But it asks only for tables that the page really uses, as every other line would be a load for nothing. So of the 8 literal tables only the one that the page names is loaded.
 
 [`seqlz_prefetch_lines()`](#ch-dec-basics--prefetch) has the loop.
@@ -161,7 +161,7 @@ hit any of the 128, depending on what follows. This is a real page:
 On average a page touches about a quarter fewer lines this way, for the same compressed bytes. The bigger win is one that
 does not show in an average: with the spread codes, the speed of the decoder depended on where in memory the tables happened to be. Two builds of the same
 code differed by more than 10% on the phone. With the codes in one range they do not
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-sequences-bitstream-most-significant-bit-first-the-token-tables-codes-in-one-range-on-every-cpu-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-sequences-bitstream-most-significant-bit-first-the-token-tables-codes-in-one-range-on-every-cpu-kept)).
 
 ## A branch is a guess {#ch-cpu--branches}
 
@@ -184,7 +184,7 @@ is not the time of a decoder. It is the time of a decoder that knows the answer.
 When this was found, a page that came for the first time cost seqlz about 200 wrong guesses on the
 Ryzen, and right after that only 90. At 17 cycles each, this explained nearly the whole difference
 between the benchmark and the real page fault, which had been a riddle for a while
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 A swap-in sees every page once. Since then the project measures it that way: 20 000 different pages, one
 after the other.
 
@@ -203,7 +203,7 @@ is one at the candidate of the hash table. Both answers look random. So it compu
 a match is found like that ([how](#ch-header--off-class)). This is no free lunch: the work of all cases is done every time.
 A version of the decoder that did it everywhere had half as many wrong guesses, and was slower by a quarter, because it ran so many
 more instructions
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#second-round-branches-tails-and-table-sizes)).
 So it depends, and each case was measured.
 
 ## Chains: when each step needs the one before {#ch-cpu--chains}
@@ -319,7 +319,7 @@ The sequences are a chain too, and here splitting does not help, because each se
 a chain with as few steps as possible: one lookup per sequence, and nothing else on the way to the next one. That is a second reason
 for the token. When the offset class was a symbol of its own, there were two lookups per sequence, and the decoder took
 7% more cycles
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
 
 ## Small cores cannot look ahead {#ch-cpu--in-order}
 
