@@ -498,17 +498,19 @@ first review comment, and today the kernel copy is that: `seqlz_compress()` take
 size, and builds on every configuration; the zram backend depends on 4 KiB pages in the first series.
 For 16 KiB pages there are two ways: 16 KiB as a second block size of the format, or the
 backend cutting a page into four blocks of 4 KiB, which needs no second format but gives up matches
-across the blocks. On the 16 KiB pages of the Android 17 emulator that costs 7.7%, 8.6% and 7.0% more
-memory at levels 1 to 3, level 3 then stores 2.4% more than `zstd` 3 instead of 4.3% less, and
-compresses with 8% more instructions; its work memory, 16 instead of 48 KiB per CPU, makes up for that
+across the blocks. On groups of four swap slots of the Android 17 emulator, taken for 16 KiB pages until
+28th December 2026, that costs 7.7%, 8.6% and 7.0% more memory at levels 1 to 3, on groups of four
+adjacent pages of desktop processes 11.7%, 10.9% and 11.6%
+([explored-designs.md](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)).
+On the emulator's groups level 3 then stores 2.4% more than `zstd` 3 instead of 4.3% less, and compresses with 8% more instructions; its work memory, 16 instead of 48 KiB per CPU, makes up for that
 only with 32 CPUs and 64 MiB in zram
 ([explored-designs.md](explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
 No phone with 16 KiB pages was measured yet. Since 1st November 2026 `src/` has blocks of 4 KiB
 only; the first way, with tables of its own, is in git history, last in `9ce7148`.
 The first way does not need these tables. The 4 KiB tables with their ll and ml tables widened to 26
 symbols, for lengths up to 16 KiB, cost 0.03 bytes per 4 KiB page; on 16 KiB blocks they take 0.5%
-to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks.
-So one table set serves every block size, and the block size only sets class 3's raw bits and the
+to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks
+on the emulator's groups. So one table set serves every block size, and the block size only sets class 3's raw bits and the
 decoder's bounds
 ([explored-designs.md](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 The 8 fixed literal tables stay at 16 KiB too: level 3 with only tables of the block's own stores
@@ -596,7 +598,7 @@ reclaimed* pages, which are a different distribution, so there are two collector
   also checks the harness: `lzo-rle` built in userspace reproduces zram's `mm_stat` for the first
   desktop dump to the last digit.
 - [x] Zram dumps: three of the desktop, two and five sessions of the Mi 9T, the Android 13, 15 and 17
-  emulators, the last with 16 KiB pages
+  emulators, the last also with simulated 16 KiB pages, which its kernel swaps as 4 KiB pages
   ([explored-designs.md](explored-designs/16k-pages.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
 - [ ] Scripted workloads in a VM (Firefox, a JVM, numpy, a kernel build, PostgreSQL, ...), and from
   them a *public* corpus, free to share, so that others can reproduce the comparison without trusting

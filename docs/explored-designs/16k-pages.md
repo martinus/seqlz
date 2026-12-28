@@ -121,7 +121,7 @@ behind it. Mutations, each caught: the fast path with 16 bytes of room to the li
 page).
 ## 16 KiB pages as four blocks of 4 KiB: 7.0% to 8.6% more memory than one block of 16 KiB, measured
 
-Status: measurement, 2026-10-23. Now: one block of 16 KiB with the 4 KiB tables, 29 Nov: 0.5% to 2.2% more than with the 16 KiB tables ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+Status: measurement, 2026-10-23. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)): on four adjacent pages of a mapping four blocks cost 10.9% to 11.7%; one block of 16 KiB with the 4 KiB tables, 29 Nov: 0.5% to 2.2% more than with the 16 KiB tables ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 
 *The question of [plan.md §3.5](../plan.md#35-page-size-is-not-always-4-kib) for a second
 series: on a kernel with 16 KiB pages, does zram's backend cut each page into four blocks of 4 KiB,
@@ -195,7 +195,7 @@ them; the instruction counts with the same files built with the kernel's flags.
 
 ## 16 KiB blocks with the 4 KiB tables: 0.5% to 2.2% more memory than tables trained for them, measured
 
-Status: measurement, 2026-11-29. Now: current; corrected 22 Dec 2026: level 3 on the emulator with two pages of room for the block, most pages of `resident-16k` are training pages of the 4 KiB tables, the commands.
+Status: measurement, 2026-11-29. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)); corrected 22 Dec 2026: level 3 on the emulator with two pages of room for the block, most pages of `resident-16k` are training pages of the 4 KiB tables, the commands.
 
 *Can 16 KiB blocks come back without tables of their own, so that one table set serves every block
 size? The format depends on the block size in four places: class 3's raw bits, the 12 + P symbols of
@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
 
 ## 16 KiB blocks with only a literal table of their own: 0.9% more memory at level 3, the fixed tables stay, not built
 
-Status: not built, 2026-11-29. Now: corrected 22 Dec 2026: 1.2% more, not 0.9%, and most of it is a limit of the encoder: where every block may take a table of its own it is 0.4%.
+Status: not built, 2026-11-29. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)); corrected 22 Dec 2026: 1.2% more, not 0.9%, and most of it is a limit of the encoder: where every block may take a table of its own it is 0.4%.
 
 *A 16 KiB block has 4 times the literals of a 4 KiB one, so the description of its own table, about
 60 bytes, costs a quarter as much per literal. Can 16 KiB blocks do without the 8 fixed literal
@@ -387,7 +387,7 @@ them.
 
 ## Android 17 in the emulator: the 4 KiB tables fit, the 16 KiB ones trained again, 2.6% smaller
 
-Status: kept, 2026-10-07. Now: 16 KiB blocks and their tables removed from `src/` 1 Nov 2026, last in `9ce7148`; a 16 KiB page as four blocks of 4 KiB measured 23 Oct, 7.0% to 8.6% more memory ([four blocks](#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)); 16 KiB tables retrained 11 Oct on emu-a17-16k-a-train ("The tables trained again without the last sequences"); offset classes changed 14 Oct ("Offset 2 in 1 bit"); work memory priced since #203; Android 13 and 15 emulators 16 Oct: tables of their own 1.4% and 2.0% smaller at level 2 ([five new populations](tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)); the 4 KiB tables on 16 KiB blocks 29 Nov: 0.5% to 2.2% more than these ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+Status: kept, 2026-10-07. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)), the 4 KiB dumps are not affected; 16 KiB blocks and their tables removed from `src/` 1 Nov 2026, last in `9ce7148`; a 16 KiB page as four blocks of 4 KiB measured 23 Oct, 7.0% to 8.6% more memory ([four blocks](#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)); 16 KiB tables retrained 11 Oct on emu-a17-16k-a-train ("The tables trained again without the last sequences"); offset classes changed 14 Oct ("Offset 2 in 1 bit"); work memory priced since #203; Android 13 and 15 emulators 16 Oct: tables of their own 1.4% and 2.0% smaller at level 2 ([five new populations](tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)); the 4 KiB tables on 16 KiB blocks 29 Nov: 0.5% to 2.2% more than these ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 
 *The 16 KiB tables were trained on desktop pages, four adjacent 4 KiB pages each, and measured on the
 same pages: there was no real 16 KiB page. The Android 17 emulator has an image with 16 KiB pages. Its
@@ -455,3 +455,53 @@ seqlz-train --corpus emu-a17-16k-a-train             # a build with -DSEQLZ_PAGE
 seqlz-train --corpus emu-a17-16k-a-train --lit-sets
 seqlz-bench-interleaved --codecs lz4,lzo-rle,zstd:3,seqlz-fast,seqlz-fast-lit --corpus emu-a17-16k-b --no-timing --out sizes
 ```
+
+## The emulator's 16 KiB pages are four swap slots of 4 KiB: on real neighbours four blocks cost 11% to 12%, not 7% to 9%, measured
+
+Status: measurement, 2026-12-28. Now: current.
+
+*Are the pages of the Android 17 emulator's 16 KiB image pages of 16 KiB? No. x86-64 has no 16 KiB pages,
+the image [simulates them](https://source.android.com/docs/core/architecture/16kb-page-size/getting-started-cf-x86-64-pgagnostic),
+and its kernel swaps pages of 4 KiB. So a "16 KiB page" of `emu-a17-16k-a` and `-b` is four neighbouring
+swap slots. On `resident-16k`, four adjacent pages of the same mapping of a desktop process, a 16 KiB page
+as four blocks of 4 KiB takes 11.7%, 10.9% and 11.6% more zsmalloc memory than one block at levels 1 to 3,
+where the emulator's dump says 7.7%, 8.5% and 6.5%. Neither is a page of a kernel with 16 KiB pages, and
+none was measured so far.* Code: not committed, the program is `own16.cpp` of
+[4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)
+with four blocks per page as in
+[16 KiB pages as four blocks](#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured).
+
+**What the raw dumps show**, `emu-a17-16k-a.raw` and `-b.raw`:
+
+- The swap header counts 187 788 slots on a device of 751 156 blocks of 4 KiB. Userspace wrote a quarter,
+  it counts in 16 KiB, and the kernel reads it as slots of 4 KiB: the last block in use is number 187 788
+  in the first dump and 187 722 in the second. That is why the image had only 734 MiB of swap.
+- Groups of four blocks where some are empty and some are not: 11 595 in the second dump when the groups
+  start at a multiple of 16 KiB, 11 794 to 11 826 when they start 4, 8 or 12 KiB later. Real pages of
+  16 KiB would have none at a multiple of 16 KiB, except for zeros inside a page.
+- Two neighbouring blocks have 13.7% to 14.4% of their 8-byte words in common inside a group, and 13.9%
+  across the border of two groups (6000 pairs each, second dump). The border makes no difference.
+
+So 11 596 of the 38 388 pages of `emu-a17-16k-b` have at least one empty 4 KiB block, which makes every
+size on it too small. Without them, on 26 792 pages, four blocks take 8.1%, 8.8% and 6.7% more.
+
+**Zsmalloc bytes per page** with 16 KiB pages, same-filled pages left out, `src/` of `9ce7148`, one block with its
+16 KiB tables, four blocks with its 4 KiB tables; `zstd` 3 and `lz4` from Python (`zstandard` 0.26.0,
+`lz4.block`). Four blocks: a block that does not compress counts 4096 bytes, plus 6 bytes for three lengths:
+
+| | `resident-16k`: one / four | | `emu-a17-16k-b`: one / four | |
+| --- | ---: | ---: | ---: | ---: |
+| `lz4` | 5583.8 / 6209.7 | +11.2% | 4036.0 / 4348.0 | +7.7% |
+| level 1 | 4109.5 / 4592.0 | +11.7% | 2999.0 / 3229.5 | +7.7% |
+| level 2 | 3899.8 / 4326.0 | +10.9% | 2813.4 / 3052.4 | +8.5% |
+| level 3 | 3751.3 / 4185.1 | +11.6% | 2587.6 / 2755.0 | +6.5% |
+| `zstd` 3 | 3845.2 / 4441.1 | +15.5% | 2709.1 / 2951.8 | +9.0% |
+
+On `resident-16k` level 3 stores 2.4% less than `zstd` 3 on the whole page as one block, and 8.8% more as four.
+
+What it changes: the 16 KiB tables of `9ce7148` were trained on such groups too, and the comparisons of
+tables on the emulator's dump hold for groups of swap slots only. The emulator's dumps of 4 KiB pages are not affected.
+
+Not measured: a page of a kernel with 16 KiB pages. `resident-16k` is small, 2052 pages, from one desktop,
+and resident, not swapped out. 97% of its 4 KiB parts are training pages of the 4 KiB tables, which favours
+the four blocks. Also no times.

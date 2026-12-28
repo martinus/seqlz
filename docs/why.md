@@ -215,14 +215,15 @@ later, and the Android 13 and 15 emulators, tables trained on each would gain 1.
 A workload whose pages look like none of these is not measured.
 
 **"Android is moving to 16 KiB pages."** That is right, and seqlz has no format for them. The library
-takes blocks of 4 KiB with any page size. On the 16 KiB pages of the Android 17 emulator four blocks
-of 4 KiB take 7.0% to 8.6% more memory than one block of 16 KiB with tables of its own, and `seqlz-3`
-then stores 2.4% more than `zstd` 3 instead of 4.3% less
-([16 KiB](explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured),
+takes blocks of 4 KiB with any page size, and the zram backend needs 4 KiB pages. Four blocks of 4 KiB
+take more memory than one block of 16 KiB with tables of its own: 10.9% to 11.7% on groups of four adjacent
+pages of desktop processes, 6.5% to 8.5% on groups of four swap slots of the Android 17 emulator. `seqlz-3`
+then stores 8.8% and 1.7% more than `zstd` 3 on the whole page, instead of 2.4% and 4.5% less
+([16 KiB](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured),
 [plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). Blocks of 16 KiB would not need tables of
-their own: with the 4 KiB tables they take 0.5% to 2.2% more on the same pages
+their own: with the 4 KiB tables they take 0.5% to 2.2% more on the same groups
 ([4 KiB tables on 16 KiB blocks](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
-Times on 16 KiB pages: not measured. A phone with 16 KiB pages: not measured.
+Times on 16 KiB pages: not measured. Pages of a kernel that really has 16 KiB pages: not measured.
 
 **"Just run `zstd` at a lower level."** The negative levels store more than `seqlz-2` and are still
 slower, see section 4: no level from -5 to 22 stores less than `seqlz-2` in less time.

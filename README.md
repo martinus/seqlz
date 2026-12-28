@@ -96,10 +96,11 @@ with the alternatives and the objections.
   it is 33.90 against 25.02 µs.
 - **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps alone it takes 0.3% and
   2.3% less memory than `seqlz-3`, on phone pages it takes more.
-- **16 KiB pages have no format of their own.** They are stored as four blocks of 4 KiB, which takes
-  [7.0% to 8.6% more
-  memory](docs/explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)
-  than one block of 16 KiB would.
+- **There is no support for 16 KiB pages yet.** The zram backend needs a kernel with 4 KiB pages. A
+  16 KiB page as four blocks of 4 KiB would take [roughly 7% to 12% more
+  memory](docs/explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)
+  than as one block of 16 KiB. I had to put these pages together from 4 KiB pages, a device with 16 KiB
+  pages was not measured.
 - **The tables are trained on my own machines**, one phone and one desktop. On [five kinds of pages
   they never
   saw](docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)
