@@ -305,9 +305,10 @@ The phone stays in flight mode after it, `adb shell su -c 'cmd connectivity airp
 - **The same for every codec:** disksize, locked RAM and apps. Until 28 Dec 2026 each codec had its own disksize,
   scaled to the same RAM. `lz4` got the smallest one, it filled up, and `lmkd` kills apps once less than
   10% of the swap is free.
-- **The mean launch first**, then the memory stall per launch, `kswapd`'s CPU time and zram's memory. The mean moves
-  by 3.4% between runs of one codec
-  ([steadier test](explored-designs/measuring.md#the-app-test-steadier-the-mean-launch-moves-by-34-between-runs-of-a-codec-instead-of-89-kept)).
+- **The mean launch first**, then the memory stall per launch, the kernel's and `kswapd`'s CPU time and zram's memory.
+  Not the CPU time of everything: the apps are half of it, and it moves for reasons other than the codec. The mean moves
+  by 3.4 to 5.5% between runs of one codec, by 11.4% with `lz4`, which still has cold launches
+  ([steadier test](explored-designs/measuring.md#the-app-test-steadier-the-mean-launch-moves-by-34-to-55-between-runs-of-a-codec-instead-of-89-kept)).
   `analyze.py` prints at the end how much each number spreads between runs against between codecs.
 - **6 runs per codec** and the codecs in turns. That tells 11% apart in every repetition, 3% it does not.
 - **Lock enough RAM, `HOG`.** 2304 MiB on the Mi 9T. With less the codecs get closer to each other.

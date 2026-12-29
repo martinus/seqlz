@@ -195,7 +195,7 @@ The app test's spread, the last item of #130, is in
 
 ## The app test's spread: zram's memory moves by 2 to 3% between runs, cold launches by 51 to 173%
 
-Status: method, 2026-10-10. Now: superseded by [the steadier app test](#the-app-test-steadier-the-mean-launch-moves-by-34-between-runs-of-a-codec-instead-of-89-kept) of 29 Dec, which has a process limit that holds and no full swap; the mean launch counts first now, not zram's memory.
+Status: method, 2026-10-10. Now: superseded by [the steadier app test](#the-app-test-steadier-the-mean-launch-moves-by-34-to-55-between-runs-of-a-codec-instead-of-89-kept) of 29 Dec, which has a process limit that holds and no full swap; the mean launch counts first now, not zram's memory.
 
 *#130 asked if cold launches, `pswpin` and zram's memory spread less between runs than the launch
 times, and if so, to report them first. zram's memory and `pswpin` do, cold launches do not.* In 5
@@ -255,12 +255,12 @@ against another series. All of this is one phone with Android 11 and one set of 
 BBC News and The Verge in round 1, whose pages change by the day; what that adds to the spread between
 days is not measured.
 
-## The app test, steadier: the mean launch moves by 3.4% between runs of a codec instead of 8.9%, kept
+## The app test, steadier: the mean launch moves by 3.4 to 5.5% between runs of a codec instead of 8.9%, kept
 
 Status: kept, 2026-12-29. Now: current.
 
 *Why did the app test's mean launch time move by 9 to 26% between runs of the same codec? Because of the apps that `lmkd` killed. The disksize filled up, and below 10% of free swap `lmkd` starts to kill, so small
-differences decided between no kill and many. With a disksize that does not fill up, flight mode, and a process limit that Android can't set back, it is 3.4%, and 2 of 864 launches were cold.* Code: `tools/phone-apps/`.
+differences decided between no kill and many. With a disksize that does not fill up, flight mode, and a process limit that Android can't set back, it is 3.4% in one series and 5.5% in the next. `lz4` still moves by 11.4%.* Code: `tools/phone-apps/`.
 
 **What was wrong.** 163 runs of five series, 23 to 28 Dec, the runs of `seqlz` and `zstd` that count:
 
@@ -285,7 +285,7 @@ The single launches alone would give 54 to 85 ms. The rest is the run, and in fo
 * 5 GiB of disksize for every codec instead of one each, so the codec is the only thing that differs. A better ratio shows up as RAM that is left for the apps.
 * Flight mode. In 11 runs on 24 Dec the ones offline had 0 to 5 cold launches, the ones online 1 to 13.
 * The start waits until the CPU is 80% idle, at least 100 s after boot. Google TV is out, `am` never gave a time for it, so there are 24 apps.
-* New numbers per run: the time a launch waits for memory (PSI, `waited`), all of `lmkd`'s kills with their reason, and the CPU time of all cores.
+* New numbers per run: the time a launch waits for memory (PSI, `waited`), all of `lmkd`'s kills with their reason, and the kernel's CPU time on all cores (`sys`). Not the time of the apps, which moves by far more than a codec can cause.
 
 **Result.** Mi 9T, 29 Dec, 05:04 to 10:19, 2304 MiB locked, the module of `33b69a3` for level 3, a test build of a denser level 4, `zstd-4k` with the library of 4.14, 6 runs each in turns, the rules written down before. No
 run was spoiled. Against the series of 27 Dec with the same three codecs:
@@ -298,13 +298,25 @@ run was spoiled. Against the series of 27 Dec with the same three codecs:
 | zram's memory | 3.1% | 2.3% |
 | cold launches per run | 5.3 | 0.1 |
 
-So the same certainty needs about a seventh of the runs. The mean launch of `seqlz-3` was 608 ms and that of `zstd-4k` 675, `seqlz-3` was faster in 6 of 6 repetitions, p = 0.002, or 0.032 within the repetitions. On 27 Dec 12
+The next series was less steady, 29 Dec, 10:25 to 20:57, the same setup, 7 runs each of `lz4`, the three levels and `zstd` 1.5.7:
+
+| codec | mean launch, range of the 7 runs | spread | cold launches per run |
+| --- | ---: | ---: | ---: |
+| `lz4` | 751 to 994 ms | 11.4% | 3.9 |
+| `seqlz-1` | 595 to 664 ms | 3.9% | 0.1 |
+| `seqlz-2` | 592 to 695 ms | 6.8% | 0.4 |
+| `seqlz-3` | 590 to 685 ms | 6.4% | 0.1 |
+| `zstd` 1.5.7 | 599 to 672 ms | 4.0% | 0.7 |
+
+Without `lz4` that is 5.5%. `lz4` still has cold launches, and they still move its mean. One of its runs was spoiled and repeated, Android had set the process limit back in round 2.
+
+So the same certainty needs a seventh to two fifths of the runs. In the first series the mean launch of `seqlz-3` was 608 ms and that of `zstd-4k` 675, `seqlz-3` was faster in 6 of 6 repetitions, p = 0.002, or 0.032 within the repetitions. On 27 Dec 12
 repetitions gave 742 and 776.
 
 **1536 and 1792 MiB locked** gave 453 and 478 ms with `seqlz-3`, one run each, so there is less to tell the codecs apart. At 2304 MiB `lmkd` kills 5 to 15 processes per run, almost all of them in the background, because the file cache is
 thrashing.
 
-Cold launches no longer tell codecs apart, there are none. How many apps a codec keeps open is a different test, and with a full swap it depends on the disksize as much as on the codec. The absolute times can't be compared with older
+Cold launches no longer tell `seqlz` and `zstd` apart, there are almost none. How many apps a codec keeps open is a different test, and with a full swap it depends on the disksize as much as on the codec. The absolute times can't be compared with older
 series. One phone, Android 11, one set of apps. Not measured: which of the changes does how much; the launch content without the network against the one with it.
 
 ## The pages zram's codec gets on the Mi 9T, sampled in the app test: those read back take 3% more than those written, and 29% are read by the Java heap's garbage collector
