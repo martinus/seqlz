@@ -104,6 +104,16 @@ cputune lock 3600MHz -c all    # or any other way to fix the clock of all cores
 MEM=1280M tools/zram-build/run.sh <linux tree> out    # out/log.txt, and a table
 ```
 
+Two more jobs, where the time per request counts next to the total: `JOB=search` is a small search server, 4
+processes with a full text index of the kernel source in their memory. `JOB=tabs` is Chrome, headless, with 24 pages
+open, which come to the front in turn.
+
+```sh
+tools/zram-build/pages.sh pages                        # 24 long Wikipedia articles, once
+JOB=search SIZE=150 COUNT=40000 CPUS=4 MEM=1024M tools/zram-build/run.sh <linux tree> out-search
+JOB=tabs PAGES=pages COUNT=10 CPUS=4 MEM=1280M tools/zram-build/run.sh <linux tree> out-tabs
+```
+
 On pages of your own, `tools/your-dump.sh` does the comparison of [why.md](why.md#8-on-a-dump-of-your-own)
 in one command: it imports a zram dump, draws a sample of 20 000 pages, warns if the clock is not
 fixed, runs `run.sh` with `MODE=swap`, `BOOTS=3` and zram's prefetch on `lz4`, `lzo-rle`, `zstd` 3 and
