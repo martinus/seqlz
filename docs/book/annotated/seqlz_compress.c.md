@@ -52,7 +52,7 @@ matcher in the kernel.
 It could be a single loop for all levels, with an `if` for the records. The first version was like that.
 The `if` always goes the same way, so the CPU predicts it perfectly. Still, levels 1 and 2 got about 6%
 slower on the phone
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)).
 Most likely it is the registers. This loop needs all it can get, and each additional variable pushes
 another one into memory, also if it is not used.
 

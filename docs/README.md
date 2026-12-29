@@ -9,7 +9,7 @@
 | [reading.md](reading.md) | the order in which to read and review `src/`, and what to check in each part | review the code |
 | [measuring.md](measuring.md) | the commands: corpus, clock, kernel VM, userspace harness, phone | reproduce a number, or measure a change |
 | [plan.md](plan.md) | the goal, the score, what zram needs from a codec, the phases, the risks, and where the project stands | know why the project does what it does |
-| [explored-designs.md](explored-designs.md) | every design that was measured, kept or not, with its numbers, and an index by topic | try something new without measuring it twice |
+| [explored-designs.md](explored-designs.md) | every design that was measured, kept or not, with its numbers: the catalog by topic, the entries are in [explored-designs/](explored-designs) | try something new without measuring it twice |
 
 The charts in [`plots/`](plots) are made by the scripts in [`tools/`](../tools/README.md) from the logs
 of the measurements.

@@ -139,12 +139,12 @@ before and after:
 - Link to listings of other chapters by function name in prose ("`seqlz_br_refill()` in
   [chapter 12](#ch-dec-basics)"); the ids of listings are not stable.
 - Repository files and docs: link to GitHub,
-  `https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#<anchor>`. The anchor is
+  `https://github.com/martinus/seqlz/blob/main/docs/explored-designs/<area>.md#<anchor>`. The anchor is
   GitHub's slug of the heading: lowercase, every character that is not a letter, digit, space,
   hyphen or underscore removed, spaces to hyphens (`µ` and `é` stay). Copy the heading exactly from the
   file and derive the slug; e.g. "The matcher without its step: writes 1% to 3% faster, kept" becomes
   `the-matcher-without-its-step-writes-1-to-3-faster-kept`. Look up the full heading with
-  `grep -n '^#' docs/explored-designs.md`.
+  `grep -n '^#' docs/explored-designs/*.md`. `tools/check-links.py` checks these links.
 - No "In this chapter we will ..." opener and no "In this chapter we learned ..." closer. Start with
   the substance: one or two paragraphs that say what the code does and how it fits, then the code.
 - End a chapter with the limitation or open point, if there is one, or simply with the last

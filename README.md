@@ -26,15 +26,15 @@ seqlz gives you most of both. For every GiB of swapped-out memory `lz4` needs 37
 I launched 25 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `lz4` 44 of 48 launches had to
 start the app from scratch, because Android had closed it. With `seqlz-3` it was 6. That
 also makes the average launch faster: 0.7 s with `seqlz-3` and 1.3 s with `lz4`
-([app test](docs/explored-designs.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
+([app test](docs/explored-designs/phones.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
 These are means of 20 runs per codec, and the phone was busy with them for 41 hours. I also gave `lz4` more and more RAM
 until it launched the apps as fast as `seqlz-3`. That took about 1 GiB
-([RAM test](docs/explored-designs.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)).
+([RAM test](docs/explored-designs/phones.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)).
 
 How far `zstd` is behind depends on the kernel. Up to Linux 6.11 it gets 768 KiB of tables for each page of 4 KiB,
 and the average launch takes 0.9 s. Since 6.12 the tables are 32 KiB. With those it is 0.67 s, and 0.60 s with `seqlz-3` in the same
 8 runs. `seqlz-3` was faster in all 8, but it does not keep more apps open than this `zstd`, and `seqlz-2` is slower than both, 0.78 s
-([`zstd` test](docs/explored-designs.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
+([`zstd` test](docs/explored-designs/phones.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
 
 <img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 25 apps launched in turn, shorter is better, with a dot per run. Cold launches of 48: lzo 42.5, lz4 43.9, seqlz-1 22.2, seqlz-2 16.1, seqlz-3 6.0, zstd 3 of Linux up to 6.11 11.4. Mean time of all launches: lzo 1272 ms, lz4 1297, seqlz-1 921, seqlz-2 804, seqlz-3 682, zstd 3 894.">
 
@@ -43,7 +43,7 @@ and the average launch takes 0.9 s. Since 6.12 the tables are 32 KiB. With those
 A kernel build in a VM with 1280 MiB of RAM takes 178 s with `seqlz-2`, 203 s with `lz4` and 208 s with `zstd`.
 With 1 GiB it runs out of memory with `lz4`, in 3 of 3 runs, and with seqlz it finishes. With 2 GiB there is
 enough RAM, and it takes the same time with every codec, within 2%
-([kernel build](docs/explored-designs.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+([kernel build](docs/explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
 
 <img src="docs/plots/kernel-build.svg" alt="Two bar charts per codec for a kernel build in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. With 1280 MiB of RAM: lzo-rle 195.8 s, lz4 203.3, seqlz-1 179.4, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8. With 1 GiB: lzo-rle 362.2 s, lz4 out of memory in 3 of 3 runs, seqlz-1 267.9, seqlz-2 263.7, seqlz-3 267.9, zstd 3 331.7.">
 
@@ -77,7 +77,7 @@ There is one format and one decoder, and the compressor has three levels:
 The first two columns are zram as swap in a Linux VM on a Ryzen 9 7950X at 4.5 GHz, the mean over
 four zram dumps of a phone and a desktop. The time is one swap-out plus 0.73 swap-ins, the mix of a
 phone in daily use ([the
-run](docs/explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+run](docs/explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
 The app launches are the mean of 20 runs on the Mi 9T, with 1.5 GiB of its RAM locked. The kernel
 build is with 1280 MiB, on 16 CPUs of the same Ryzen at 3.6 GHz. In the app launches `zstd` has the large
 tables of the phone's old kernel. With the small ones it had 7.0 cold launches, the mean of 8 runs, and `seqlz-3` had
@@ -96,13 +96,14 @@ with the alternatives and the objections.
   it is 33.90 against 25.02 µs.
 - **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps alone it takes 0.3% and
   2.3% less memory than `seqlz-3`, on phone pages it takes more.
-- **16 KiB pages have no format of their own.** They are stored as four blocks of 4 KiB, which takes
-  [7.0% to 8.6% more
-  memory](docs/explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)
-  than one block of 16 KiB would.
+- **There is no support for 16 KiB pages yet.** The zram backend needs a kernel with 4 KiB pages. A
+  16 KiB page as four blocks of 4 KiB would take [roughly 7% to 12% more
+  memory](docs/explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)
+  than as one block of 16 KiB. I had to put these pages together from 4 KiB pages, a device with 16 KiB
+  pages was not measured.
 - **The tables are trained on my own machines**, one phone and one desktop. On [five kinds of pages
   they never
-  saw](docs/explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)
+  saw](docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)
   tables of their own would gain 1.2% on average at level 2, and 0.7% at level 3.
 
 ## How it works

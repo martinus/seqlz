@@ -203,7 +203,7 @@ compressor takes the one with the fewest bits ([how](#ch-header--off-class)).
 ::: measured The classes came from counting
 The multiples of 8 were added after the project looked at which offsets real pages have. Later, a search through 29 539 other ways to cut the offsets into
 classes found nothing that would be worth a change
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#offset-classes-from-a-histogram-todays-are-close-two-more-give-01-points-at-most)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#offset-classes-from-a-histogram-todays-are-close-two-more-give-01-points-at-most)).
 :::
 
 ## Long lengths: the size of the number first {#ch-format--length-values}

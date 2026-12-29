@@ -61,8 +61,9 @@ tools/          see tools/README.md. seqlz-ref/ = reference decoders, kernel-por
                 check.sh), zram-vm/ = kernel VM, zram-phone/ = zram in Mi 9T kernel, android-emu/
                 (emulator corpus, 4/16 KiB pages), samecode/ (kernel copy's machine code, old vs new)
 docs/           plan.md, format.md (spec), why.md (the case for and against), measuring.md (all commands),
-                explored-designs.md (every measured design), plots/*.svg; book/ = "seqlz, line by
-                line", every line of src/ explained, at the commit in docs/book/book.json
+                explored-designs.md (catalog of every measured design; the entries, by area, in
+                explored-designs/), plots/*.svg; book/ = "seqlz, line by line", every line of src/
+                explained, at the commit in docs/book/book.json
 cmake/          kernel_codecs.cmake (kernel flags), check_prefetch.cmake (ctest)
 .claude/        rules/ (path-scoped rules), skills/ (issues, research, kernel-patches)
 ```
@@ -143,11 +144,11 @@ Commands: `docs/measuring.md`.
   prices (`tools/seqlz-bound/offsets.py`, `space.py`) count token and offset bits only, about 300 B
   per page: 1 B there was about 0.1% of the compressed bytes per page.
 - Dev machine (64 GB) never swaps: no live swap sampling there.
-- Every measured design: entry in `docs/explored-designs.md` in the same PR as the code (what, numbers,
-  code location, kept or not and why), its `Status:` line, its Catalog line; older entries it revisits
-  get their `Status:`/Catalog `Now:` updated (format: the file's "Adding or changing an entry"). Before
-  proposing a design: read its top (up to `## How the numbers are measured`), then the entries the
-  Catalog names. Never read the whole file (~160 000 tokens).
+- Every measured design: entry in its area's file in `docs/explored-designs/` in the same PR as the code
+  (what, numbers, code location, kept or not and why), its `Status:` line, its line in the Catalog of
+  `docs/explored-designs.md`; older entries it revisits get their `Status:`/Catalog `Now:` updated
+  (format: that file's "Adding or changing an entry"). Before proposing a design: read that file up to
+  the Catalog, search the Catalog, then read the entries it names. Never read an area's file whole.
 
 ## Writing and git
 

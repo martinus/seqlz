@@ -84,7 +84,7 @@ and pages get larger.
 This was close, and it was measured several times. With 10 bits the table would have 4 KiB instead of 8.
 The small core of the phone gets faster with it, but the large one doesn't, and also not the PC. And all
 pages get a few bytes larger
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-token-table-in-10-bits-again-the-a55s-cold-reads-13-µs-faster-x86-64-2-to-4-slower-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-token-table-in-10-bits-again-the-a55s-cold-reads-13-µs-faster-x86-64-2-to-4-slower-not-kept)).
 
 In an earlier version, 10 bits were better on the large core too. What changed in between was the order
 of the bits. Now similar codes are next to each other in the table, and [a page uses fewer cache
@@ -99,7 +99,7 @@ them are too rare to get a code.
 @more {#ch-header--token-bits} Why 5 bits for the match length
 Up to 34 bytes fit into the token now. With 4 bits it was only up to 18, and more than twice as many
 matches needed a length value. The pages had the same size, but the decoder was slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#second-round-branches-tails-and-table-sizes)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#second-round-branches-tails-and-table-sizes)).
 @end
 @more {#ch-header--classes} Why 6 classes?
 More classes would be possible, 8 fit into the same bits. A program has tried many combinations, and
@@ -108,7 +108,7 @@ with 7 or 8 classes one can save another byte per page.
 One idea did more: offsets 2 and 8 get classes of their own, without any bits. But then the decoder has
 three cases. Read the offset, use the one from before, or use a fixed one. One more decision for each
 sequence was measurable on both cores of the phone, and so it was not used
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#offset-2-in-1-bit-multiples-of-8-below-2048-in-8-03-to-08-smaller-at-the-same-speed-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#offset-2-in-1-bit-multiples-of-8-below-2048-in-8-03-to-08-smaller-at-the-same-speed-kept)).
 @end
 
 ## The escape and the caps
@@ -128,7 +128,7 @@ those matter most.
 So only {{ch04.tok_coded}} tokens have a code. All others share the escape, and because they share it
 the escape is frequent, with only {{ch06.esc_len}} bits. It was compared with a code for every token,
 and is clearly better
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-third-decoder-round-one-repeat-offset-offset-class-in-the-token-and-why-cold-is-slow)).
 @assert ch06.esc_len <= ch06.MAX_ESCAPE_LEN and ch04.longest.tok == 11
 @end
 
@@ -199,7 +199,7 @@ tables and 8 streams is just a coincidence.
 @anim streams Literals dealt out to 8 streams, and decoded a round at a time
 @more {#ch-header--literals} Where the alternatives were tried
 [9-bit
-codes](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#2-the-literal-tables-in-9-bits-no-faster-up-to-64-bytes-larger-not-kept)
+codes](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#2-the-literal-tables-in-9-bits-no-faster-up-to-64-bytes-larger-not-kept)
 were measured on the phone. [16 tables](#ch-codes--lit-sets-file) and [4
 streams](#ch-literals-dec--cost) are discussed where the code for them is.
 @end
@@ -224,7 +224,7 @@ then:        the 8 stream sizes in bytes, w bits each, lowest bit first, w bytes
 
 Why at least 5 bits? The width needs a field as well. It has 3 bits, for 8 different widths. The
 shortest ones, 3 and 4, are rarely enough, so the 8 start at 5
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#stream-sizes-in-as-many-bits-as-the-largest-needs-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#stream-sizes-in-as-many-bits-as-the-largest-needs-kept)).
 @assert ch04.text.set < 8 and ch04.text.w5 + 5 == ch04.text.w and int(ch04.text.t, 16) < 128
 @end
 
@@ -259,7 +259,7 @@ always `10`. Now nearly all literals are the same: {{delta.ptr.h.10}} of {{delta
 **Why not XOR?** This was the first version, as it is a bit faster. But `30` XOR `40` is `70`, and `70`
 XOR `80` is `f0`. Each time a carry goes through several bits, the result is different. So there are
 {{delta.ptr.xor.distinct}} different values, and not {{delta.ptr.distinct.deltas}}
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)).
 @assert delta.ptr.xor.distinct > delta.ptr.distinct.deltas and F("delta.ptr.xor.h.10") < F("delta.ptr.h.10") and min(F("delta.ptr.xor.h.30"), F("delta.ptr.xor.h.70"), F("delta.ptr.xor.h.f0")) > 0
 @end
 @more {#ch-internal--delta-last} The distance for the last offsets 1 to 8

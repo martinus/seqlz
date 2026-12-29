@@ -93,7 +93,7 @@ the Pixel 9a in daily use swapped in 78 335 824 pages against 106 938 781 out in
 `workingset_refault_anon` was the same number, so they were refaults and not readahead. zram is for
 phones, so the score uses that. A desktop with zram as its only swap had 0.34, 3 146 179 in against
 9 210 320 out in 27.5 days; the Mi 9T 0.45 to 0.61 in scripted sessions and 0.16 idle on a desk
-([explored-designs.md](explored-designs.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
+([explored-designs.md](explored-designs/score.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
 `seqlz-score --reads-per-write 0.34` gives the desktop's score. `b` weighs
 the time of recompression, which zram runs on idle pages when told to, against the time of reads and
 writes, which a task waits for or kswapd spends. `b = 1` counts every µs the same. A recompression on
@@ -110,24 +110,24 @@ lowest score for some lambda**, the mean over the four VM samples, the times of 
 swap-in in the VM of Phase 5, `r = 0.73`, `b = 1`, 16th October 2026: from `lz4` to `seqlz-1` 597
 bytes per µs, to `seqlz-2` 145, to `seqlz-3` 21, to `zstd` 3 0.2 ([explored-designs.md, "The numbers
 again on 16th
-October"](explored-designs.md#the-numbers-again-on-16th-october-all-three-levels-with-lzo-rle-the-readmes-chart)).
+October"](explored-designs/score.md#the-numbers-again-on-16th-october-all-three-levels-with-lzo-rle-the-readmes-chart)).
 In that run, per sample `seqlz-2` has the lowest score from 19 to 23 bytes per µs up to 98 to 202, and
 `zstd` 3 is on the hull only on two of the four. Whoever runs `lz4` instead of `zstd` 3 values a µs at
 more than 43 bytes, (1494.9 - 1038.0) / (19.38 - 8.77). With `r = 0.34` the hull is the same, but
 `lzo-rle` takes the place of `lz4`, whose swap-ins are faster; with the times of zram's read
 benchmark, which decodes every page several times, the ranges are higher ([explored-designs.md, "The
-designs by the score"](explored-designs.md#the-designs-by-the-score)).
+designs by the score"](explored-designs/score.md#the-designs-by-the-score)).
 Since 21st October `seqlz-3` stores its literals as deltas; in the VM run of 22nd October the hull is
 `lz4`, `seqlz-1`, `seqlz-2` and `seqlz-3` at 689, 131 and 22 bytes per µs, and `zstd` 3 is off it on every
 sample: it stores more than `seqlz-3` in more time ([explored-designs.md, "One rule for which literals are
-deltas"](explored-designs.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
+deltas"](explored-designs/level3.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
 Since 22nd December `seqlz-3` has no lazy step, and the hull is 1030, 200 and 49 bytes per µs; `zstd` 3 is
 off it on the mean and on it on the two desktop samples, below 3 bytes per µs ([explored-designs.md, "The
-numbers again on 22nd December"](explored-designs.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+numbers again on 22nd December"](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
 Recompression is not pursued:
 with `zstd` it pays only where the CPU time of an idle machine counts for less, and it makes each read
 of a recompressed page 2.3 µs slower. `seqlz-opt` is removed
-([explored-designs.md, "Recompression, measured, not pursued"](explored-designs.md#recompression-measured-not-pursued)).
+([explored-designs.md, "Recompression, measured, not pursued"](explored-designs/recompression.md#recompression-measured-not-pursued)).
 
 **Work memory per CPU moves only the step to `zstd` 3, and only when zram holds little.** Per page it
 is bytes per CPU × CPUs / pages in zram, with the bytes that the kernel's allocators hand out for the
@@ -147,7 +147,7 @@ in zram per CPU, 218 and 63 MiB with 8 CPUs, 874 and 253 MiB with 32. With 8 CPU
 from `seqlz-2` to `zstd` 3 costs 2.5 and 9.7 bytes per µs instead of 3.1 and 10.3. The other
 steps of the hull move by 5% at most with 8 CPUs, and the most at 32 CPUs and 64 MiB, where
 `seqlz-1` to `seqlz-2` is 127 and 195 bytes per µs instead of 155 and 213
-([explored-designs.md](explored-designs.md#work-memory-per-cpu-in-the-score-zstd-3-drops-off-the-hull-below-27-and-79-mib-in-zram-per-cpu)).
+([explored-designs.md](explored-designs/score.md#work-memory-per-cpu-in-the-score-zstd-3-drops-off-the-hull-below-27-and-79-mib-in-zram-per-cpu)).
 zram's own 3 pages per CPU are the same for every codec and left out. How full zram is on a phone is
 not measured.
 
@@ -156,24 +156,24 @@ a hash chain and prices each match by the tables: level 3 stores 2.7% to 4.3% le
 `seqlz-2` on four dumps, as much as `zstd` 3 on two of them, for about twice the write time. In
 the VM it follows `seqlz-2` on the hull at 4.2 and 8.3 bytes per µs on two dumps and is off it
 on the other two, also with a literal table of each page's own, which made it 2.5% to 3.4% smaller
-([explored-designs.md](explored-designs.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept),
-[and the own table](explored-designs.md#a-literal-table-of-the-pages-own-at-levels-3-and-4-25-to-34-less-a-second-literal-path-in-the-format-not-kept)).
+([explored-designs.md](explored-designs/level3.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept),
+[and the own table](explored-designs/level3.md#a-literal-table-of-the-pages-own-at-levels-3-and-4-25-to-34-less-a-second-literal-path-in-the-format-not-kept)).
 
 **The time in the score is the codec's alone**, which is what the codecs differ in. A task waits for
 the whole page fault: on the PC 1.9 µs of it are the kernel's for every codec, and `lz4`'s
 decompression is 1.4 µs of a cold swap-in of 3.5 µs, `seqlz-2`'s 2.0 µs of 4.1 µs. So a codec
 40% slower than `lz4` makes a swap-in about 20% slower
-([explored-designs.md, "The whole page fault"](explored-designs.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
+([explored-designs.md, "The whole page fault"](explored-designs/page-fault.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
 In the fault the gap between the two decoders is 0.28 µs larger than in zram's read benchmark with
 `O_DIRECT`, which the hull above counts now: the swap times have the kernel's part in them too, the
 same for every codec, which moves no exchange rate. The read benchmark decodes every page several
 times, which trains the branch predictor on it: in a fault `seqlz-2` mispredicts about 110
-branches per page more, and cold caches add 0.12 µs ([explored-designs.md, "The decoder in a fault"](explored-designs.md#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012)).
+branches per page more, and cold caches add 0.12 µs ([explored-designs.md, "The decoder in a fault"](explored-designs/page-fault.md#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012)).
 
 **Swap-ins come in bursts.** `seqlz-swap-bursts` samples `pswpin` every 10 ms and groups the
 swap-ins into bursts. On the Pixel 9a in use, 15 minutes: single swap-ins were 0.0% of the pages, 92%
 came in bursts of 1024 pages and more, 61% in bursts of 8192 and more, and the reads per write were 0.732
-([explored-designs.md](explored-designs.md#swap-ins-on-a-pixel-9a-in-use-92-of-the-pages-in-bursts-of-1024-or-more-073-reads-per-write-again)). A task waits for the sum of a burst, which is what the
+([explored-designs.md](explored-designs/score.md#swap-ins-on-a-pixel-9a-in-use-92-of-the-pages-in-bursts-of-1024-or-more-073-reads-per-write-again)). A task waits for the sum of a burst, which is what the
 mean measures. 9 minutes on the development machine saw 1 swap-in: with 56 GB free it does not swap.
 
 Every limit next to the score is one of the kinds of §1:
@@ -329,7 +329,7 @@ Which means that:
   minutes later zram had compacted (`pages_compacted` from 641 229 to 725 853) and used 628 MB for 3%
   more pages, close to the model. Fragmentation comes and goes, and at its worst it is larger than the
   differences between the codecs. On a new device, without frees, the model is exact
-  ([explored-designs.md](explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
+  ([explored-designs.md](explored-designs/measuring.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
 
 So the ratio metric of this project is **Σ zsmalloc cost**, the last column, plus the **number of pages
 over the cliff**. Not the mean compression ratio.
@@ -389,7 +389,7 @@ small while zram holds a lot: with 8 CPUs and 1 GiB in zram, 16 KiB more per CPU
 page, 1/80 of a point of 41 bytes. With 32 CPUs and 64 MiB in zram the same 16 KiB are 32 bytes per
 page. More memory did not buy much so far: the matcher with 8192 slots instead of 4096 saved 0.5 to
 1.7 bytes per page and wrote 1.6 µs slower on the A55, because the table is cleared for each page
-([explored-designs.md](explored-designs.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
+([explored-designs.md](explored-designs/phones.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
 That time is in the score already, as the time of a larger table is for any design.
 
 The split into read and write streams of October 2026 (§3.2) keeps the 3 pages: `buffer`, 2 pages,
@@ -416,7 +416,7 @@ cache:
 
 Until 22nd December 2026 the decoder built that table in the page it decodes into, which is the user's own
 page in a read with `O_DIRECT`. Now it is in the work memory, for no more memory: the 16 bytes past a page
-took the larger cache already ([explored-designs.md](explored-designs.md#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept)).
+took the larger cache already ([explored-designs.md](explored-designs/level3.md#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept)).
 
 `lz4` asks `vmalloc()` for 16 416 B, which takes 5 pages, 20 480 B, with 4 KiB pages, and 2 pages,
 32 768 B, with 16 KiB pages. `lzo-rle` asks
@@ -498,22 +498,24 @@ first review comment, and today the kernel copy is that: `seqlz_compress()` take
 size, and builds on every configuration; the zram backend depends on 4 KiB pages in the first series.
 For 16 KiB pages there are two ways: 16 KiB as a second block size of the format, or the
 backend cutting a page into four blocks of 4 KiB, which needs no second format but gives up matches
-across the blocks. On the 16 KiB pages of the Android 17 emulator that costs 7.7%, 8.6% and 7.0% more
-memory at levels 1 to 3, level 3 then stores 2.4% more than `zstd` 3 instead of 4.3% less, and
-compresses with 8% more instructions; its work memory, 16 instead of 48 KiB per CPU, makes up for that
+across the blocks. On groups of four swap slots of the Android 17 emulator, taken for 16 KiB pages until
+28th December 2026, that costs 7.7%, 8.6% and 7.0% more memory at levels 1 to 3, on groups of four
+adjacent pages of desktop processes 11.7%, 10.9% and 11.6%
+([explored-designs.md](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)).
+On the emulator's groups level 3 then stores 2.4% more than `zstd` 3 instead of 4.3% less, and compresses with 8% more instructions; its work memory, 16 instead of 48 KiB per CPU, makes up for that
 only with 32 CPUs and 64 MiB in zram
-([explored-designs.md](explored-designs.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
+([explored-designs.md](explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
 No phone with 16 KiB pages was measured yet. Since 1st November 2026 `src/` has blocks of 4 KiB
 only; the first way, with tables of its own, is in git history, last in `9ce7148`.
 The first way does not need these tables. The 4 KiB tables with their ll and ml tables widened to 26
 symbols, for lengths up to 16 KiB, cost 0.03 bytes per 4 KiB page; on 16 KiB blocks they take 0.5%
-to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks.
-So one table set serves every block size, and the block size only sets class 3's raw bits and the
+to 2.2% more memory than the 16 KiB tables at levels 1 to 3, against 7.0% to 8.6% for four blocks
+on the emulator's groups. So one table set serves every block size, and the block size only sets class 3's raw bits and the
 decoder's bounds
-([explored-designs.md](explored-designs.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+([explored-designs.md](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 The 8 fixed literal tables stay at 16 KiB too: level 3 with only tables of the block's own stores
 1.2% more, or 0.4% with 4096 bytes more work memory per CPU, so that every block may have one
-([explored-designs.md](explored-designs.md#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built)).
+([explored-designs.md](explored-designs/16k-pages.md#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built)).
 
 The same argument holds for multi-page compression in zram, e.g. whole large folios (mTHP) compressed
 as one unit. Tangquan Zheng (OPPO) proposed it in March 2024, "mTHP-friendly compression in zsmalloc
@@ -521,7 +523,7 @@ and zram based on multi-pages". At `986c24e0fe44` nothing of that kind is merged
 `drivers/block/zram/` or `mm/zsmalloc.c`. What is merged is the swap-in of large folios from zram,
 page by page, and in 2026 no newer version of the series was on the lists. Neighbouring swap slots
 compressed as blocks of 16 KiB give `zstd` 3 13% to 22% less memory than `seqlz-2` on 4 KiB
-pages ([explored-designs.md, "The ideas of #29 and #31"](explored-designs.md#the-ideas-of-29-and-31-measured)).
+pages ([explored-designs.md, "The ideas of #29 and #31"](explored-designs/tables.md#the-ideas-of-29-and-31-measured)).
 It is tracked as R9.
 
 ---
@@ -596,8 +598,8 @@ reclaimed* pages, which are a different distribution, so there are two collector
   also checks the harness: `lzo-rle` built in userspace reproduces zram's `mm_stat` for the first
   desktop dump to the last digit.
 - [x] Zram dumps: three of the desktop, two and five sessions of the Mi 9T, the Android 13, 15 and 17
-  emulators, the last with 16 KiB pages
-  ([explored-designs.md](explored-designs.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
+  emulators, the last also with simulated 16 KiB pages, which its kernel swaps as 4 KiB pages
+  ([explored-designs.md](explored-designs/16k-pages.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
 - [ ] Scripted workloads in a VM (Firefox, a JVM, numpy, a kernel build, PostgreSQL, ...), and from
   them a *public* corpus, free to share, so that others can reproduce the comparison without trusting
   anyone's private dumps. Until then [why.md](why.md#8-on-a-dump-of-your-own) runs it on the reader's
@@ -689,7 +691,7 @@ less, go to §8.
 
 **Passed:** on the first zram dump `zstd -1` needs 16.9% less than `lzo-rle`, which is better than
 `lz4` with a dictionary there
-([explored-designs.md, "The first runs with dictionaries"](explored-designs.md#the-first-runs-with-dictionaries-phases-0-to-2)).
+([explored-designs.md, "The first runs with dictionaries"](explored-designs/other-codecs.md#the-first-runs-with-dictionaries-phases-0-to-2)).
 
 Still to do:
 
@@ -710,13 +712,13 @@ the first desktop dump, once the table slot of a word came from the stream inste
 so that no store address depended on a table load. It stored 55.7% of the page against `lz4`'s 34.5%,
 so it was no codec; what it gave Phase 3 was to keep store addresses independent of table loads and to
 measure latency only interleaved. The arm64 half was not measured
-([explored-designs.md, "Word model"](explored-designs.md#word-model-wkdm-style-64-bit-words)).
+([explored-designs.md, "Word model"](explored-designs/other-codecs.md#word-model-wkdm-style-64-bit-words)).
 
 ### Phase 3: page analysis and design exploration (12 weeks)
 
 Done. The plan bet on a word model in the style of WKdm, for its branch-free decoder. The gap between
 `lz4` and `zstd` turned out to be mostly how the sequences are coded
-([explored-designs.md, "Where the ratio of `zstd` comes from"](explored-designs.md#where-the-ratio-of-zstd-comes-from)),
+([explored-designs.md, "Where the ratio of `zstd` comes from"](explored-designs/other-codecs.md#where-the-ratio-of-zstd-comes-from)),
 and the word models did not get to `lz4`'s memory. So the design became an LZ codec with Huffman coded
 sequences and fixed tables: [how it works](../README.md#how-it-works). Every design that was measured,
 with its numbers and why it was kept or dropped, is in [explored-designs.md](explored-designs.md); add
@@ -744,7 +746,7 @@ This phase exists because of §2.2: everything Biggers asked for, before the fir
   OSS-Fuzz takes projects with many users; apply again once there are users.
 - A bound on the worst case, stated and measured: at most `PAGE / 4 + 1` sequences, and the slowest
   pages found cost 1.14 times the p99 of real pages to compress and 1.59 times to decode
-  ([explored-designs.md, "The worst case"](explored-designs.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
+  ([explored-designs.md, "The worst case"](explored-designs/decoder.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
 
 *Gate: 1e9 fuzz executions without a crash, spec and implementation agree on the whole corpus and the
 fuzz corpus, frame size and workspace within budget.* Met with 1.7 billion AFL++ inputs on the tables
@@ -771,7 +773,7 @@ different, no report from KASAN, lockdep, UBSan or `DEBUG_ATOMIC_SLEEP`, KUnit a
 passed. Again on 22nd December 2026, kernel `4405c18c95d2`, with level 3 and its table in the decoder's
 work memory: 6 boots, `full` and `lazy` at levels 1 to 3, 15 minutes each, 34.3 million pages swapped
 out, 32.5 million in and 34.9 million compared, none different, no report. `mem_used_total` on a new device is exactly the model's, the sum of the per-page costs 0.35 to
-0.47% below it ([explored-designs.md](explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
+0.47% below it ([explored-designs.md](explored-designs/measuring.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
 
 ### Phase 6: arm64 validation, a hard gate before Phase 7
 
@@ -863,7 +865,7 @@ kept in the repository. What is where today: the [README](../README.md#what-is-w
 | R1 | **No arm64 hardware.** Phones are the users, and lzo-rle was merged on arm64 data first. | a known constraint | An old rooted phone with a big and a little core is used from Phase 2 on. Phase 6 adds a current phone with 16 KiB pages and is a hard gate. Do not submit without it. |
 | R2 | **Not enough headroom over `lz4` with a dictionary.** Nobody had measured it, and the project rested on it. | the gate of Phase 2: `zstd -1` needs 16.9% less than `lzo-rle` | Answered before any codec work. The fallback would have been the benchmark, and then *a targeted improvement of `lz4` or `lzo-rle` for page-sized inputs*. That is what lzo-rle was, and it is a much easier merge. |
 | R3 | **The maintainers do not want another backend.** Each one is maintenance for good. | zBeWalgo reached v7 and was not merged | Asked before the kernel port, [on 9th October 2026](https://lore.kernel.org/linux-mm/CAAFOosa2WLf--T17cujJu5CUsN12NNjgTitOvno2LY7jAr1gfw@mail.gmail.com/), with the phone's numbers. Sergey Senozhatsky [answered](https://lore.kernel.org/linux-mm/atl35k5lvs34BIej@google.com/) on 22nd October: a codec in `lib/` zram can use, one private to zram he cannot decide. So the risk moves to the library: Andrew Morton and the reviewers of `lib/` decide, and the cover letter has to win them (Phase 7). A "no" there sends the project to the fallback of R2. |
-| R4 | **A codec tuned on desktop pages loses on Android pages.** Another heap layout, another allocator. | two zram dumps of the Mi 9T (Android 11): `seqlz-2` stores 28% less than `lz4` there, as on the desktop | The tables are trained on phone pages too, the phone counted 5 times, so that desktop pages do not cost the phone. On the Android 17 emulator they are within 0.6% of tables trained on its own pages ([explored-designs.md](explored-designs.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)), and on the Android 13 and 15 emulators, Chrome, Firefox and the Mi 9T 12 days later tables of their own would gain 1.2% at `seqlz-2` ([explored-designs.md](explored-designs.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)). Open: a current phone's own pages. |
+| R4 | **A codec tuned on desktop pages loses on Android pages.** Another heap layout, another allocator. | two zram dumps of the Mi 9T (Android 11): `seqlz-2` stores 28% less than `lz4` there, as on the desktop | The tables are trained on phone pages too, the phone counted 5 times, so that desktop pages do not cost the phone. On the Android 17 emulator they are within 0.6% of tables trained on its own pages ([explored-designs.md](explored-designs/16k-pages.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)), and on the Android 13 and 15 emulators, Chrome, Firefox and the Mi 9T 12 days later tables of their own would gain 1.2% at `seqlz-2` ([explored-designs.md](explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)). Open: a current phone's own pages. |
 | R5 | **The zram backend API changes.** The rewrite of 2024, the preemption series of 2025, parameter and naming changes in 2026. | `git log drivers/block/zram/`, and the split of zcomp into read and write streams posted in October 2026 (§3.2) | The codec has no kernel API dependency, `backend_seqlz.c` absorbs the changes. Rebase against mainline in CI. |
 | R6 | **A fuzzing bug or a sleep in atomic context burns the maintainers' goodwill.** | Biggers's objection, Minchan's panic | Phase 4, and the gate of Phase 5 with KASAN and `DEBUG_ATOMIC_SLEEP`, exist for this. Continuous fuzzing with ClusterFuzzLite before the submission, OSS-Fuzz if it takes the project. |
 | R7 | **Time.** 3 to 8 hours a week against a path of 18 to 24 months. | lzo-rle: 4 months, v5, paid work, an existing codec | Each phase can be published on its own. Phase 2 alone is worth it. |
@@ -871,7 +873,7 @@ kept in the repository. What is where today: the [README](../README.md#what-is-w
 | R9 | **The input size changes under the codec.** Kernels with 16 KiB pages on Android, or zram compressing multi-page folios as one unit. Larger inputs favour LZ codecs with a larger window. | §3.5. Multi-page compression was proposed in 2024, is not merged at `986c24e0fe44`, and had no newer version in 2026. `zstd` 3 on blocks of 16 KiB needs 13% to 22% less than `seqlz-2` on 4 KiB pages | `PAGE_SIZE` is a parameter of the cost model and the harness; the format has blocks of 4 KiB since 1st November 2026 (§3.5). Watch the zram and mm lists for multi-page compression. If it comes back, measure `seqlz-2` against `zstd` on whole folios, in time per page too, before more work on the codec. |
 | R10 | **No p99 decode win over `lz4`.** C2 rested on the argument about branch mispredictions in §3.2. | measured: `seqlz-2` decodes slower than `lz4`, 18% to 25% per swap-in, for 28% less memory | C2 is not met. The score of §1.1 replaced the bars as the target. The merge argument is memory at a small cost in time, not a faster read. |
 | R11 | **zram's backend interface goes away.** The zcomp API was to be replaced by the acomp crypto API. | Sergey Senozhatsky, March 2026 (§3.4). His series of October 2026 splits zcomp's streams instead (§3.2), Qualcomm posted a new zcomp backend in September 2026 (§3.4), and on 22nd October 2026 he wrote that zram is "currently not on a path to acomp" (§3.4) | The zcomp backend is the form. The codec has no kernel API dependency, so if acomp comes back, `lib/seqlz/` stays and only the glue changes. A crypto wrapper would also let zswap, which compresses 4 KiB pages through acomp, use the codec: a second user of the library, in a series of its own. |
-| R12 | **Hardware `lz4` on new Qualcomm SoCs.** It makes `lz4` faster, and if it writes the bytes of software `lz4` it moves `lz4` along the time axis of the score (§1.1), not along the memory axis. | Qualcomm's QPaCE series of 30th September 2026, [series 1177021](https://patchwork.kernel.org/series/1177021/): a zcomp backend `qpace-lz4`, synchronous, the CPU polls the engine, no speed numbers. | The argument stays memory. As a what-if with the VM's swap times, `lz4` with its own time at 0 still leaves `seqlz-2` the lowest score from 3.1 to 73 and from 10.3 to 72 bytes per µs, instead of up to 155 and 211; on the phone's big core from 0.9 to 25. A faster `lz4` only lowers the upper end; to push `seqlz-2` off the hull it would need a time below 0 ([explored-designs.md](explored-designs.md#lz4-in-hardware-a-what-if-seqlz-fast-lit-stays-on-the-hull-up-to-73-and-72-bytes-per-µs-instead-of-155-and-211)). Measure on a device if one becomes available. Open: does `qpace-lz4` write the lz4 block format at the ratio of `LZ4_compress_fast()` with acceleration 1? If it stores more, the gap to `seqlz-2` is larger than 28%. And does it take a dictionary? zram's `lz4` does (C4), patch 4 ignores `params->dict`. |
+| R12 | **Hardware `lz4` on new Qualcomm SoCs.** It makes `lz4` faster, and if it writes the bytes of software `lz4` it moves `lz4` along the time axis of the score (§1.1), not along the memory axis. | Qualcomm's QPaCE series of 30th September 2026, [series 1177021](https://patchwork.kernel.org/series/1177021/): a zcomp backend `qpace-lz4`, synchronous, the CPU polls the engine, no speed numbers. | The argument stays memory. As a what-if with the VM's swap times, `lz4` with its own time at 0 still leaves `seqlz-2` the lowest score from 3.1 to 73 and from 10.3 to 72 bytes per µs, instead of up to 155 and 211; on the phone's big core from 0.9 to 25. A faster `lz4` only lowers the upper end; to push `seqlz-2` off the hull it would need a time below 0 ([explored-designs.md](explored-designs/other-codecs.md#lz4-in-hardware-a-what-if-seqlz-fast-lit-stays-on-the-hull-up-to-73-and-72-bytes-per-µs-instead-of-155-and-211)). Measure on a device if one becomes available. Open: does `qpace-lz4` write the lz4 block format at the ratio of `LZ4_compress_fast()` with acceleration 1? If it stores more, the gap to `seqlz-2` is larger than 28%. And does it take a dictionary? zram's `lz4` does (C4), patch 4 ignores `params->dict`. |
 
 ---
 
@@ -907,6 +909,6 @@ Next, in this order:
 
 Not blocking any of them: fewer data-dependent branches in the decoder. In a fault it mispredicts
 about 110 branches per page that it gets right after a decode of the same page
-([explored-designs.md](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)),
+([explored-designs.md](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)),
 and the ways around them measured so far were slower, except the refill without its branch
-([explored-designs.md](explored-designs.md#the-refill-without-its-branch-every-second-fast-sequence-63-ns-less-per-swap-in-on-x86-64-and-the-a76-kept)).
+([explored-designs.md](explored-designs/decoder.md#the-refill-without-its-branch-every-second-fast-sequence-63-ns-less-per-swap-in-on-x86-64-and-the-a76-kept)).

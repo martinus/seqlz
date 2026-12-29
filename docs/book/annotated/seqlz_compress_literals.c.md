@@ -199,7 +199,7 @@ more, and they are coded.
 Deciding is cheap, writing the streams is not. So a page that stays raw should leave as early as
 possible. For a long time *each* literal was priced in all the tables, and most of the pages that did
 this stayed raw anyway
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#8-coded-literals-on-the-a55-78-instructions-per-literal-at-one-per-cycle)).
 The [sample](#b273) came later, and made level 2 clearly faster.
 @end
 @intro 3
@@ -218,12 +218,12 @@ It once tried a lot more. The deltas were priced with every 5th literal, smaller
 their own too, and when the deltas didn't help, it started again without them. This gave slightly
 smaller pages and a lot of wasted time. Of the pages with 512 to 1535 literals, 41% built a table and
 then did not use it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
 
 For each of these attempts one can ask: how many bytes does it save, for how much time? The bad ones are
 gone. A page needs {{own.enc.min_lits}} literals now to try its own table, a delta must save about
 {{delta.saves_bytes}} bytes, and everything is decided with samples
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 @assert own.enc.min_lits == 1280 and delta.saves_bytes == 58
 @end
 
@@ -345,7 +345,7 @@ well, and already keep the CPU busy. So the loop runs twice, first for streams 0
 
 This is a guess after the fact, as 8 at once was never measured. Measured is only that one stream after
 the other is slow
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#numbers-that-were-only-in-the-codecs-comments-until-10th-october-2026)).
 @end
 
 @@ 138-154
@@ -413,11 +413,11 @@ There is no right value here. It is a trade between size and time, so it was mea
 a lot of pages get coded which save next to nothing, and each of them is slower to read. With a high
 one, pages that would be worth it stay raw. On the phone, going from 19 to 51 made both cores faster and
 the pages only a little larger
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-only-where-they-save-51-bytes-27-µs-per-page-written-less-on-the-a55-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#coded-literals-only-where-they-save-51-bytes-27-µs-per-page-written-less-on-the-a55-kept)).
 
 Later each level got its own value. Whoever selects level 3 wants smaller pages and accepts that it
 takes longer, so the lower value fits better there
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
 @assert ch11.coded_min == 35 and ch11.coded_min_own == 19
 @end
 
@@ -468,7 +468,7 @@ fraction of a byte. Some of this comes from pages where the sample is wrong and 
 
 Looking at all the literals was a third of the work of this file. The sample made level 2 faster on both
 phone cores
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-literal-table-from-a-sample-the-streams-into-slots-level-2-writes-14-to-18-faster-on-the-mi-9t-for-05-bytes-per-page-kept-the-sample-before-the-pass-level-3-from-the-counts-and-four-counts-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#the-literal-table-from-a-sample-the-streams-into-slots-level-2-writes-14-to-18-faster-on-the-mi-9t-for-05-bytes-per-page-kept-the-sample-before-the-pass-level-3-from-the-counts-and-four-counts-not-kept)).
 @end
 
 ## code_slots()
@@ -523,7 +523,7 @@ moves again. It would seem better to wait and copy it only once.
 
 This was tried, and it got *slower*, even at level 1 where nothing changes at all. The compiler arranged
 the matcher's loop differently because of it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-bitstream-copied-once-behind-the-literals-raw-or-coded-writes-up-to-03-µs-slower-in-the-vm-and-08-µs-on-the-a55-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#the-bitstream-copied-once-behind-the-literals-raw-or-coded-writes-up-to-03-µs-slower-in-the-vm-and-08-µs-on-the-a55-not-kept)).
 A few hundred bytes copied twice are a small price.
 
 It has to be `memmove()`, as the old and the new place can overlap.
@@ -532,7 +532,7 @@ It has to be `memmove()`, as the old and the new place can overlap.
 zram gives the compressor a buffer of two pages, so there would be plenty of room at the end of it. But
 zswap, the other user in the kernel, gives only one page. There some pages would not have had enough
 room for it, and would have kept their raw literals
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#coded-literals-from-the-matchers-table-a-buffer-of-one-page-costs-01-to-05-instead-of-16-to-29-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#coded-literals-from-the-matchers-table-a-buffer-of-one-page-costs-01-to-05-instead-of-16-to-29-kept)).
 @end
 
 ## seqlz_code_literals()
@@ -557,7 +557,7 @@ There are often only a few dozen sampled literals. If a delta is better by a sin
 this is just chance. At first such pages did use a delta: time was spent on both sides, and for nothing.
 With {{delta.penalty}} bits in the sample, about {{delta.saves_bytes}} bytes for the page, the
 difference is most likely real
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 @assert delta.penalty == 16 and delta.step == 29
 @end
 
@@ -788,7 +788,7 @@ the description, is at the back, and the slots may overwrite everything before t
 
 Why does the estimate have to be better than what is needed in the end? Because it is too optimistic.
 Without that, many pages built a code just to throw it away
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
 @assert own.enc.work == 4096 and own.enc.work_size <= own.enc.work and own.enc.max_lits == 4096 and own.enc.min_lits == 1280 and own.enc.desc_room == 512 and own.enc.est_margin == 48
 @end
 
@@ -968,7 +968,7 @@ The start of level 3's coding. First: which literals, the plain ones or the delt
 If it turns out later that the deltas stay raw, the page goes back to plain raw literals. One could now
 try to code the plain ones, but it is hardly ever successful. That was done before, and it cost time on
 many pages for nearly nothing
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-without-its-second-try-of-the-plain-literals-071-bytes-per-page-more-writes-18-and-20-faster-on-the-mi-9t-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-without-its-second-try-of-the-plain-literals-071-bytes-per-page-more-writes-18-and-20-faster-on-the-mi-9t-kept)).
 
 @@ 1015-1024
 With deltas there isn't enough memory for all slots, so 5 of them go behind the page in the output

@@ -45,7 +45,7 @@ decoder decodes all of them.
 There is no format for blocks of 16 KiB. The library compresses blocks of 4 KiB with any page size,
 and the zram backend is for 4 KiB pages only. Until 1st November 2026 this file also had blocks of
 16 KiB, with tables of their own trained on a zram dump of the Android 17 emulator
-([explored-designs.md](explored-designs.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
+([explored-designs.md](explored-designs/16k-pages.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
 <!-- end -->
 
 ## The idea
@@ -237,7 +237,7 @@ so that a decoder can check that it has the right ones:
 
 <!-- not in the kernel's copy -->
 `tools/seqlz-ref/seqlz_ref.py` checks them. How the tables were trained is in
-[explored-designs.md](explored-designs.md#the-tables-trained-again-4-less-on-one-desktop-dump-the-phone-the-same).
+[explored-designs.md](explored-designs/tables.md#the-tables-trained-again-4-less-on-one-desktop-dump-the-phone-the-same).
 <!-- end -->
 <!-- in the kernel's copy:
 The KUnit tests of seqlz check them.

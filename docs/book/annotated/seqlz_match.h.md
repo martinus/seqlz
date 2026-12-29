@@ -100,11 +100,11 @@ But what is such a match worth? At a new offset it costs a token and up to 12 of
 literals it replaces are coded as well, in about 6 bits each. So the match saves next to nothing. And it
 does harm: the matcher takes it and jumps over 4 bytes, and may miss a longer match that starts one byte
 later. With the 5-byte hash `seqlz-2` gets smaller pages, not larger ones ([item
-5](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
+5](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
 
 It is also faster, especially for the slowest pages. These are the ones with many short matches, and now
 there are fewer of them. 6 bytes were tried as well: faster again, but here the pages do get larger
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zram-prefetch-the-compressed-data-before-decompression)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
 @end
 
 ## How long is a match?
@@ -143,10 +143,10 @@ force it.
 @more {#ch-matcher--sixteen} Would 16 bytes per round be better for the rest too?
 Most matches in memory pages are short: 3 of 4 had less than 12 bytes when it was measured. So the first
 round is what counts, and it made the whole compressor about 4% faster
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-compressor-second-round-fewer-instructions)).
 The loop behind it runs rarely, and with 16 bytes per round it was even a bit slower on the small core
 of the phone
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
 @end
 
 @@ 61-76
@@ -182,7 +182,7 @@ can predict what happens next: a miss, then a miss, then a miss. Every better se
 "is this one longer than that one?", and the answer depends on the data. So the CPU guesses, is often
 wrong, and one wrong guess costs as much as several positions. Searching harder costs a lot of time for
 2% to 4% of the memory. There are cheaper ways to save that, e.g. in the literals
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
 
 **It has two candidates**, because they are good at different things. The repeat offset finds the next
 field in an array of structs. It needs no lookup, and the offset costs no bits. A fifth to a third of
@@ -196,7 +196,7 @@ For data that does not compress, e.g. a JPEG, this saves nearly all of the work.
 seqlz had this too. Taking it out made normal pages *faster*, by about 3%. The reason is not which
 positions are visited, on normal pages this is nearly the same. The reason is that the loop has to
 calculate the step, which needs the start of the literals, and there is no CPU register left for it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-without-its-step-writes-1-to-3-faster-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-matcher-without-its-step-writes-1-to-3-faster-kept)).
 
 The price is that a page that does not compress is now searched completely, and that takes longer. But
 such pages are few in zram, and it only happens when they are written.
@@ -204,7 +204,7 @@ such pages are few in zram, and it only happens when they are written.
 @more {#ch-matcher--emit} Why the encoder is in the same loop
 You could first find all the sequences, store them in an array, and encode them afterwards. This looks
 cleaner, and it was 6% slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-compressor-second-round-fewer-instructions)).
 
 One would expect that two small loops are better than a large one. But the branches of the encoder
 depend on the sequence: is there a length value, is the literal run long? A CPU predicts a branch from
@@ -232,7 +232,7 @@ Two lines look strange, and both are about compilers, not about the algorithm. `
 the obvious way gives the same result, but then the compiler made other choices for the whole loop
 behind it, and it got slower. For `cand` this was measured: clang's code was 2% to 3% slower. With gcc
 it was even a bit faster, but Android uses clang
-([measured](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matchers-first-candidate-as-a-constant-instead-of-a-load-from-the-cleared-table-levels-1-and-2-write-2-slower-with-clang-not-kept)).
+([measured](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#the-matchers-first-candidate-as-a-constant-instead-of-a-load-from-the-cleared-table-levels-1-and-2-write-2-slower-with-clang-not-kept)).
 This can also be different with the next version of the compiler. It is not nice, but at least the
 comments say it.
 @more {#ch-matcher--state} Why the table has 4096 entries of 2 bytes
@@ -242,12 +242,12 @@ pointers, the table would be 4 times as large, for each CPU.
 **4096 entries** is one for each position. With half of them more matches are forgotten, and it was not
 faster. With twice as many the pages got hardly smaller, but writes got slower, as the table has to be
 cleared for each page and does not fit so well into the cache ([item
-5](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
+5](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#5-the-matchers-hash-5-bytes-into-4096-slots-stays)).
 
 **Clearing** 8 KiB for each page looks wasteful. The alternative is to keep the old entries and check at
 each position if the entry is from this page. That was slower: one `memset()` is cheap, because the CPU
 writes many bytes per cycle, and a check in the loop runs thousands of times ([second
-round](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-second-round-fewer-instructions)).
+round](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-compressor-second-round-fewer-instructions)).
 It also has a nice effect. Every entry is now a position in this page, before `pos`. So the matcher can
 load the bytes there without checking the position, and nothing of the last page, which may have been
 from another process, is left.
@@ -272,7 +272,7 @@ The first version of the matcher asked three questions per position, one after t
 mispredicted branches per page. With one question it was 329, and the slowest pages were written almost
 20% faster. The price is that both loads always happen, and when everything is in the cache this alone
 makes it a bit slower
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-compressor-seqlz-fast)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-compressor-seqlz-fast)).
 This is a common pattern in seqlz: do a bit more work, if it is always the same work.
 @end
 @more {#ch-matcher--ahead} Why the loop is one position ahead
@@ -286,7 +286,7 @@ program. If the next one needs a value that is not there yet, it stops.
 So the program gives it the right order: it starts the loads of the next position, and only then
 compares the current one. When the comparison of the next position comes, its values have arrived. This
 is called software pipelining. The result is exactly the same, and the small core needs 3% fewer cycles
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-matcher-on-an-in-order-core-34-fewer-compress-cycles-on-the-a55-same-output-kept)).
 @end
 @more {#ch-matcher--back} A page of pointers, position by position
 The step-through above can show two pages. One is the made-up page of [chapter 5](#ch-trace), the other
@@ -373,7 +373,7 @@ Fill `page` with your own bytes to see what the matcher makes of them.
 @@ 150-152
 If both are right the repeat offset wins, because its offset costs no bits. If the other one is longer
 is not checked. That was tried, and it made no real difference
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-without-its-step-writes-1-to-3-faster-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-matcher-without-its-step-writes-1-to-3-faster-kept)).
 @more {#ch-matcher--hit} Why it does not look backwards
 A match can start earlier than the position where it was found. Then the bytes before `pos` are equal as
 well, and one could step back and take them into the match. Most matchers do, and this one did too until
@@ -382,7 +382,7 @@ October 2026.
 It helped in only 2 of 100 matches, and there by a byte or two. But the question had to be asked for all
 of them, and before the length could be counted. Without it, `seqlz-2` writes a page 7% faster on the
 phone's big core
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-matcher-without-its-step-back-writes-66-faster-on-the-a76-and-1-to-2-in-the-vm-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-matcher-without-its-step-back-writes-66-faster-on-the-a76-and-1-to-2-in-the-vm-kept)).
 At level 1 the pages got up to 1.3% larger, as there each byte that is not in a match costs 8 bits. How
 such a late match looks like is shown [below](#ch-matcher--late).
 @end
@@ -393,7 +393,7 @@ longer one at the next position, and it also stepped back. This saved 1.8% of th
 It took about 1.7 µs per page on the phone, mostly for branches that nobody can predict. That is 10
 bytes for one µs. The other things level 3 does save more than twice as much for the same time. So it
 was removed, and now all levels have the same matcher
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 Variants in between, e.g. only for very short matches, were not better.
 @end
 

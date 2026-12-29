@@ -1,7 +1,7 @@
 # Known bounds
 
 Part of the `research` skill (SKILL.md). Bounds known before, with dates; stale once tables, format
-or parse change (`.claude/rules/docs.md`). Check the entry in `docs/explored-designs.md` before
+or parse change (`.claude/rules/docs.md`). Check the entry in `docs/explored-designs/` before
 quoting.
 
 - ANS instead of Huffman: at most 0.3% (6 Oct, "How tight the bits are").

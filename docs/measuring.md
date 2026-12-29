@@ -40,8 +40,9 @@ sudo dd if=/dev/zram0 bs=1M iflag=direct status=progress |
 ```
 
 A dump of 16 KiB pages needs `--page-size 16384`; seqlz compresses blocks of 4 KiB only, so such a
-corpus is for the other codecs. Pages from Android with 16 KiB or 4 KiB pages come from the emulator,
-see [tools/android-emu/](../tools/android-emu/README.md).
+corpus is for the other codecs. It needs an arm64 kernel with 16 KiB pages: the 16 KiB image of the x86-64
+Android emulator swaps pages of 4 KiB. The emulator gives Android's 4 KiB pages, see
+[tools/android-emu/](../tools/android-emu/README.md).
 
 A dump has no process names, so take a second dump some days later, train on one and measure on the
 other. [The plan, §5.3](plan.md#53-statistical-presentation) says why the pages that are trained on
@@ -144,7 +145,7 @@ guest's symbols here: map the `[g] 0xffffffff8...` addresses with `<build>/Syste
 once in a directory that stays, with the build steps of `run.sh`, saves the build per run. Short
 periods disturb the guest: at 100 000 cycles `lz4`'s swap-in took 7.1 instead of 3.5 µs, so for the
 time of one fault use `zram.zram_pmu=1` instead
-([explored-designs.md](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+([explored-designs.md](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 
 `tools/kernel-port/stress.sh` is the gate of Phase 5, not a benchmark: the kernel's own seqlz from
 `port.py`, built with KASAN, lockdep, `DEBUG_ATOMIC_SLEEP` and UBSan, booted in a VM with 4 CPUs. It
@@ -158,8 +159,8 @@ the same time, about 17 minutes with the defaults:
 BUILD=build tools/kernel-port/stress.sh <linux tree> corpus/first stress-logs
 ```
 
-See [explored-designs.md, "The decoder in a fault"](explored-designs.md#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012)
-and ["The decoder in a fault, found"](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides).
+See [explored-designs.md, "The decoder in a fault"](explored-designs/page-fault.md#the-decoder-in-a-fault-028-µs-slower-than-in-zrams-read-benchmark-warm-caches-give-back-012)
+and ["The decoder in a fault, found"](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides).
 
 > [!TIP]
 > A single boot can be off: `zstd` came out 18% slower in one boot with nothing changed. Compare
@@ -277,7 +278,7 @@ BUS=1 tools/zram-phone/run.sh corpus/phone.pages out/run out/a/seqlz_a.ko out/b/
 `run.sh` fixes the cores' clocks, logs the clocks and five temperatures before and after every run,
 sets everything back at the end and deletes the pages. Its table is the mean and the range over the
 rounds. What it does against noise, measured with one module 3 rounds each
-([explored-designs.md](explored-designs.md#less-noise-on-the-phone-one-codec-per-process-and-the-memorys-clocks-fixed)):
+([explored-designs.md](explored-designs/measuring.md#less-noise-on-the-phone-one-codec-per-process-and-the-memorys-clocks-fixed)):
 
 - **One codec per process.** All codecs in one process moved times by up to 1 µs; alone, the writes of
   3 rounds spread by 0.07 to 0.56 µs on the A55 and 0.11 to 0.19 µs on the A76.
@@ -298,7 +299,7 @@ rounds. What it does against noise, measured with one module 3 rounds each
   the code is.
 
 The app test, `tools/phone-apps/run.sh`, has rules of its own
-([explored-designs.md](explored-designs.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)):
+([explored-designs.md](explored-designs/measuring.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)):
 
 - **zram's memory first.** It moved by 2 to 3% between runs of one codec and told the codecs apart in
   every series; kswapd's CPU time and `pswpin` come next. `analyze.py` prints them first, and at the end
@@ -316,7 +317,7 @@ The pages are as private on the phone as anywhere else: delete them from `/data/
 ## Rules that came from getting it wrong
 
 Each of these cost a wrong result first. The measurements behind them are in
-[explored-designs.md, "How the numbers are measured"](explored-designs.md#how-the-numbers-are-measured).
+[explored-designs.md, "How the numbers are measured"](explored-designs/measuring.md#how-the-numbers-are-measured).
 
 - **Nothing else runs while a benchmark times.** A build or a test run during a benchmark gave numbers
   that the next clean run did not reproduce.
@@ -335,25 +336,25 @@ Each of these cost a wrong result first. The measurements behind them are in
   branch predictor: `seqlz-2` then decodes a page in a fault in 1.41 instead of 2.01 µs. The read
   benchmark of `tools/zram-vm/run.sh` reads every page 6 times in a row, the userspace harness takes
   the median of 5 decodes, so both make `seqlz` look faster than it is in a swap-in. `MODE=swap` decodes
-  each page once per pass and is the one to trust ([explored-designs.md](explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+  each page once per pass and is the one to trust ([explored-designs.md](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 - **Branch misses by variant, not by the sampled line.** `simpleperf record -e branch-misses` on the
   A76 puts the samples on the instructions after a mispredicted branch: in `add4()`, which has no
   branch. That profile put level 3's deltas' misses in the loops of `undelta_literals()`; rewriting the
   loops took 37% of them on the A76 and 22% on the A55, and the two branches per sequence that picked
   the delta's distance took a further 8% and 11%
-  ([explored-designs.md](explored-designs.md#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept)).
+  ([explored-designs.md](explored-designs/decoder.md#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept)).
   Use the profile for the function, then count a build without each suspect branch with `misses.c`.
 - **On the phone, one codec per process for differences below 1 µs.** With all codecs in one zramphone
   process, the devices taking turns per page, a codec's time depends on the others whose calls run
   between its own: two copies of the same code differed by 0.44 µs, a change looked 0.6 to 1.0 µs slower
   on writes that was the same speed alone, within 0.1 µs between two runs
-  ([explored-designs.md](explored-designs.md#the-compressor-into-a-buffer-of-any-size-the-bitstream-from-the-back-the-same-bytes-in-zram-writes-2-faster-in-the-vm-kept)).
+  ([explored-designs.md](explored-designs/kernel.md#the-compressor-into-a-buffer-of-any-size-the-bitstream-from-the-back-the-same-bytes-in-zram-writes-2-faster-in-the-vm-kept)).
   `tools/zram-phone/run.sh` runs each codec alone, in turns; all codecs in one process only for
   differences of several µs.
 - **On the phone, a second module of the same source.** Each module lands its code elsewhere: two
   copies of `main` differed by 0.13 µs in the A55's warm reads and by 2.2 µs in its cold reads, and the
   same decode loop in another module read 0.2 to 0.3 µs slower warm
-  ([explored-designs.md](explored-designs.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
+  ([explored-designs.md](explored-designs/kernel.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
   Build the base twice, `build.sh a` and `build.sh a2` from one `src/`, and count a variant's
   difference only where it is larger than `a` against `a2`. The A55's cold reads of 20 000 pages
   decide nothing below 2 µs.
@@ -363,12 +364,12 @@ Each of these cost a wrong result first. The measurements behind them are in
   whose sign turns between gcc and clang, is where the code lands. For a simplification that is no
   reason to keep the complex code: `copy_match()` without its dead branch was first rejected for 0.01
   to 0.03 µs of clang's swap-ins, then kept
-  ([explored-designs.md](explored-designs.md#copy_match-without-its-dead-branch-within-what-the-codes-place-moves-kept)).
+  ([explored-designs.md](explored-designs/decoder.md#copy_match-without-its-dead-branch-within-what-the-codes-place-moves-kept)).
 - **A change of the decoder goes on the phone, also when the VM finds nothing.** Two simplifications
   stayed within the VM's copy of the same source and still cost the phone: one prefetch per loop
   iteration 0.8 µs of the A76's cold reads, two compares in the fast path 0.2 µs of the A55's warm
   reads
-  ([explored-designs.md](explored-designs.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
+  ([explored-designs.md](explored-designs/decoder.md#five-simplifications-measured-in-the-vm-and-on-the-phone-the-literal-streams-as-arrays-kept-four-not)).
   The A55 is in order, and the A76's cold reads wait for memory, where x86-64 does not.
 - **Compressions apart from decompressions.** `lz4hc` touches 256 KiB when it compresses, and moved the
   next codec's cold reads by 300 ns. Every repetition times all compressions first, then all

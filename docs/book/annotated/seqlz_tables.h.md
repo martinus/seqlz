@@ -87,7 +87,7 @@ is such a thing as an escape. It just writes the bits.
 
 Before, these entries were 0, and the encoder had to check for that. This is a branch that depends on
 the data, and those are expensive. The larger table was the better choice
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
 
 @@ 50-56
 How code and length are packed: 24 bits for the code, and above that the length. The longest is an
@@ -204,7 +204,7 @@ decoder then took the token apart by itself.
 Nearly a third of all instructions in the loop were just for that. On a small core, which has to do one
 thing after the other, this is time. A larger table takes more room in the cache, so this could have
 been a bad trade. It was measured, and it was not
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
 @end
 
 @@ 80-94

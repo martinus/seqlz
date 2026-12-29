@@ -24,7 +24,7 @@ it](#ch-format--tables)).
 The tables before these were trained with an older dump of the phone. With the new ones, pages from web
 sites that no table has ever seen got up to 1.7% smaller. But the old dump got 1.8% larger, because now
 it has lost its advantage
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-tables-trained-on-phone-sessions-up-to-17-smaller-on-them-an-old-phone-dump-18-larger)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tables-trained-on-phone-sessions-up-to-17-smaller-on-them-an-old-phone-dump-18-larger)).
 
 **Is there something private in the counts?** The pages are from real devices, with all that's in their
 memory. But the file only says how often a byte or a token occurred, in all pages together. For the
@@ -51,12 +51,12 @@ changed.
 @more {#ch-codes--lit-sets-file} Why 8 tables, and not 1 or 64?
 More tables always make the pages smaller, but it's less and less. A single table already gets more than
 half of what 64 can do, and with 8 it's nearly 90%
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#seqlz-fast-lit-one-of-8-literal-tables-per-page)).
 
 On the other side there is the cache. With more tables it is less likely that the one for this page is
 still there. 16 tables have been measured in the kernel. The pages got slightly smaller, but reading a
 page that's not in the cache got slower, and it wasn't worth it
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8)).
 @end
 
 @@ 25-27

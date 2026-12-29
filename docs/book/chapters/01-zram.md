@@ -128,7 +128,7 @@ sense when you think of a cold cache. [Chapter 3](#ch-cpu--cache) comes back to 
 A swap-in is more than decompression: the CPU enters the kernel, the kernel finds the swap entry, gets a free page
 and maps it. In a virtual machine on a Ryzen 9 7950X this fixed part is about as long as the
 decompression by `seqlz-2`. So a decoder that takes 40% longer makes the whole swap-in only about 20% longer
-([explored-designs.md, "The whole page fault"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
+([explored-designs.md, "The whole page fault"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
 This also works against us: however fast the decoder gets, that half stays.
 :::
 
@@ -196,7 +196,7 @@ compresses: those are stored raw.
 **The compression ratio is the wrong number.** What the project counts is the **stored size**, which is
 what zsmalloc really spends, not the sum of the compressed lengths. Every "memory" in this book is that. The
 harness has a model of zsmalloc's classes for it, and on a new zram device the model is exact to the byte
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/measuring.md#zrams-memory-against-the-model-exact-on-a-new-device-σ-zsmalloc-cost-035-to-047-below-it)).
 
 ## Work memory is taken from every CPU, for good {#ch-zram--work-memory}
 
@@ -325,7 +325,7 @@ $$\text{time} = \text{write} + 0.73 \times \text{read}$$
 
 A page is written once and then read back at most once, and often never, because the program ends before it
 needs the page again. The 0.73 is what a phone in daily use showed: for 100 pages swapped out, 73 came
-back ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
+back ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
 Both times are means over all pages. When you go back to an app that was swapped out, thousands of its pages are
 read one after the other, and you wait for the sum.
 
@@ -368,7 +368,7 @@ Reading a page again and again trains the CPU's branch predictor on that very pa
 3](#ch-cpu--branches)). In a real swap-in each page is seen once, and when this was found, on 7th
 October 2026, `seqlz-2` guessed about 110 branches more wrong per page ([explored-designs.md, "The
 decoder in a fault,
-found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
+found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 The times above are of real page faults, so they have this in them. Older numbers in the repository
 often do not.
 :::
@@ -394,6 +394,6 @@ a small cost in time. It is not an argument for faster reads: a cold swap-in wit
 Three things are open. The 0.73 reads per write are from one phone and one person. Whether anybody can feel the slower
 reads on the small cores of a phone is not measured; launching apps on a phone with little memory got faster,
 because more of them stayed in memory
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
 And Android is moving to pages of 16 KiB. seqlz would compress such a page as four blocks, which works, but
 wastes some of what a larger block could save.

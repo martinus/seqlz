@@ -1,7 +1,11 @@
 # A zram dump from the Android emulator
 
-The Android 17 emulator images exist with 4 KiB and with 16 KiB pages, and no phone here has 16 KiB
-pages. `emuapps.sh` runs the apps of the image, round after round, while `hog` from
+**The 16 KiB image gives no 16 KiB pages.** On x86-64 it only simulates them, its kernel swaps pages of
+4 KiB, so a "16 KiB page" of its zram dump is four neighbouring swap slots
+([explored-designs.md](../../docs/explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)).
+Use the 4 KiB image, below are the steps for the 16 KiB one, as they were done on 7th October 2026.
+
+`emuapps.sh` runs the apps of the image, round after round, while `hog` from
 [`phone-apps/`](../phone-apps) holds most of the RAM, so that zram fills with the pages of apps. Then a
 `dd` of the zram device is a corpus, as on a phone. The image has no account signed in, so the pages
 hold no one's data, but they are a corpus like any other: keep them in `~/seqlz-corpus` and out of

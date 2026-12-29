@@ -124,7 +124,7 @@ To Martin, in this order: the gap table; what explains the largest gaps; surpris
 their evidence, estimated gain, cost and what decides them next; killed ideas with one line each.
 Numbers with what, on which data and hardware. State the log's path.
 
-Designs that were measured go into `docs/explored-designs.md` per CLAUDE.md, in a docs commit on a
+Designs that were measured go into `docs/explored-designs/` per CLAUDE.md, in a docs commit on a
 branch when Martin asks for it; the log itself stays outside the repository.
 
 ## Starting questions
