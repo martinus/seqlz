@@ -263,8 +263,8 @@ echo 1804800 > scaling_min_freq
 
 To compare two builds, configure both with `-DSEQLZ_ALIGN_FUNCTIONS=ON`. With the kernel's
 alignment, a change in one function moves the ones behind it, and on the phone's little core that
-alone moved reads by 130 ns. `tools/phone-apps/` is the app launch test: 25 apps, switched in turn,
-with the same RAM given to zram for every codec.
+alone moved reads by 130 ns. `tools/phone-apps/` is the app launch test: 24 apps, switched in turn,
+with the same disksize and the same locked RAM for every codec.
 
 For zram in the phone's own kernel, `tools/zram-phone/` builds the codec as a module for the Mi 9T's
 Linux 4.14 and runs `zramphone` on it, each codec alone in its own process, in turns:
@@ -299,16 +299,21 @@ rounds. What it does against noise, measured with one module 3 rounds each
   the code is.
 
 The app test, `tools/phone-apps/run.sh`, has rules of its own
-([explored-designs.md](explored-designs/measuring.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)):
+([explored-designs.md](explored-designs/measuring.md#the-app-tests-spread-zrams-memory-moves-by-2-to-3-between-runs-cold-launches-by-51-to-173)).
+The phone stays in flight mode after it, `adb shell su -c 'cmd connectivity airplane-mode disable'` ends that:
 
-- **zram's memory first.** It moved by 2 to 3% between runs of one codec and told the codecs apart in
-  every series; kswapd's CPU time and `pswpin` come next. `analyze.py` prints them first, and at the end
-  how much each number spreads between runs against between codecs.
-- **6 runs per codec for launch times.** With 3 to 5 they did not tell the codecs apart in 3 of 4 series.
-- **Cold launches only as the sum of a series**, run in one day with the codecs in turns, never against
-  another series. `lz4`'s runs went from 0 to 13 in one night, none of them spoiled.
-- **A spoiled run is repeated.** Android's flag sync can set the limit on cached processes back after
-  round 1, and a launch can hang on a dialog; both kill apps for reasons other than the codec. `run.sh`
+- **The same for every codec:** disksize, locked RAM and apps. Until 28 Dec 2026 each codec had its own disksize,
+  scaled to the same RAM. `lz4` got the smallest one, it filled up, and `lmkd` kills apps once less than
+  10% of the swap is free.
+- **The mean launch first**, then the memory stall per launch, `kswapd`'s CPU time and zram's memory. The mean moves
+  by 3.4% between runs of one codec
+  ([steadier test](explored-designs/measuring.md#the-app-test-steadier-the-mean-launch-moves-by-34-between-runs-of-a-codec-instead-of-89-kept)).
+  `analyze.py` prints at the end how much each number spreads between runs against between codecs.
+- **6 runs per codec** and the codecs in turns. That tells 11% apart in every repetition, 3% it does not.
+- **Lock enough RAM, `HOG`.** 2304 MiB on the Mi 9T. With less the codecs get closer to each other.
+- **Never against another series.** The absolute times depend on the setup, and before 29 Dec 2026 it was another one.
+- **A spoiled run is repeated.** Android can set the limit on cached processes back, and a launch can hang on a
+  dialog; both kill apps for reasons other than the codec. `run.sh`
   repeats such a run once and keeps the spoiled one, `analyze.py` leaves it out. `END=05:55` starts no run
   that would end later.
 

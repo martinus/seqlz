@@ -676,7 +676,7 @@ Two-sided permutation tests, in brackets the same within the repetitions:
 The lead of `seqlz-3` in the mean launch is 72 ms, 95% interval 50 to 91, or 11%. With the older tables it was 24%. In the apps kept the two can't be told apart. `seqlz-2` stores more bytes per page, and with memory this
 tight that costs more than its shorter times give back. With 1280 MiB locked `seqlz-2` was level with `seqlz-3`, `zstd-4k` is not measured there.
 
-Not measured: the library of 6.12 itself; `zstd-4k` with less pressure; `lz4` in the same series; another phone.
+Not measured: the library of a newer kernel, [done on 29 Dec](#zstd-157-of-a-current-kernel-on-the-mi-9t-warm-reads-26-to-39-faster-than-with-the-phones-own-library-seqlz-3-still-ahead-in-every-column); `zstd-4k` with less pressure; `lz4` in the same series; another phone.
 
 ## The page's own prefetch in the phone's backend: a cold swap-in 5 to 7% faster on the A55, 0.6% slower on the A76
 
@@ -1648,3 +1648,26 @@ On the A55 the cold read moves by up to 4 µs between rounds; against that, abou
 clear, while every warm read pays 0.2 to 0.5 µs for the prefetches. On the A76 they only cost. Not
 kept. The warm reads are 2.2 µs apart, so most of the 10.6 µs are misses that only a cold page has;
 the token table of 4 KiB in "In the phone's own kernel" did not show a clear difference either.
+
+## `zstd` 1.5.7 of a current kernel on the Mi 9T: warm reads 26 to 39% faster than with the phone's own library, `seqlz-3` still ahead in every column
+
+Status: measurement, 2026-12-29. Now: current.
+
+*All numbers of `zstd` on the phone so far are with the library of its Linux 4.14, also those of [`zstd-4k`](#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long),
+which only has the newer tables. How fast is the one of today? A warm read takes 28.6 µs instead of 38.8 on the A55 and 9.9 instead of 16.1 on the A76. A cold write is slower, by 19% and 3%.* Code: `tools/zram-phone/zstd-page/build-new.sh`.
+
+`zstd-new` is `lib/zstd` of Linux 7.4-rc3 (`4405c18c95d2`) linked into one module for 4.14, called as `backend_zstd.c` does without a dictionary, level 3, `zstd_get_params(3, 4096)`. It is built with `-O3`, as `seqlz` and the phone's own library
+are, and the kernel tree builds it with `-O2`. Window, hash and chain log are 12, 13 and 12. The work memory is 90 120 bytes to compress and 95 960 to decompress.
+
+6000 pages of p3, 2 rounds, 29 Dec, A55 at 1804.8 MHz, A76 at 2208 MHz, the memory's clocks at their highest. Every page came back as it was. µs per page with zram's own work, warm / cold, cold is after 2 MiB of other data were read:
+
+| | `lz4` | `seqlz-3` | `zstd-new` | `zstd-4k` |
+| --- | ---: | ---: | ---: | ---: |
+| write, A55 | 24.44 / 50.97 | 33.53 / 76.15 | 81.93 / 194.15 | 87.36 / 163.05 |
+| read, A55 | 8.98 / 25.08 | 13.85 / 36.24 | 28.63 / 61.45 | 38.82 / 68.60 |
+| write, A76 | 9.95 / 13.91 | 12.43 / 17.83 | 27.90 / 44.55 | 32.68 / 43.31 |
+| read, A76 | 3.67 / 6.14 | 5.12 / 9.90 | 9.88 / 14.85 | 16.09 / 20.86 |
+
+Against `seqlz-3` it takes 2.1 and 1.9 times as long for a warm read and 1.7 and 1.5 times for a cold one, 2.4 and 2.2 times for a warm write, 2.5 for a cold one on both cores.
+
+The rest of the phone is still 4.14, its zram and its memory management. Not measured: `-O2`; the app test with it, that runs now.
