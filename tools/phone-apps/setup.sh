@@ -39,5 +39,13 @@ mkswap /dev/block/zram0 > /dev/null && swapon /dev/block/zram0 || exit 1
 cat /sys/block/zram0/comp_algorithm; cat /proc/swaps
 nohup ./hog $hog > hog.log 2>&1 &
 sleep 5; p=$(pidof hog); echo -1000 > /proc/$p/oom_score_adj; cat hog.log
+# LITTLE=1: a phone without big cores, the Mi 9T's two A76 off until the next boot. mi_thermald switches them on
+# again with every app that starts, so it gets a dummy for the switches; it opens them once, so restart it
+if [ -n "$LITTLE" ]; then
+  echo 1 > dummy
+  for c in 6 7; do echo 0 > /sys/devices/system/cpu/cpu$c/online; mount -o bind /data/local/tmp/seqlz/dummy /sys/devices/system/cpu/cpu$c/online; done
+  setprop ctl.restart mi_thermald; sleep 2
+fi
 sync; echo 3 > /proc/sys/vm/drop_caches; sleep 10
+echo "cpus $(cat /sys/devices/system/cpu/online)"
 echo "airplane $(cmd connectivity airplane-mode)"; dumpsys activity settings | grep -E "CUR_MAX_CACHED|CUR_MAX_EMPTY" | tr -s " " | tr "\n" " "; echo

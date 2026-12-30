@@ -322,6 +322,8 @@ The phone stays in flight mode after it, `adb shell su -c 'cmd connectivity airp
   `analyze.py` prints at the end how much each number spreads between runs against between codecs.
 - **6 runs per codec** and the codecs in turns. That tells 11% apart in every repetition, 3% it does not.
 - **Lock enough RAM, `HOG`.** 2304 MiB on the Mi 9T. With less the codecs get closer to each other.
+- **On a slower phone** the codec matters more. `LITTLE=1` switches the Mi 9T's two big cores off, and every run logs the cores
+  that were on. `POWER=1` pauses charging and logs the battery's power, a run takes about 5% of the battery.
 - **Never against another series.** The absolute times depend on the setup, and before 29 Dec 2026 it was another one.
 - **A spoiled run is repeated.** Android can set the limit on cached processes back, and a launch can hang on a
   dialog; both kill apps for reasons other than the codec. `run.sh`

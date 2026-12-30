@@ -1617,3 +1617,14 @@ that wrote them:
 | `token_entry()` holds what the decoder needs | taking the token apart took 18 instructions per sequence | `5c769f5` |
 
 None of them was measured again; they hold for the code of the commit named.
+
+## A BMI2 build of the codec on x86-64: 2 to 5% fewer instructions, at most 2% fewer cycles, not built
+
+Status: not built, 2026-12-29. Now: current.
+
+*`zstd` in the kernel has a second copy of its hot functions for CPUs with BMI2. Would seqlz gain from one? Hardly: 2.4% to 2.9% fewer instructions to compress and 3.6% to 5.0% to decode, but 0 to 2.3% fewer cycles to compress and nothing clear for the decoder. That is not worth a copy of
+the code that is picked at run time.* Code: not in the tree.
+
+The codec at `d4a396c`, gcc 16.2.1 `-O3 -mgeneral-regs-only`, with and without `-mbmi -mbmi2`, 6000 pages each of p3 and `zram0`, Ryzen 9 7950X, best of 5, 3 turns, the same bytes out. Boost was on and other programs ran, so the cycles are good to about 1%.
+
+Of the optimizations in `zstd` that the kernel's build switches on, this was the one that seqlz does not have. Its assembly (`ZSTD_ENABLE_ASM_X86_64_BMI2`) and its vector code (`ZSTD_ARCH_*`) are off in the kernel. Not measured: clang, Intel, the kernel VM.
