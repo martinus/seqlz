@@ -1724,7 +1724,7 @@ Not measured: the VM with a fixed clock, and the VM with the fast path's new end
 
 ## Level 3 with the greedy matcher, its literals priced by a sample and written through slots: 14% faster writes on the Mi 9T's A76 and 10% on its A55 for 2.1% more bytes, kept
 
-Status: kept, 2026-12-22. Now: current.
+Status: kept, 2026-12-22. Now: current. Its phone numbers have the `zstd` of Linux 4.14, with 1.5.7 `seqlz-3` takes 50% and 48% of its time ([30th December](phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library)).
 
 *What does level 3 pay for that levels 1 and 2 do not, and is it worth it? Three things were not. Its
 literal coder looked up every literal in all 8 fixed tables and then again for the stream sizes; the

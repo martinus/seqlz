@@ -41,7 +41,8 @@ CORES = [(7, "A76", 2208), (2, "A55", 1805)]
 
 
 def name_of(codec):
-    return plot_codecs.seqlz_level(codec) or codec
+    # zstd-new is zram-phone/zstd-page/build-new.sh's module, the zstd of a current kernel
+    return plot_codecs.seqlz_level(codec) or {"zstd-new": "zstd"}.get(codec, codec)
 
 
 def main():

@@ -1777,3 +1777,32 @@ One run of the app test with all cores, `simpleperf record -a -e cpu-cycles -f 3
 76% of the compression's cycles are on the A76, 13% of the decompression's. Finding the pages costs more than compressing them, `page_vma_mapped_walk()` alone is half of `kswapd`'s part.
 
 It is one run, of `zstd` only, and cycles, not time. The raw samples of a run with `seqlz-3` were lost, its 5% are the share of `zstd` times the ratio of the times per page.
+
+## The Mi 9T's times per page again with `zstd` 1.5.7: `seqlz-3` takes 50% and 48% of its time, 39% of that of the phone's own library
+
+Status: measurement, 2026-12-30. Now: current.
+
+*The chart of `docs/why.md` had the `zstd` of the phone's Linux 4.14 ([22nd December](level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)), and [1.5.7 is faster](#zstd-157-of-a-current-kernel-on-the-mi-9t-warm-reads-26-to-39-faster-than-with-the-phones-own-library-seqlz-3-still-ahead-in-every-column). Again with that one and all levels in one run: per page
+written `seqlz-3` takes 20.21 µs on the A76 and 63.65 on the A55, `zstd` 1.5.7 40.20 and 131.37. So half of its time, not 39%. The other codecs are within 2.6% of 22nd December.* Code: `src/` of `main` at `370d949`; charts
+`docs/plots/levels-phone.svg` and, of 22nd December, `docs/plots/levels-phone-2026-12-22.svg`.
+
+The 19 775 pages of p3 (`p3-sample20000-nosame`), `BUS=1`, 5 rounds, each codec once in every place, A76 at 2208 MHz, A55 at 1804.8, every run held its clock. `zstd` 3 is [`zstd-new`](#zstd-157-of-a-current-kernel-on-the-mi-9t-warm-reads-26-to-39-faster-than-with-the-phones-own-library-seqlz-3-still-ahead-in-every-column), `lib/zstd` of 7.4-rc3 with `-O3`.
+Means in µs, per page written = `write + 0.73 * cold read`:
+
+| codec | bytes per page | A76 write / warm / cold | A76 per page written | A55 write / warm / cold | A55 per page written |
+| --- | ---: | --- | ---: | --- | ---: |
+| `lz4` | 1364.0 | 10.01 / 3.60 / 6.37 | 14.66 | 25.22 / 8.78 / 25.09 | 43.54 |
+| `seqlz-1` | 1071.1 | 10.08 / 3.91 / 7.63 | 15.65 | 27.56 / 10.14 / 28.77 | 48.56 |
+| `seqlz-2` | 994.5 | 10.72 / 4.55 / 8.49 | 16.92 | 29.80 / 12.14 / 33.14 | 53.99 |
+| `seqlz-3` | 897.5 | 13.10 / 5.45 / 9.74 | 20.21 | 36.43 / 14.58 / 37.29 | 63.65 |
+| `zstd` 3 | 951.4 | 29.22 / 9.90 / 15.04 | 40.20 | 85.73 / 29.04 / 62.52 | 131.37 |
+
+The rounds of a codec differ by up to 0.9 µs on the A76 and 2.0 µs on the A55, most in the cold read. Hull: `lz4`, `seqlz-1`, `seqlz-2`, `seqlz-3` at 296, 60 and 30 bytes per µs on the A76, 58, 14 and 10 on the A55.
+
+Not measured: `lzo-rle`, which the phone's kernel does not have, and a cold write, where `zstd` was [2.5 times as slow as `seqlz-3`](#zstd-157-of-a-current-kernel-on-the-mi-9t-warm-reads-26-to-39-faster-than-with-the-phones-own-library-seqlz-3-still-ahead-in-every-column).
+
+```sh
+CODECS="lz4 zstd-new seqlz-main-1 seqlz-main-2 seqlz-main-3" BUS=1 COOL=45 ROUNDS=5 tools/zram-phone/run.sh \
+    ~/seqlz-corpus/phone-dump/p3-sample20000-nosame.pages <out> seqlz_main.ko >summary.txt   # lz4 and zstd_new.ko loaded before
+tools/plot-levels.py summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # sizes-p3.txt as on 22 Dec
+```

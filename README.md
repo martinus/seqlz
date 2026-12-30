@@ -106,9 +106,9 @@ with the alternatives and the objections.
   time](docs/explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12). The battery lasts as long, too: `zstd` takes 2.0 to 2.5 times the energy per page, but for the
   whole phone I measured 2%, which is [within the noise](docs/explored-designs/phones.md#energy-per-page-on-the-mi-9t-zstd-157-takes-20-to-25-times-that-of-seqlz-3-the-whole-phone-in-the-app-test-2-more-within-the-noise). It is also one phone and one PC.
 - **It is slower than `lz4`, most on small cores.** Per page `seqlz-2` takes 9% more time in the VM,
-  14% more on the Mi 9T's big core and 25% more on its little core. A cold swap-in, which is what an
+  15% more on the Mi 9T's big core and 24% more on its little core. A cold swap-in, which is what an
   app waits for, takes 3.89 µs with `seqlz-2` and 3.36 µs with `lz4` in the VM. On the little core
-  it is 33.90 against 25.02 µs.
+  it is 33.14 against 25.09 µs.
 - **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps alone it takes 0.3% and
   2.3% less memory than `seqlz-3`, on phone pages it takes more. In the search server, which is mostly
   source code, it takes 4% less.
