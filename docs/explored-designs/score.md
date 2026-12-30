@@ -872,3 +872,71 @@ Hot loop, perf over the 2000 page sample of the first dump, the counts of 30 loo
 `lz4`, `lzo-rle` and `zstd` 3 are within 1.1% of 5th October; `seqlz-fast-lit` compresses in 8% fewer
 cycles and decodes in 6% fewer, with 3% more instructions. `tools/plot-codecs.py` takes the mean over
 the boots of a log of `BOOTS=n` now, and both charts say how many boots they show.
+
+## A search server and a browser short of memory: `seqlz-2` 16% to 27% faster than `lz4`, `lzo-rle` and `zstd` 3 at the tight size, 4% to 26% at the moderate one
+
+Status: measurement, 2026-12-30. Now: current.
+
+*The [kernel build](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)
+is one job, and compilers start and end all the time. Is seqlz faster than both `lz4` and `zstd` 3 for programs that keep
+their memory and come back to it, too? Yes. `seqlz-2` was the fastest in 6 of 6 rounds against each of them, in both jobs and
+at both sizes of the VM. With tight memory it takes 27% and 21% less time than `lz4` (search, tabs) and 16% and 25% less than
+`zstd` 3, with a moderate shortage 4% to 5% less than `lz4` and 10% and 26% less than `zstd` 3. `seqlz-3` takes 1% to 4% more time
+than `seqlz-2` everywhere, and as long as `lz4` with the tabs at 1280 MiB.* Code: `tools/zram-build/` with `JOB=search`
+(`search.py`) and `JOB=tabs` (`tabs.js`, `pages.sh`).
+
+**Setup.** As the kernel build's, the same kernel `4405c18c95d2` (v7.4-rc3, `zstd` 1.5.7), gcc 16.2.1, Ryzen 9 7950X, all
+cores fixed at 3.6 GHz, but the VM has 4 CPUs, on 4 cores. zram0 is the only swap, `page-cluster` 0, `swappiness` 100, a new VM
+per run, the codecs in turns, 6 rounds.
+
+- **search:** 4 processes, each with an SQLite full text index of 150 MB of the kernel source in its memory, with the text.
+  Each answers 40 000 queries of two words, taken from a random place in the text. The indexing is not timed.
+- **tabs:** Chrome 161 beta, headless, with 24 long articles of the English Wikipedia open, text only. 10 rounds: each tab
+  comes to the front, looks a word up, lays its page out at another width and draws. No pause between the tabs.
+
+The time per request is that of one query or one switch, p50 and p95, the mean of 6 runs:
+
+| job, VM's memory | codec | total time | per request, p50 / p95 | CPU time in the kernel | swapped out / in | zram's memory, mean | of the size of the pages in it |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| search, 1024 MiB | `lzo-rle` | 20.0 s (19.8 to 20.4) | 0.38 / 1.08 ms | 15 s | 0.71 / 0.75 M | 230 MiB | 46.5% |
+|  | `lz4` | 19.9 s (19.8 to 20.1) | 0.38 / 1.13 ms | 16 s | 0.77 / 0.82 M | 251 MiB | 48.2% |
+|  | `zstd` 3 | 21.3 s (21.0 to 21.4) | 0.38 / 1.37 ms | 22 s | 0.54 / 0.57 M | 150 MiB | 35.3% |
+|  | `seqlz-2` | 19.1 s (18.6 to 19.5) | 0.37 / 0.97 ms | 13 s | 0.56 / 0.60 M | 169 MiB | 38.2% |
+|  | `seqlz-3` | 19.2 s (19.0 to 19.6) | 0.37 / 1.00 ms | 14 s | 0.55 / 0.58 M | 160 MiB | 36.7% |
+| search, 896 MiB | `lzo-rle` | 29.8 s (29.5 to 30.1) | 0.47 / 2.27 ms | 50 s | 2.13 / 2.18 M | 369 MiB | 47.6% |
+|  | `lz4` | 32.5 s (32.1 to 32.7) | 0.49 / 2.49 ms | 60 s | 2.67 / 2.73 M | 414 MiB | 50.1% |
+|  | `zstd` 3 | 28.4 s (28.1 to 29.0) | 0.43 / 2.49 ms | 48 s | 1.10 / 1.15 M | 226 MiB | 36.0% |
+|  | `seqlz-2` | 23.7 s (23.4 to 23.9) | 0.42 / 1.64 ms | 28 s | 1.21 / 1.27 M | 253 MiB | 38.8% |
+|  | `seqlz-3` | 24.4 s (23.9 to 25.0) | 0.42 / 1.78 ms | 31 s | 1.17 / 1.22 M | 238 MiB | 37.6% |
+| tabs, 1280 MiB | `lzo-rle` | 31.0 s (30.7 to 31.4) | 122 / 210 ms | 53 s | 2.94 / 2.46 M | 312 MiB | 29.2% |
+|  | `lz4` | 30.7 s (30.5 to 30.8) | 121 / 207 ms | 54 s | 2.98 / 2.48 M | 343 MiB | 31.1% |
+|  | `zstd` 3 | 39.8 s (39.4 to 40.0) | 160 / 265 ms | 79 s | 2.59 / 2.25 M | 177 MiB | 19.9% |
+|  | `seqlz-2` | 29.3 s (29.0 to 29.5) | 116 / 193 ms | 49 s | 2.86 / 2.38 M | 200 MiB | 20.6% |
+|  | `seqlz-3` | 30.6 s (30.2 to 31.1) | 122 / 207 ms | 53 s | 2.84 / 2.38 M | 186 MiB | 19.6% |
+| tabs, 1024 MiB | `lzo-rle` | 42.8 s (42.4 to 43.4) | 146 / 416 ms | 79 s | 3.76 / 3.10 M | 412 MiB | 29.7% |
+|  | `lz4` | 44.2 s (43.8 to 44.7) | 147 / 445 ms | 80 s | 3.72 / 3.05 M | 444 MiB | 31.6% |
+|  | `zstd` 3 | 46.7 s (46.0 to 47.4) | 182 / 314 ms | 99 s | 3.05 / 2.57 M | 231 MiB | 20.3% |
+|  | `seqlz-2` | 34.9 s (33.8 to 35.6) | 135 / 241 ms | 64 s | 3.29 / 2.73 M | 270 MiB | 21.0% |
+|  | `seqlz-3` | 36.2 s (35.9 to 36.4) | 138 / 252 ms | 68 s | 3.28 / 2.74 M | 251 MiB | 20.0% |
+
+`lz4` stores the most, so it swaps the most: 2.2 times the pages of `seqlz-2` in the search with 896 MiB. `zstd` 3 swaps the
+fewest pages, but the time it takes for each costs more than that saves. The tabs swap 120 000 to 170 000 pages per second,
+the Mi 9T in its app test about 4000. That is why the codec matters much less there.
+
+Per page `zstd` 3 stores 4% less than `seqlz-3` in the search, whose memory is mostly source code. With the tabs `seqlz-3`
+stores 1% to 2% less.
+
+**How the sizes were chosen.** With `lz4` alone, before any time of another codec was looked at: one size where it swaps a lot,
+and a tighter one where it still finishes. The search did not end with 768 MiB. The rules (6 rounds, all four series reported,
+nothing changed after the first run) were written down before. All 120 runs finished without an OOM kill.
+
+Not measured: `seqlz-1`, pauses between the requests as a person makes them, a VM with more CPUs, images and scripts in the
+pages, another machine. An idle desktop ran next to the VM.
+
+```sh
+cputune lock 3600MHz -c all
+tools/zram-build/pages.sh pages
+export CPUS=4 ALGOS=lzo-rle,lz4,zstd:3,seqlz:2,seqlz:3
+for m in 1024M 896M; do JOB=search SIZE=150 COUNT=40000 MEM=$m tools/zram-build/run.sh <linux tree> out-search-$m; done
+for m in 1280M 1024M; do JOB=tabs PAGES=pages COUNT=10 MEM=$m tools/zram-build/run.sh <linux tree> out-tabs-$m; done
+```
