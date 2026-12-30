@@ -97,25 +97,25 @@ with 1280 MiB of RAM, it takes 177.5 s with `seqlz-2`, 203.3 s with `lz4` and 20
 ([kernel build](explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
 The three levels are within 1.6% of each other there, so it does not tell which level to use.
 
-With about the same RAM given to zram on the Mi 9T, 25 apps are launched in turn, 48 counted launches per run and 20 runs per codec, from
-22nd to 25th December 2026. `lz4` had 43.9 cold launches per run, the phone's own `lzo` 42.5, `seqlz-1` 22.2, `seqlz-2` 16.1,
-`seqlz-3` 6.0 and `zstd` 3 11.4. The mean launch took 1297, 1272, 921, 804, 682 and 894 ms, and `zstd` 3 needed 1.6 times the CPU time of `seqlz-3` in
-`kswapd` ([20 runs](explored-designs/phones.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)).
-The runs are two series of 10, and in both `seqlz-3` launches faster than `zstd` 3, by 295 ms (p = 0.010) and by 129 ms (p = 0.001). So the order is
-safe, the size of the gap is not. For the cold launches the lead is weaker (p = 0.051 over all runs, 0.26 in the second series alone). `seqlz-2` and
-`zstd` 3 can't be told apart in the launch time (p = 0.17) or in the apps kept.
+Two more jobs in such a VM, with 4 CPUs, give the same picture: a browser with 24 tabs and a search server. When memory is tight, `seqlz-2` takes 21% and 27% less time than `lz4`
+and 25% and 16% less than `zstd` 3, with a bit more RAM 4% to 5% less than `lz4` and 26% and 10% less than `zstd` 3, each in 6 of 6 rounds. `seqlz-3` is 1% to 4% slower than `seqlz-2` there
+([search and tabs](explored-designs/score.md#a-search-server-and-a-browser-short-of-memory-seqlz-2-16-to-27-faster-than-lz4-lzo-rle-and-zstd-3-at-the-tight-size-4-to-26-at-the-moderate-one)).
 
-That `zstd` 3 is the one of kernels up to 6.11, which gives it 768 KiB of tables for a page of 4 KiB. They are not in the cache in real use, so a
-write takes 112 µs on average in this test, 17 with `seqlz-3`. zram's own backend since 6.12 passes the page size and gets 32 KiB, and then a write takes 47 µs. With
-these tables the mean launch took 670 ms, 598 with `seqlz-3` and 783 with `seqlz-2`, 8 runs each. `seqlz-3` was faster in 8 of 8 repetitions (p = 0.066, 0.007 within the repetitions), but
-keeps no more apps. `seqlz-2` is behind `zstd` 3 there ([the tables](explored-designs/phones.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
+On the Mi 9T 24 apps are launched in turn, with 2304 MiB of its RAM locked and the same 5 GiB of swap for every codec, 48 counted launches per run and 7 runs per codec, on 29th December 2026. The mean launch takes
+855 ms with `lz4`, 637, 644 and 636 with the three levels and 642 with `zstd` 1.5.7, the one of Linux 7.4-rc3. zram's memory at the end is 768, 579, 559, 513 and 516 MiB. Against `lz4` `seqlz-3` is faster in 7 of 7
+repetitions (p = 0.017). Against `zstd` there is no difference in the launch time (p = 0.65), only in the CPU time of the kernel, 690 instead of 768 s, in 7 of 7 repetitions ([app test](explored-designs/phones.md#the-app-test-with-the-same-disksize-for-every-codec-seqlz-3-launches-apps-26-faster-than-lz4-with-34-less-memory-as-fast-as-zstd-157-for-10-less-cpu-time-in-the-kernel)).
 
-With 256 MiB less locked `seqlz-3` is no better than `seqlz-2`
-([1280 MiB](explored-designs/phones.md#the-app-test-with-1280-mib-locked-instead-of-1536-seqlz-2-and-seqlz-3-equal-663-and-645-ms-per-launch-zstd-3-751-lz4-1123)). To launch
-the apps as fast as `seqlz-3`, `lz4` needs 1035 MiB more RAM, 95% interval 920 to 1085, and still has more cold launches
-([RAM](explored-designs/phones.md#how-much-more-ram-lz4-needs-to-open-apps-as-fast-as-seqlz-3-on-the-mi-9t-about-1-gib-95-920-to-1085-mib)). It is one
-phone, and the memory is set so tight that the apps do not fit with `lz4`. So this says that the memory shows up as apps
-kept, not by how much on another phone.
+Why so little against `zstd`? The phone swaps about 4000 pages per second there, the browser with its 24 tabs 120 000 to 170 000. Compressing and decompressing are 10% of the phone's CPU time with `zstd`
+([profile](explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12)), and `kswapd` does most of it in the background. With the two big cores
+switched off it can't keep up as well, and then `seqlz-3` launches apps in 807 ms and `zstd` in 866, faster in 6 of 6 repetitions (p = 0.030, [slower phone](explored-designs/phones.md#the-mi-9t-without-its-big-cores-seqlz-3-launches-apps-7-faster-than-zstd-157-and-waits-26-less-for-memory)).
+The battery does not notice: per page `zstd` takes 2.0 to 2.5 times the energy, for the whole phone the difference is 2%, within the noise ([energy](explored-designs/phones.md#energy-per-page-on-the-mi-9t-zstd-157-takes-20-to-25-times-that-of-seqlz-3-the-whole-phone-in-the-app-test-2-more-within-the-noise)).
+
+Until 28th December the test gave each codec its own swap size, scaled to the same RAM. That of `lz4` filled up, Android closes apps then, and `lz4` had 44 cold launches of 48 where `seqlz-3` had 6
+([20 runs](explored-designs/phones.md#the-app-test-with-20-runs-per-codec-60-cold-launches-of-48-with-seqlz-3-114-with-zstd-3-161-with-seqlz-2-439-with-lz4)). With the same size for all it is 3.9 and 0.1. That `zstd` was also
+the one of kernels up to 6.11, with 768 KiB of tables for a page of 4 KiB instead of 32
+([the tables](explored-designs/phones.md#zstd-3-on-the-mi-9t-with-the-tables-zram-gives-it-since-linux-612-670-ms-per-launch-in-the-app-test-seqlz-3-598-seqlz-2-783-with-the-older-ones-a-write-takes-24-times-as-long)).
+
+It is one phone and one PC, and in all of these tests the memory is set so tight that a program has to swap. With enough RAM the codec does not matter.
 
 <details>
 <summary>The phones as charts, the slowest pages, and how the VM times</summary>
