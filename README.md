@@ -7,8 +7,19 @@
 
 [![CI](https://github.com/martinus/seqlz/actions/workflows/ci.yml/badge.svg)](https://github.com/martinus/seqlz/actions/workflows/ci.yml)
 
-**Nearly as small as `zstd`, nearly as fast as `lz4`.** seqlz is a compression codec for Linux zram. Swapped-out
-memory takes 28% less RAM than with `lz4`, for 9% more time per page. `zstd` takes more than twice the time of `lz4`.
+**Nearly as small as `zstd`, nearly as fast as `lz4`.** seqlz is a compression codec for Linux zram. It is for the moment
+when your programs need more RAM than you have:
+
+| with too little RAM | `seqlz-2` | `lz4` | `zstd` 3 |
+| --- | ---: | ---: | ---: |
+| PC: a browser with 24 tabs | **34.9 s** | +27% | +34% |
+| PC: a search server | **23.7 s** | +37% | +20% |
+| PC: a kernel build | **177.5 s** | +15% | +17% |
+| Phone: opening an app | **644 ms** | +33% | the same |
+| RAM for 1 GiB of swapped-out memory | **270 MiB** | +38% | -4% |
+
+`lz4` is behind in all of them, and `zstd` is behind on the PC. seqlz's default level is at the front on both, so you don't have to
+choose any more. With enough RAM it makes no difference which codec you use.
 
 ## Why you want this
 
@@ -16,41 +27,39 @@ You probably use zram already. Nearly every Android phone has it, and so do many
 e.g. Fedora. When the RAM gets full, zram takes the memory that was not used for a while, compresses
 it, and keeps it in RAM instead of writing it to a slow disk.
 
-How well that works depends on the compressor, and so far you had to choose:
+How well that works depends on the compressor:
 
 - `lz4` and `lzo-rle` are fast, but the compressed memory stays large. So less RAM is left for your programs, and
   more has to be swapped.
 - `zstd` makes it small, but takes twice the time or more. The CPU works for the swap instead of for
   you.
-
-seqlz gives you most of both. For every GiB of swapped-out memory `lz4` needs 374 MiB of RAM, and
-`seqlz-2` needs 270 MiB. That is 100 MiB more for your apps, without new hardware.
-
-### On a phone: apps open faster than with `lz4`
-
-I launched 24 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `seqlz-3` an app takes 636 ms to open on
-average, with `lz4` 855 ms. The compressed memory also takes a third less RAM
-([app test](docs/explored-designs/phones.md#the-app-test-with-the-same-disksize-for-every-codec-seqlz-3-launches-apps-26-faster-than-lz4-with-34-less-memory-as-fast-as-zstd-157-for-10-less-cpu-time-in-the-kernel)).
-
-<img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 24 apps launched in turn, shorter is better, with a dot per run. Mean time of all launches: lz4 855 ms, seqlz-1 637, seqlz-2 644, seqlz-3 636, zstd 3 642. RAM that the compressed memory takes: lz4 768 MiB, seqlz-1 579, seqlz-2 559, seqlz-3 513, zstd 3 516.">
-
-Today's `zstd` opens the apps just as fast here. The phone compresses mostly in the background, and that is
-[only 10% of its CPU time](docs/explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12). On a slower phone it matters: with the two
-big cores switched off, `seqlz-3` takes 807 ms and `zstd` 866 ms, and `seqlz-3` was faster in 6 of 6 repetitions
-([slower phone](docs/explored-designs/phones.md#the-mi-9t-without-its-big-cores-seqlz-3-launches-apps-7-faster-than-zstd-157-and-waits-26-less-for-memory)).
+- seqlz makes it nearly as small as `zstd`, and a page takes only 9% more time than with `lz4`. For every GiB of swapped-out
+  memory you get 100 MiB more for your programs than with `lz4`, without new hardware.
 
 ### On a PC: heavy work finishes earlier
 
-When memory is really tight, a program waits for the swap all the time. I tried three jobs in a VM with too little RAM: a
-browser with 24 tabs, a small search server, and a kernel build. `seqlz-2` is the fastest in all of them. It takes 13% to 27%
-less time than `lz4`, and 15% to 25% less than `zstd`
+I tried three jobs in a VM with too little RAM: a browser with 24 tabs, a small search server, and a kernel build. `seqlz-2` was
+faster than `lz4`, `lzo-rle` and `zstd` in all three, and in the browser and the search server in each of the 6 rounds
 ([browser and search server](docs/explored-designs/score.md#a-search-server-and-a-browser-short-of-memory-seqlz-2-16-to-27-faster-than-lz4-lzo-rle-and-zstd-3-at-the-tight-size-4-to-26-at-the-moderate-one),
 [kernel build](docs/explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
 
 <img src="docs/plots/jobs-pc.svg" alt="Three bar charts per codec for jobs in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. A browser with 24 tabs and 1 GiB of RAM: lzo-rle 42.8 s, lz4 44.2, seqlz-2 34.9, seqlz-3 36.2, zstd 3 46.7. A search server with 896 MiB: lzo-rle 29.8 s, lz4 32.5, seqlz-2 23.7, seqlz-3 24.4, zstd 3 28.4. A kernel build with 1280 MiB: lzo-rle 195.8 s, lz4 203.3, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8.">
 
-With a bit more RAM the lead over `lz4` gets smaller, 4% to 5% for the browser and the search server. With enough RAM every codec is equally
-fast. With too little the kernel build runs out of memory with `lz4`, in 3 of 3 runs at 1 GiB, and with seqlz it finishes.
+With even less RAM it is the difference between finishing and not finishing. With 1 GiB the kernel build runs out of memory
+with `lz4`, in 3 of 3 runs. With `seqlz-2` it finishes in 264 s, with `zstd` in 332 s. With a bit more RAM the lead over `lz4`
+gets smaller, 4% to 5% for the browser and the search server.
+
+### On a phone: apps open faster
+
+I launched 24 apps in turn on a Xiaomi Mi 9T, with little free RAM. With `seqlz-3` an app opens in 636 ms on
+average, with `lz4` it takes 855 ms. The compressed memory also takes a third less RAM
+([app test](docs/explored-designs/phones.md#the-app-test-with-the-same-disksize-for-every-codec-seqlz-3-launches-apps-26-faster-than-lz4-with-34-less-memory-as-fast-as-zstd-157-for-10-less-cpu-time-in-the-kernel)).
+
+<img src="docs/plots/apps-phone.svg" alt="Two bar charts per codec for a Xiaomi Mi 9T, 24 apps launched in turn, shorter is better, with a dot per run. Mean time of all launches: lz4 855 ms, seqlz-1 637, seqlz-2 644, seqlz-3 636, zstd 3 642. RAM that the compressed memory takes: lz4 768 MiB, seqlz-1 579, seqlz-2 559, seqlz-3 513, zstd 3 516.">
+
+`zstd` opens the apps as fast here, but the kernel needs 11% more CPU time with it. On a slower phone that matters: with
+the two big cores switched off, `seqlz-3` opens an app in 807 ms and `zstd` in 866 ms, and `seqlz-3` was faster in 6 of 6
+repetitions ([slower phone](docs/explored-designs/phones.md#the-mi-9t-without-its-big-cores-seqlz-3-launches-apps-7-faster-than-zstd-157-and-waits-26-less-for-memory)).
 
 seqlz is not in Linux yet, I'm preparing it for upstream. You can already [try it](#try-it).
 
@@ -58,12 +67,12 @@ seqlz is not in Linux yet, I'm preparing it for upstream. You can already [try i
 
 There is one format and one decoder, and the compressor has three levels:
 
-- **`seqlz-2`** is the default, and right for most. It takes 9% more time per page than `lz4`, and it is the fastest
-  in the three jobs above.
-- **`seqlz-3`** is the smallest. It is for you if you use `zstd` today: about the same size, in 57% of the time. In the jobs above it is
-  1% to 4% slower than `seqlz-2`.
-- **`seqlz-1`** is for slow CPUs, e.g. with only little cores. It takes 3% more time than `lz4` for
+- **`seqlz-1`** is for slow CPUs, e.g. with only little cores. It takes 3% more time per page than `lz4` for
   20% less memory.
+- **`seqlz-2`** is the default, and right for most. It takes 9% more time per page than `lz4` for 28% less memory,
+  and it was faster than `lz4`, `lzo-rle` and `zstd` in the three jobs on the PC.
+- **`seqlz-3`** is the smallest. It is for you if you use `zstd` today: about the same size, in 57% of the time. In the
+  browser and the search server it is 1% to 4% slower than `seqlz-2`.
 
 ## All numbers
 
@@ -92,8 +101,9 @@ with the alternatives and the objections.
 
 ### What it is worse at
 
-- **You only notice it when memory is tight.** Both tests above are set up like that. On the Mi 9T with all its cores, apps open as
-  fast with today's `zstd` as with seqlz. The battery lasts as long, too: `zstd` takes 2.0 to 2.5 times the energy per page, but for the
+- **You only notice it when memory is tight.** All tests above are set up like that. On the Mi 9T with all its cores, apps open as
+  fast with today's `zstd` as with seqlz, because compressing is [only 10% of its CPU
+  time](docs/explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12). The battery lasts as long, too: `zstd` takes 2.0 to 2.5 times the energy per page, but for the
   whole phone I measured 2%, which is [within the noise](docs/explored-designs/phones.md#energy-per-page-on-the-mi-9t-zstd-157-takes-20-to-25-times-that-of-seqlz-3-the-whole-phone-in-the-app-test-2-more-within-the-noise). It is also one phone and one PC.
 - **It is slower than `lz4`, most on small cores.** Per page `seqlz-2` takes 9% more time in the VM,
   14% more on the Mi 9T's big core and 25% more on its little core. A cold swap-in, which is what an
