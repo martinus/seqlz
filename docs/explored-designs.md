@@ -67,9 +67,10 @@ As of 30 Dec 2026, numbers of 22 to 30 Dec.
   `seqlz-2`, `seqlz-3` at 1030, 200 and 49 bytes per µs; `zstd` 3 off it on the mean, on it on the two
   desktop dumps, where `seqlz-3` takes 0.3% and 2.3% more memory. `lz4` took 8% more time than on 1 Nov:
   compare times within a run only ([22nd December](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)); the README is that run.
-- Mi 9T, zram in its own kernel, p3, `write + 0.73 * cold read` in µs, A76 / A55, 22 Dec: `lz4` 14.80 /
-  43.71, `seqlz-1` 15.68 / 49.83, `seqlz-2` 16.81 / 54.70, `seqlz-3` 20.36 / 64.59 at 897.5 bytes per
-  page, `zstd` 3 52.20 / 165.10 at 951.4 ([greedy level 3](explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept) has the write and read times).
+- Mi 9T, zram in its own kernel, p3, `write + 0.73 * cold read` in µs, A76 / A55, 30 Dec: `lz4` 14.66 /
+  43.54, `seqlz-1` 15.65 / 48.56, `seqlz-2` 16.92 / 53.99, `seqlz-3` 20.21 / 63.65 at 897.5 bytes per
+  page, `zstd` 1.5.7 level 3 40.20 / 131.37 at 951.4 ([30th December](explored-designs/phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library)). Before 29 Dec every `zstd` on the phone
+  was the library of its Linux 4.14, 52.20 / 165.10.
 - Pixel 9a, userspace, no root, p3, per page written X4 / A720 / A520, 22 Dec: `lz4` 5.51 / 6.28 / 14.94,
   `seqlz-1` 5.41 / 6.50 / 19.64, `seqlz-2` 5.85 / 7.22 / 21.88, `seqlz-3` 7.37 / 9.01 / 27.18, `zstd` 3
   16.86 / 19.12 / 64.91 ([22nd December](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
@@ -419,6 +420,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **Phones: Mi 9T, Pixel 9a**
 
+- 2026-12-30 **measurement** [The Mi 9T's times per page with zstd 1.5.7](explored-designs/phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library): zram, p3, 5 rounds, per page written A76 / A55 in µs, lz4 14.66 / 43.54, seqlz-1 15.65 / 48.56, seqlz-2 16.92 / 53.99, seqlz-3 20.21 / 63.65, zstd 1.5.7 40.20 / 131.37; the chart of why.md. Now: current.
 - 2026-12-30 **measurement** [The Mi 9T without its big cores](explored-designs/phones.md#the-mi-9t-without-its-big-cores-seqlz-3-launches-apps-7-faster-than-zstd-157-and-waits-26-less-for-memory): app test, LITTLE=1, cpu6 and cpu7 off, 6 runs each, seqlz-3 / zstd 1.5.7: mean launch 807 / 866 ms (-7%, 6 of 6, p 0.030), stall 199 / 267 ms, kswapd 273 / 342 s, mem_used 483 / 522 MiB, cold launches 1.7 / 0.8 of 48. mi_thermald needs a dummy for the cores' switches. Code: tools/phone-apps/setup.sh. Now: current. Untried: lz4 and the other levels there, a cheap phone.
 - 2026-12-30 **measurement** [Energy per page and of the phone](explored-designs/phones.md#energy-per-page-on-the-mi-9t-zstd-157-takes-20-to-25-times-that-of-seqlz-3-the-whole-phone-in-the-app-test-2-more-within-the-noise): Mi 9T, battery gauge, charging paused, J per million pages above rest, lz4 / seqlz-1 / 2 / 3 / zstd 1.5.7: write A55 12.3 / 12.1 / 11.6 / 13.1 / 32.5, A76 12.2 / 12.4 / 13.2 / 15.2 / 33.6, read A55 3.6 / 3.6 / 4.1 / 5.3 / 10.4, A76 4.3 / 4.0 / 4.6 / 5.3 / 11.2. App test, 6 runs: 833 J with seqlz-3, 850 with zstd, p 0.34. Code: tools/zram-phone/energy/, tools/phone-apps/power.py. Now: current. Untried: lz4 in the app test, a power meter.
 - 2026-12-29 **measurement** [Where the CPU time goes in the app test](explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12): Mi 9T, zstd 1.5.7, simpleperf on all cores, one run, share of the busy cycles: apps 44.4%, other kernel 22.5%, kswapd finding pages 9.9%, page faults 7.3%, compress 6.9%, decompress 2.7%, direct reclaim 2.5%. So half the codec's time saves about 5%. Code: not in the tree. Now: current. Untried: the same with seqlz-3 and lz4.
