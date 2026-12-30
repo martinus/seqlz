@@ -195,7 +195,7 @@ The app test's spread, the last item of #130, is in
 
 ## The app test's spread: zram's memory moves by 2 to 3% between runs, cold launches by 51 to 173%
 
-Status: method, 2026-10-10. Now: current.
+Status: method, 2026-10-10. Now: superseded by [the steadier app test](#the-app-test-steadier-the-mean-launch-moves-by-34-to-55-between-runs-of-a-codec-instead-of-89-kept) of 29 Dec, which has a process limit that holds and no full swap; the mean launch counts first now, not zram's memory.
 
 *#130 asked if cold launches, `pswpin` and zram's memory spread less between runs than the launch
 times, and if so, to report them first. zram's memory and `pswpin` do, cold launches do not.* In 5
@@ -254,3 +254,90 @@ runs per codec, cold launches only as the sum of a series run in one day with th
 against another series. All of this is one phone with Android 11 and one set of 25 apps. Chrome opens
 BBC News and The Verge in round 1, whose pages change by the day; what that adds to the spread between
 days is not measured.
+
+## The app test, steadier: the mean launch moves by 3.4 to 5.5% between runs of a codec instead of 8.9%, kept
+
+Status: kept, 2026-12-29. Now: current.
+
+*Why did the app test's mean launch time move by 9 to 26% between runs of the same codec? Because of the apps that `lmkd` killed. The disksize filled up, and below 10% of free swap `lmkd` starts to kill, so small
+differences decided between no kill and many. With a disksize that does not fill up, flight mode, and a process limit that Android can't set back, it is 3.4% in one series and 5.5% in the next. `lz4` still moves by 11.4%.* Code: `tools/phone-apps/`.
+
+**What was wrong.** 163 runs of five series, 23 to 28 Dec, the runs of `seqlz` and `zstd` that count:
+
+| series | runs | spread of the mean launch between runs of a codec | r with the cold launches |
+| --- | ---: | ---: | ---: |
+| 10 runs, 1536 MiB locked | 40 | 205 ms | 0.93 |
+| 10 more | 40 | 109 ms | 0.95 |
+| 1280 MiB locked | 24 | 81 ms | 0.92 |
+| `zstd` with the tables of 6.12 | 24 | 87 ms | 0.95 |
+| level 4, 1792 MiB locked | 35 | 66 ms | 0.48 |
+
+The single launches alone would give 54 to 85 ms. The rest is the run, and in four of the five series it is the cold launches.
+
+* **The swap was full.** Each codec had its own disksize, scaled to the same RAM. In the last series most of `lmkd`'s messages late in a run have 7 to 19% of it free, and `lmkd`'s limit is 10%, `ro.lmk.swap_free_low_percentage`. The few
+  of its kill lines that were left in the log all say "low watermark is breached and swap is low".
+* **Android killed by count.** The flag `max_cached_processes` was set back in round 1 of all 163 runs, and Android killed about 6 of the 25 apps each time, for having too many empty processes. How early that came
+  does not explain the spread, r is -0.53 to 0.24.
+
+**What changed.**
+
+* The process limit is set with `setProcessLimit()`, which a flag sync does not touch. The entry above says that Android 11 has no way to do that. It does: `service call activity 43 i32 200`.
+* 5 GiB of disksize for every codec instead of one each, so the codec is the only thing that differs. A better ratio shows up as RAM that is left for the apps.
+* Flight mode. In 11 runs on 24 Dec the ones offline had 0 to 5 cold launches, the ones online 1 to 13.
+* The start waits until the CPU is 80% idle, at least 100 s after boot. Google TV is out, `am` never gave a time for it, so there are 24 apps.
+* New numbers per run: the time a launch waits for memory (PSI, `waited`), all of `lmkd`'s kills with their reason, and the kernel's CPU time on all cores (`sys`). Not the time of the apps, which moves by far more than a codec can cause.
+
+**Result.** Mi 9T, 29 Dec, 05:04 to 10:19, 2304 MiB locked, the module of `33b69a3` for level 3, a test build of a denser level 4, `zstd-4k` with the library of 4.14, 6 runs each in turns, the rules written down before. No
+run was spoiled. Against the series of 27 Dec with the same three codecs:
+
+| spread between runs of a codec | 27 Dec, 35 runs | 29 Dec, 18 runs |
+| --- | ---: | ---: |
+| mean launch | 8.9% | 3.4% |
+| median launch | 7.6% | 5.8% |
+| `kswapd` CPU time | 6.1% | 3.7% |
+| zram's memory | 3.1% | 2.3% |
+| cold launches per run | 5.3 | 0.1 |
+
+The next series was less steady, 29 Dec, 10:25 to 20:57, the same setup, 7 runs each of `lz4`, the three levels and `zstd` 1.5.7:
+
+| codec | mean launch, range of the 7 runs | spread | cold launches per run |
+| --- | ---: | ---: | ---: |
+| `lz4` | 751 to 994 ms | 11.4% | 3.9 |
+| `seqlz-1` | 595 to 664 ms | 3.9% | 0.1 |
+| `seqlz-2` | 592 to 695 ms | 6.8% | 0.4 |
+| `seqlz-3` | 590 to 685 ms | 6.4% | 0.1 |
+| `zstd` 1.5.7 | 599 to 672 ms | 4.0% | 0.7 |
+
+Without `lz4` that is 5.5%. `lz4` still has cold launches, and they still move its mean. One of its runs was spoiled and repeated, Android had set the process limit back in round 2.
+
+So the same certainty needs a seventh to two fifths of the runs. In the first series the mean launch of `seqlz-3` was 608 ms and that of `zstd-4k` 675, `seqlz-3` was faster in 6 of 6 repetitions, p = 0.002, or 0.032 within the repetitions. On 27 Dec 12
+repetitions gave 742 and 776.
+
+**1536 and 1792 MiB locked** gave 453 and 478 ms with `seqlz-3`, one run each, so there is less to tell the codecs apart. At 2304 MiB `lmkd` kills 5 to 15 processes per run, almost all of them in the background, because the file cache is
+thrashing.
+
+Cold launches no longer tell `seqlz` and `zstd` apart, there are almost none. How many apps a codec keeps open is a different test, and with a full swap it depends on the disksize as much as on the codec. The absolute times can't be compared with older
+series. One phone, Android 11, one set of apps. Not measured: which of the changes does how much; the launch content without the network against the one with it.
+
+## The pages zram's codec gets on the Mi 9T, sampled in the app test: those read back take 3% more than those written, and 29% are read by the Java heap's garbage collector
+
+Status: measurement, 2026-12-29. Now: current.
+
+*A dump of the zram device has every page once, no matter how often it is written or read. What does the codec really get? `cap.ko` keeps a uniform sample of the pages it compresses and one of those it decompresses, 20 000 each,
+with the thread that asked. The pages read back take 2.7 to 4.6% more memory than the ones written, for every codec, and the order of the codecs is the one of the dumps.* Code: `tools/zram-phone/cap/`, `CAP=<dir>
+ALGOS=cap-<codec> tools/phone-apps/run.sh`.
+
+One run of the app test, 29 Dec, 1536 MiB locked, offline, `seqlz-3`, from the first launch to the end: 1 167 050 compressions and 557 360 decompressions. Corpora `phone-cap-2026-12-29-w` and `-r`. zsmalloc cost of the harness in
+bytes per page:
+
+| | `lz4` | `seqlz-1` | `seqlz-2` | `seqlz-3` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| written | 1350.4 | 1019.3 | 956.1 | 879.3 | 914.0 |
+| read back | 1411.9 | 1060.3 | 990.6 | 907.7 | 954.2 |
+| dump p3 | 1364.0 | 1071.1 | 994.5 | 897.5 | 951.4 |
+| dump p5 | 1328.6 | 1013.8 | 948.4 | 870.2 | 900.6 |
+
+`kswapd` does 96% of the writes. Of the reads 29% are of `HeapTaskDaemon`, ART's garbage collector, which walks over the heap of an app that comes back, 7% of `RenderThread` and 5% of `Profile Saver`. The collector's pages
+take 1005 bytes on the phone, the average page read 884.
+
+The times of such a run are not to be used, every page is copied under a lock. The pages can hold passwords and stay out of the repository. One run, offline, 24 apps. Not measured: the same online; tables trained with it.

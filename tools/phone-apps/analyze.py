@@ -24,7 +24,9 @@ def stats(path):
             cur[f[0]] = [int(x) for x in f[1:]]
         elif f[0] == 'kswapd':
             cur['kswapd'] = int(f[1]) + int(f[2])
-        elif f[0] == 'STATE':
+        elif f[0] == 'cpu':
+            cur['sys'] = int(f[3])  # the kernel, where the codec runs. User time is the apps, and moves by more than a codec can cause
+        elif f[0] == 'STATE' or f[0].startswith('cpu'):
             continue
         elif f[0] == 'battery_temp':
             cur['temp'] = int(f[1]) if len(f) > 1 else 0
@@ -33,6 +35,15 @@ def stats(path):
         elif len(f) == 2:
             cur[f[0]] = int(f[1])
     return snaps
+
+def waited(d):
+    """the time some task waited for memory during a launch of rounds 2 and on, mean in ms, from mem.txt, which
+    swapbench.sh writes since 29 Dec 2026: round, app, then PSI some and full, zram's memory, MemAvailable and
+    SwapFree before the launch and the same after it"""
+    if not (d / 'mem.txt').exists():
+        return 0.0
+    m = [x.split() for x in (d / 'mem.txt').read_text().splitlines()]
+    return statistics.mean((int(x[7]) - int(x[2])) / 1000 for x in m if int(x[0]) > 1)
 
 rows = []
 for d in sorted(R.iterdir()):
@@ -58,13 +69,15 @@ for d in sorted(R.iterdir()):
                      'majflt': b['pgmajfault'] - a['pgmajfault'],
                      'orig': mm[0] / 2**20, 'compr': mm[1] / 2**20, 'used': mm[2] / 2**20, 'maxused': mm[4] / 2**20,
                      'kswapd': (b.get('kswapd', 0) - a.get('kswapd', 0)) / 100,
+                     # all cores together, the apps' own work too; swapbench.sh writes it since 29 Dec 2026
+                     'sys': (b.get('sys', 0) - a.get('sys', 0)) / 100,
                      'kills': int((d / 'kills.txt').read_text().split()[0]),
-                     'temp': b.get('temp', 0) / 10, 'minutes': (b['t'] - a['t']) / 60,
+                     'waited': waited(d), 'temp': b.get('temp', 0) / 10, 'minutes': (b['t'] - a['t']) / 60,
                      'ok': 'yes' if counted(d) else 'no'})
 # zram's memory and the pages swapped in first: they spread least between the runs of one algorithm, see
 # the spread below
-hdr = ['algo', 'rep', 'used', 'pswpin', 'kswapd', 'cold', 'kills', 'warmhot', 'wh_med', 'wh_mean', 'hot_med', 'all_mean',
-       'all_med', 'pswpout', 'majflt', 'orig', 'compr', 'maxused', 'temp', 'minutes', 'ok']
+hdr = ['algo', 'rep', 'used', 'pswpin', 'kswapd', 'sys', 'cold', 'kills', 'warmhot', 'wh_med', 'wh_mean', 'hot_med', 'all_mean',
+       'all_med', 'waited', 'pswpout', 'majflt', 'orig', 'compr', 'maxused', 'temp', 'minutes', 'ok']
 print(' '.join(f'{h:>9}' for h in hdr))
 for r in sorted(rows, key=lambda r: (r['algo'], r['rep'])):
     print(' '.join(f'{r[h]:>9.1f}' if isinstance(r[h], float) else f'{r[h]:>9}' for h in hdr))
@@ -94,7 +107,7 @@ if len(groups) > 1 and runs > len(groups):
     print()
     print(f"{'spread':>9} {'runs':>9} {'algos':>9} {'F':>9}")
     out = []
-    for h in ['used', 'pswpin', 'kswapd', 'cold', 'kills', 'wh_med', 'wh_mean', 'all_mean', 'all_med']:
+    for h in ['used', 'pswpin', 'kswapd', 'sys', 'cold', 'kills', 'wh_med', 'wh_mean', 'all_mean', 'all_med', 'waited']:
         mean = statistics.mean(r[h] for r in rows)
         within = sum((r[h] - statistics.mean(x[h] for x in g)) ** 2 for g in groups.values() for r in g) / (runs - len(groups))
         means = [statistics.mean(r[h] for r in g) for g in groups.values()]

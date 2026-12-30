@@ -7,7 +7,9 @@
 #
 #   ALGOS="lzo lz4 seqlz-1"  the algorithms, each repetition starts at another one
 #   REPS="1 2 3"                the repetitions
-#   DISKS="algo:bytes ..."      an algorithm's own zram disksize, 2.5 GiB otherwise
+#   DISK=5368709120             zram's disksize in bytes, one for all algorithms: the codec is the only thing that
+#                               differs. Large enough not to fill up, since lmkd kills once less than 10% of
+#                               the swap is free. Until 28 Dec 2026 it was scaled per algorithm to the same RAM
 #   HOG=1536                    MiB that hog locks, so the apps fit in less RAM
 #   LMK=psi                     the kernel's lowmemorykiller off and hidden, lmkd kills by pressure
 #   ROUNDS=4                    rounds over all apps
@@ -17,26 +19,38 @@
 #   TM=1                        with algorithms tm-<codec>: how long the codec takes per page, on which cores
 #                               and for whom, into tm-<round>.txt, ../zram-phone/timer/summary.py results.
 #                               The launch times of such a run are not to be used
+#   ONLINE=1                    with the network. Without it the phone is in flight mode, also after the runs
+#   CAP=<dir>                   with algorithms cap-<codec>: 20 000 of the pages the codec compressed and 20 000 of those
+#                               it decompressed, as <rep>-<algo>-{w,r}.{pages,info}, for ../zram-phone/cap/corpus.py.
+#                               The launch times of such a run are not to be used. The pages can hold passwords
 #   RESULTS=results             the directory for the results, one subdirectory per run
 #   END=05:55                   start no run that would end after this time (a run takes about 23 min)
 #
-# A run where Android set its limit on cached processes back after round 1, or where a launch hung,
-# is spoiled: both kill or restart apps for reasons other than the codec. It is kept as
+# A run where Android set its limit on cached processes back, or where a launch hung, is spoiled: both
+# kill or restart apps for reasons other than the codec. It is kept as
 # <rep>-<algo>-spoiled and run once more.
 #
 # python3 analyze.py results, python3 perlaunch.py results: the summary
 OUT=${RESULTS:-results}; mkdir -p "$OUT"
 read -r -a algos <<< "${ALGOS:-lzo lz4 seqlz-1}"
 n=${#algos[@]}
+case " ${algos[*]} " in *" cap-"*) mkdir -p "${CAP:?needs a directory for the pages}";; esac
 # one run of algo on a freshly booted phone, into $OUT/$rep-$algo
 one() {
   adb reboot; sleep 20; adb wait-for-device
   until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 5; done
-  # the phone is busy for a while after boot
+  # the phone is busy for a while after boot: until 80% of the CPU time is idle over 10 s, at least 90 s
+  # and at most 5 minutes
   sleep 90
-  adb shell "su -mm -c 'sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} $disk'" 2>&1 | tail -6
+  adb shell 'k=0; while [ $k -lt 21 ]; do read -r x a b c d e < /proc/stat; sleep 10; read -r x A B C D E < /proc/stat
+    i=$((D - d)); t=$((A - a + B - b + C - c + i)); [ $((i * 100)) -ge $((t * 80)) ] && break; k=$((k + 1)); done; echo "idle after $((90 + k * 10 + 10)) s"'
+  adb shell "su -mm -c 'ONLINE=${ONLINE:-} sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} ${DISK:-}'" 2>&1 | tail -8
   adb shell "su -c 'cd /data/local/tmp/seqlz && rm -rf run && NBR=${NBR:-} TM=${TM:-} sh swapbench.sh run ${ROUNDS:-4} ${SET:-}'" 2>&1 | tail -1
   rm -rf -- "${run:?}"; adb pull /data/local/tmp/seqlz/run "$run" > /dev/null
+  case $algo in cap-*) for s in w r; do
+    adb exec-out "su -c 'cat /proc/cap_$s'" > "$CAP/$rep-$algo-$s.pages"
+    adb exec-out "su -c 'cat /proc/cap_${s}_info'" > "$CAP/$rep-$algo-$s.info"
+  done;; esac
 }
 spoiled() { awk '($NF == "reset" && $1 > 1) || $NF == "hung"' "$1/limit.txt" 2>/dev/null | grep -q .; }
 end=$([ -n "${END:-}" ] && date -d "$END" +%s || echo 0)
@@ -44,14 +58,13 @@ end=$([ -n "${END:-}" ] && date -d "$END" +%s || echo 0)
 [ "$end" -gt 0 ] && [ "$end" -lt "$(date +%s)" ] && end=$((end + 86400))
 for rep in ${REPS:-1 2 3}; do for k in $(seq 0 $((n - 1))); do
   algo=${algos[$(( (k + (rep - 1) * (n + 1) / 2) % n ))]}
-  disk=$(tr ' ' '\n' <<< "${DISKS:-}" | awk -F: -v a="$algo" '$1==a {print $2}')
   # a name of its own with NBR, so that no table mixes its launch times with a normal run's
   run="$OUT/$rep-$algo${NBR:+-nbr}"
   for try in 1 2; do
     if [ "$end" -gt 0 ] && [ $(( $(date +%s) + 25 * 60 )) -gt "$end" ]; then
       echo "=== END reached $(date +%T), not starting rep $rep $algo"; break 3
     fi
-    echo "=== rep $rep $algo $(date +%T) ${disk:+disksize $disk}$([ $try = 2 ] && echo ' again')"
+    echo "=== rep $rep $algo $(date +%T)$([ $try = 2 ] && echo ' again')"
     one
     echo "RESULT rep $rep $algo: $(awk '$3=="COLD" && $1>1' "$run/launches.txt" | wc -l) cold launches after round 1"
     spoiled "$run" || break

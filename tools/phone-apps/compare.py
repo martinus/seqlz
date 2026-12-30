@@ -13,7 +13,7 @@ import sys
 from itertools import combinations
 from pathlib import Path
 
-WHAT = {"cold": "cold launches", "kills": "kills", "all_mean": "mean launch, ms", "all_med": "median launch, ms", "kswapd": "kswapd CPU, s"}
+WHAT = {"cold": "cold launches", "kills": "kills", "all_mean": "mean launch, ms", "all_med": "median launch, ms", "waited": "memory stall, ms", "kswapd": "kswapd CPU, s", "sys": "kernel CPU, s"}
 SAMPLES = 20000
 
 runs = {}  # (codec, series, repetition) -> analyze.py's row

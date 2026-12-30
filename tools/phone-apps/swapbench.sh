@@ -3,12 +3,15 @@
 # swap counters before and after. Run as root with the screen on and no lock screen.
 out=$1; rounds=${2:-4}
 mkdir -p $out
-APPS="com.android.chrome com.google.android.apps.maps com.google.android.youtube com.google.android.apps.photos com.miui.gallery com.google.android.apps.docs com.google.android.videos com.google.android.apps.youtube.music com.facebook.katana com.netflix.mediaclient com.android.settings com.android.thememanager com.mi.globalbrowser com.xiaomi.calendar com.miui.notes com.miui.weather2 com.miui.securitycenter com.miui.calculator com.miui.compass com.miui.videoplayer com.android.contacts com.android.mms com.android.deskclock com.miui.player com.google.android.apps.tachyon"
-[ "$3" = small ] && APPS="com.android.chrome com.google.android.apps.maps com.google.android.youtube com.google.android.apps.photos com.facebook.katana com.android.settings com.miui.gallery com.google.android.videos com.google.android.apps.youtube.music com.mi.globalbrowser"
+APPS="com.android.chrome com.google.android.apps.maps com.google.android.youtube com.google.android.apps.photos com.miui.gallery com.google.android.apps.docs com.google.android.apps.youtube.music com.facebook.katana com.netflix.mediaclient com.android.settings com.android.thememanager com.mi.globalbrowser com.xiaomi.calendar com.miui.notes com.miui.weather2 com.miui.securitycenter com.miui.calculator com.miui.compass com.miui.videoplayer com.android.contacts com.android.mms com.android.deskclock com.miui.player com.google.android.apps.tachyon"
+[ "$3" = small ] && APPS="com.android.chrome com.google.android.apps.maps com.google.android.youtube com.google.android.apps.photos com.facebook.katana com.android.settings com.miui.gallery com.google.android.apps.youtube.music com.mi.globalbrowser"
+# not com.google.android.videos: am never gives a launch time for it
 snap() {
   { echo "== $1 $(date +%s)"; grep -E "^(pswpin|pswpout|pgmajfault|pgsteal_kswapd|pgsteal_direct|pgscan_kswapd|pgscan_direct|allocstall|workingset_refault) " /proc/vmstat
     echo "mm_stat $(cat /sys/block/zram0/mm_stat)"; echo "io_stat $(cat /sys/block/zram0/io_stat)"
     for p in $(ps -A -o PID,NAME | awk '$2 ~ /kswapd0/ {print $1}'); do echo "kswapd $(cut -d' ' -f14,15 /proc/$p/stat)"; done
+    # the CPU time of everything, all cores and each: user, nice, system, idle, iowait, irq, softirq in 1/100 s
+    grep "^cpu" /proc/stat
     echo "battery_temp $(dumpsys battery | grep temperature | tr -dc 0-9)"
     # what moves launch times besides the codec: the memory's clocks and the temperatures, as the STATE
     # lines of tools/zram-phone/, read with the shell's read so that this costs no processes
@@ -24,14 +27,17 @@ for z in /sys/class/thermal/thermal_zone*; do
   read -r t < $z/type
   case $t in cpu-0-max-step|cpu-1-max-step|ddr-usr|xo_therm|battery) zones="$zones $t=$z/temp";; esac
 done
-logcat -b events -c
+# what lmkd kills and why, as it happens: at the end the log has lost most of it
+logcat -b all -c
+logcat -b main,system -v time -s lowmemorykiller:I > $out/lmkd-all.txt & lc=$!
+# the time some and all tasks waited for memory since boot, in us, zram's memory and the free swap
+mem() { echo $(sed 's/.*total=//' /proc/pressure/memory) $(awk '{print $3}' /sys/block/zram0/mm_stat) $(awk '$1=="SwapFree:" || $1=="MemAvailable:" {print $2}' /proc/meminfo); }
+[ -e /sys/module/cap/parameters/on ] && echo 1 > /sys/module/cap/parameters/on
 snap start
 : > $out/launches.txt
 r=1
 while [ $r -le $rounds ]; do
   for a in $APPS; do
-    # Android's cached process limit, which a flag sync after boot sets back to 32
-    [ "$(device_config get activity_manager max_cached_processes)" = 96 ] || { device_config put activity_manager max_cached_processes 96; echo "$r $a limit reset" >> $out/limit.txt; }
     comp=$(cmd package resolve-activity --brief $a | tail -1)
     # which pages are in swap now, and which came back when am returns and again when the app is left
     np=
@@ -44,6 +50,7 @@ while [ $r -le $rounds ]; do
     v0=$(awk '$1=="pswpin" || $1=="pgmajfault" {printf "%s ", $2}' /proc/vmstat)
     # am's output to a file and not to a pipe: system_server holds the output open while the launch
     # waits, so a launch stuck on a dialog (a Google sign-in) blocked a pipe for good, timeout or not
+    m0=$(mem)
     [ -n "$TM" ] && echo 1 > /sys/module/tm/parameters/phase
     am start -W -n $comp > $out/am.txt 2>&1 &
     k=0; while kill -0 $! 2>/dev/null && [ $k -lt 300 ]; do sleep 0.1; k=$((k + 1)); done
@@ -62,6 +69,7 @@ while [ $r -le $rounds ]; do
     [ -n "$np" ] && kill -USR1 $np
     st=$(echo "$res" | grep LaunchState | cut -d' ' -f2); tt=$(echo "$res" | grep TotalTime | cut -d' ' -f2)
     echo "$r $a ${st:-NONE} ${tt:--1} $(echo $v0 $v1 | awk '{print $3-$1, $4-$2}')" >> $out/launches.txt
+    echo "$r $a $m0 $(mem)" >> $out/mem.txt
     if [ $a = com.android.chrome ] && [ $r = 1 ]; then
       for u in https://en.wikipedia.org/wiki/Linux_kernel https://www.bbc.com/news https://github.com/torvalds/linux https://www.theverge.com; do
         am start -a android.intent.action.VIEW -d $u com.android.chrome > /dev/null 2>&1; sleep 4
@@ -73,12 +81,15 @@ while [ $r -le $rounds ]; do
     input keyevent 3; sleep 1
   done
   snap round$r
+  # still the limit of setup.sh? If not, it is the next round that is spoiled
+  dumpsys activity settings | grep -q CUR_MAX_CACHED_PROCESSES=200 || echo "$((r + 1)) - limit reset" >> $out/limit.txt
   [ -n "$TM" ] && cat /proc/tm > $out/tm-$r.txt
   r=$((r + 1))
 done
+[ -e /sys/module/cap/parameters/on ] && echo 0 > /sys/module/cap/parameters/on
+kill $lc; grep "Kill" $out/lmkd-all.txt > $out/lmkd.txt; rm $out/lmkd-all.txt
 logcat -b events -d | grep -cE "am_kill|am_proc_died" > $out/kills.txt
 logcat -b events -d | grep -E "am_kill" > $out/am_kill.txt
-logcat -d | grep -iE "lowmemorykiller|lmkd.*kill" | tail -200 > $out/lmkd.txt
 snap end
 # the same app versions in every run, or the launch times compare different apps; after the run, so
 # that 25 dumpsys calls do not come right before the first launch
