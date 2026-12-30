@@ -8,7 +8,7 @@
 [![CI](https://github.com/martinus/seqlz/actions/workflows/ci.yml/badge.svg)](https://github.com/martinus/seqlz/actions/workflows/ci.yml)
 
 **Nearly as small as `zstd`, nearly as fast as `lz4`.** seqlz is a compression codec for Linux zram. It is for the moment
-when your programs need more RAM than you have:
+when your programs need more RAM than you have. Less is better here, and the percentages are how much more it is than with `seqlz-2`:
 
 | with too little RAM | `seqlz-2` | `lz4` | `zstd` 3 |
 | --- | ---: | ---: | ---: |
@@ -79,10 +79,10 @@ There is one format and one decoder, and the compressor has three levels:
 | | memory per page | time per page | app launch, phone | browser | search server | kernel build | work memory per CPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `lz4` | 36.5% | 9.46 µs | 855 ms | 44.2 s | 32.5 s | 203.3 s | 20 KiB |
-| `lzo-rle` | 34.9% | 9.58 µs | - | 42.8 s | 29.8 s | 195.8 s | 16 KiB |
-| `seqlz-1` | 29.1% | 9.75 µs | 637 ms | - | - | 179.4 s | 8 KiB |
-| `seqlz-2` | 26.4% | 10.30 µs | 644 ms | 34.9 s | 23.7 s | 177.5 s | 16 KiB |
-| `seqlz-3` | 25.0% | 11.50 µs | 636 ms | 36.2 s | 24.4 s | 179.5 s | 16 KiB |
+| `lzo‑rle` | 34.9% | 9.58 µs | - | 42.8 s | 29.8 s | 195.8 s | 16 KiB |
+| `seqlz‑1` | 29.1% | 9.75 µs | 637 ms | - | - | 179.4 s | 8 KiB |
+| `seqlz‑2` | 26.4% | 10.30 µs | 644 ms | 34.9 s | 23.7 s | 177.5 s | 16 KiB |
+| `seqlz‑3` | 25.0% | 11.50 µs | 636 ms | 36.2 s | 24.4 s | 179.5 s | 16 KiB |
 | `zstd` 3 | 25.3% | 20.09 µs | 642 ms | 46.7 s | 28.4 s | 207.8 s | 188 KiB |
 
 The first two columns are zram as swap in a Linux VM on a Ryzen 9 7950X at 4.5 GHz, the mean over
