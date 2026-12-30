@@ -18,7 +18,7 @@ snap() {
     st="STATE $1"
     for d in /sys/class/devfreq/soc:qcom,cpu*; do read -r v < $d/cur_freq; st="$st bus:${d##*qcom,}=$v"; done
     for zt in $zones; do read -r v < ${zt#*=}; st="$st ${zt%%=*}=$v"; done
-    echo "$st"
+    echo "$st"; echo "cpus $(cat /sys/devices/system/cpu/online)"
     grep -E "^(MemFree|MemAvailable|Cached|SwapFree):" /proc/meminfo; } >> $out/stats.txt
 }
 # the temperatures for snap(), found once
@@ -33,6 +33,20 @@ logcat -b main,system -v time -s lowmemorykiller:I > $out/lmkd-all.txt & lc=$!
 # the time some and all tasks waited for memory since boot, in us, zram's memory and the free swap
 mem() { echo $(sed 's/.*total=//' /proc/pressure/memory) $(awk '{print $3}' /sys/block/zram0/mm_stat) $(awk '$1=="SwapFree:" || $1=="MemAvailable:" {print $2}' /proc/meminfo); }
 [ -e /sys/module/cap/parameters/on ] && echo 1 > /sys/module/cap/parameters/on
+# POWER=1: charging paused, the battery's current and voltage every second into power.txt. Charging is on
+# again at the end, at any exit, below 30%, and after a reboot
+if [ -n "$POWER" ]; then
+  B=/sys/class/power_supply/battery
+  trap 'echo 0 > $B/input_suspend' EXIT
+  echo 1 > $B/input_suspend; sleep 5
+  while :; do
+    read -r up x < /proc/uptime; read -r i < $B/current_now; read -r v < $B/voltage_now; read -r c < $B/capacity; read -r s < $B/status
+    echo "$up $i $v $c $s"; [ $c -lt 30 ] && echo 0 > $B/input_suspend
+    sleep 1
+  done > $out/power.txt & pw=$!
+fi
+mark() { read -r up x < /proc/uptime; echo "$1 $up" >> $out/marks.txt; }
+mark start
 snap start
 : > $out/launches.txt
 r=1
@@ -80,7 +94,7 @@ while [ $r -le $rounds ]; do
     if [ -n "$np" ]; then kill -USR1 $np 2>/dev/null; wait $np; echo "STATE $r $a ${st:-NONE}" >> $out/nbr.txt; fi
     input keyevent 3; sleep 1
   done
-  snap round$r
+  snap round$r; mark round$r
   # still the limit of setup.sh? If not, it is the next round that is spoiled
   dumpsys activity settings | grep -q CUR_MAX_CACHED_PROCESSES=200 || echo "$((r + 1)) - limit reset" >> $out/limit.txt
   [ -n "$TM" ] && cat /proc/tm > $out/tm-$r.txt
@@ -91,6 +105,7 @@ kill $lc; grep "Kill" $out/lmkd-all.txt > $out/lmkd.txt; rm $out/lmkd-all.txt
 logcat -b events -d | grep -cE "am_kill|am_proc_died" > $out/kills.txt
 logcat -b events -d | grep -E "am_kill" > $out/am_kill.txt
 snap end
+[ -n "$POWER" ] && { kill $pw; echo 0 > $B/input_suspend; }
 # the same app versions in every run, or the launch times compare different apps; after the run, so
 # that 25 dumpsys calls do not come right before the first launch
 for a in $APPS; do echo "$a $(dumpsys package $a | grep -m1 versionName | cut -d= -f2)"; done > $out/versions.txt
