@@ -142,8 +142,7 @@ jobs:
       - run: CC=clang test/levels.sh levels-clang
       # The rules of docs/swap-cost.md, which a change of the codec is measured with: main keeps them itself, at
       # every level.
-      - run: |
-          for l in 1 2 3; do tools/swap-cost.py check --base HEAD --level $l --fuzz 5; done
+      - run: tools/swap-cost.py check --base HEAD
 
   # The docs against the code: the tables' hashes in docs/format.md, and pages compressed by src/
   # decoded by the decoder written from docs/format.md alone. And every relative link and #anchor in

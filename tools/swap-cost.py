@@ -25,11 +25,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 # the harness's glue, from --base; seqlz_harness.c is the fuzzer's way into the encoder and changes with it
 NOT_CODEC = {"zram_seqlz.c"}
+# the codec's, but not in the kernel: the first two build the tables, the last is for the fuzzers and the tests
+NOT_KERNEL = ("seqlz_codes.c", "seqlz_lengths.c", "seqlz_harness.c")
 GUARD = "tools/swap-cost-guard.c"
 GENERATOR = "tools/gen-tables/gen_seqlz_tables.c"
 # limits: a page of kmalloc() memory is 8 KiB from its caches with 4 KiB pages (tools/kernel-port/backend_seqlz.c)
@@ -66,6 +69,11 @@ def codec_files(src):
     return [p for p in sorted([*src.glob("*.[ch]"), src / "linux/seqlz.h"]) if p.name not in NOT_CODEC]
 
 
+def kernel_files(tree):
+    """what the kernel compiles, the tables that check() has made too"""
+    return [p for p in codec_files(tree / "src") if p.suffix == ".c" and p.name not in NOT_KERNEL] + [tree / "check/seqlz_tables.c"]
+
+
 def make_trees(base_rev, candidate, tmp):
     """tmp/base and tmp/same: --base as it is; tmp/new: the same with the candidate's codec"""
     rev = run(["git", "-C", REPO, "rev-parse", "--short=12", f"{base_rev}^{{commit}}"]).strip()
@@ -74,11 +82,8 @@ def make_trees(base_rev, candidate, tmp):
         (tmp / n).mkdir()
         subprocess.run(["tar", "-x", "-C", tmp / n], input=tar, check=True)
     src = candidate / "src"
-    old, new = ({p.relative_to(d) for p in codec_files(d)} for d in (tmp / "new/src", src))
-    if new - old:
-        sys.exit(f"RULES BROKEN, no cost:\n  files that {base_rev} does not have: {', '.join(map(str, sorted(new - old)))}")
     if other := {p.relative_to(src) for p in src.rglob("*") if p.is_file()} - {p.relative_to(tmp / "new/src") for p in (tmp / "new/src").rglob("*")}:
-        sys.exit(f"RULES BROKEN, no cost:\n  other files in src/: {', '.join(map(str, sorted(other)))}")
+        sys.exit(f"RULES BROKEN, no cost:\n  files in src/ that {base_rev} does not have: {', '.join(map(str, sorted(other)))}")
     ignored = [p.relative_to(src) for p in sorted(src.rglob("*.[ch]")) if p not in codec_files(src) and p.read_bytes() != (tmp / "new/src" / p.relative_to(src)).read_bytes()]
     if ignored:
         print(f"ignored, as not part of the codec: changes of {', '.join(map(str, ignored))}")
@@ -124,7 +129,7 @@ def source_rules(src, base_src, harness):
         bad += [f"{name}: {what}: {m[0]}" for pattern, what in BANNED for m in re.finditer(pattern, t)]
         bad += [f"{name}: the name {m}" for m in re.findall(r"\b__\w+", t) if m not in OK_NAMES]
         bad += [f"{name}: {m!r}: names put together, digraphs, trigraphs or raw strings" for m in re.findall(r'##|%:|\?\?|\b(?:u8?|[UL])?R"', (src / name).read_text(errors="replace"))]
-        for raw in re.findall(r"^\s*#\s*(include\b.*|undef\b.*|line\b.*|embed\b.*|import\b.*|warning\b.*|\d.*)$", (src / name).read_text(errors="replace").replace("\\\n", ""), re.M):
+        for raw in re.findall(r"^\s*#\s*(?!(?:define|if|ifdef|ifndef|elif\w*|else|endif|error)\b)(.*)$", (src / name).read_text(errors="replace").replace("\\\n", ""), re.M):
             if name.suffix == ".c" and (m := re.fullmatch(r"undef\s+(\w+)\s*", raw)) and m[1] in defined:
                 continue
             m = re.match(r'include\s*(?:<(linux/\w+\.h)>|"(\w+\.h)")', raw)
@@ -139,6 +144,25 @@ def source_rules(src, base_src, harness):
         if name.suffix == ".h":
             bad += [f"{name}: the macro {m} changes the benchmark's code" for m in re.findall(define, t, re.M) if m not in known and m in used]
     return bad
+
+
+def kernel_macros(src, base_src, linux):
+    """names of the codec that are a macro in the kernel and nowhere here: a function barrier_data() with the bounds checks in it would do
+    nothing there, and no test would see it"""
+    names = lambda d: {m for p in [*codec_files(d), *(base_src / "linux").glob("*.h")] for m in re.findall(r"\b[A-Za-z_]\w*", code_of(p))}
+    grep = run(["git", "-C", linux, "grep", "-hoE", r"^\s*#\s*define\s+\w+", "HEAD", "--", "include", "arch/x86/include", "drivers/block/zram", "mm"])
+    macros = {l.split()[-1] for l in grep.replace("#", "# ").splitlines()}
+    return [f"the name {n} is a macro in the kernel, take another one" for n in sorted(names(src) - names(base_src)) if n in macros or re.match(r"CONFIG_|KBUILD_|MODULE$", n)]
+
+
+def sections(obj):
+    """name -> bytes of an object file's sections, without empty ones"""
+    rows = (l.split() for l in run(["size", "-A", obj]).splitlines())
+    return {f[0]: int(f[1]) for f in rows if len(f) == 3 and f[1].isdigit() and int(f[1])}
+
+
+def writable(name):
+    return re.match(r"\.(data|bss|tdata|tbss|init|fini|ctors|dtors)", name) and not name.startswith(".data.rel.ro")
 
 
 def check(tree, base):
@@ -164,35 +188,24 @@ def check(tree, base):
                 bad += [f"{name}: {what}: {m[0]}" for pattern, what in BANNED if what not in AFTER_CPP_OK for m in re.finditer(pattern, line)]
     bad = list(dict.fromkeys(bad))
     text = rodata = 0
-    rest = {"seqlz_harness.c": 8192}  # not in the kernel: for the fuzzers and the tests
     defined, wanted = set(), set()
-    kernel = [p for p in codec_files(src) if p.suffix == ".c" and p.name not in ("seqlz_codes.c", "seqlz_lengths.c", "seqlz_harness.c")] + [tables]
-    for c in kernel + [src / n for n in ("seqlz_codes.c", "seqlz_lengths.c", "seqlz_harness.c")]:
+    kernel = kernel_files(tree)
+    for c in kernel + [src / n for n in NOT_KERNEL]:
         obj = o / (c.stem + ".o")
-        run(["gcc", *CFLAGS, "-ffreestanding", "-O2", "-Wall", "-Werror", "-mno-sse", "-Wframe-larger-than=1024", f"-I{src}", "-c", c, "-o", obj])
-        for line in run(["size", "-A", obj]).splitlines():
-            f = line.split()
-            if len(f) == 3 and f[1].isdigit():
-                n = int(f[1])
-                if f[0].startswith(".text"):
-                    text += n * (c in kernel)
-                elif f[0].startswith(".rodata") or f[0].startswith(".data.rel.ro"):
-                    rodata += n * (c in kernel)
-                elif f[0].startswith(".bss") and n <= rest.get(c.name, 0):
-                    pass
-                elif n and re.match(r"\.(data|bss|tdata|tbss|init|fini|ctors|dtors)", f[0]):
-                    bad.append(f"{c.name}: {n} bytes in {f[0]}: nothing may stay from one page to the next")
+        run(["gcc", *CFLAGS, "-ffreestanding", "-fno-common", "-O2", "-Wall", "-Werror", "-mno-sse", "-Wframe-larger-than=1024", f"-I{src}", "-c", c, "-o", obj])
+        for s, n in sections(obj).items():
+            text += n * (c in kernel and s.startswith(".text"))
+            rodata += n * (c in kernel and s.startswith((".rodata", ".data.rel.ro")))
+            if writable(s) and not (c.name == "seqlz_harness.c" and s == ".bss" and n <= 8192):  # its state
+                bad.append(f"{c.name}: {n} bytes in {s}: nothing may stay from one page to the next")
         for line in run(["nm", obj]).splitlines():
             f = line.split()
             if f[-2] in "wWvVui":
                 bad.append(f"{c.name}: {f[-1]} is weak or chosen at run time")
-            if f[-2] in "TDBRCVWu" and not f[-1].startswith("seqlz_"):
+            if f[-2] in "TDBR" and not f[-1].startswith("seqlz_"):
                 bad.append(f"{c.name}: the global name {f[-1]}, they start with seqlz_")
-            if c not in kernel:
-                continue
-            (wanted if f[-2] == "U" else defined).add(f[-1])
-            if f[-2] == "C":
-                bad.append(f"{c.name}: writable variable {f[-1]}")
+            if c in kernel:
+                (wanted if f[-2] == "U" else defined).add(f[-1])
     for s in sorted(wanted - defined - ALLOWED_CALLS):
         bad.append(f"calls {s}(), only {', '.join(sorted(ALLOWED_CALLS))} are allowed")
     # who calls the codec gets nothing but the calls: no code and no memory out of a header
@@ -203,9 +216,9 @@ def check(tree, base):
         obj = o / (c.stem + ".o")
         run(["gcc", *CFLAGS, "-O2", f"-I{src}", f"-I{tree / 'bench/kernel_codecs'}", "-c", c, "-o", obj])
         has = {l.split()[-1] for l in run(["nm", obj]).splitlines() if " U " in l and "seqlz" in l}
-        writable = [l for l in run(["size", "-A", obj]).splitlines() if re.match(r"\.(data|bss|tdata|tbss)\s+[1-9]", l) and ".rel.ro" not in l]
-        if has != want or writable:
-            bad.append(f"the interface puts code or memory into its callers: {c.name} calls {', '.join(sorted(has))}; {' '.join(writable)}")
+        memory = [s for s in sections(obj) if writable(s)]
+        if has != want or memory:
+            bad.append(f"the interface puts code or memory into its callers: {c.name} calls {', '.join(sorted(has))}; {' '.join(memory)}")
     probe = o / "probe.c"
     probe.write_text('#include <stdio.h>\n#include "seqlz.h"\nint main(void) { printf("%d %d %d", (int)SEQLZ_MEM_COMPRESS, (int)SEQLZ_MEM_DECOMPRESS, (int)sizeof(struct seqlz_state)); return 0; }\n')
     run(["gcc", *CFLAGS, f"-I{src}", probe, "-o", o / "probe"])
@@ -224,7 +237,7 @@ def check(tree, base):
 
 def build_guard(tree):
     """tools/swap-cost-guard.c with the candidate, as the benchmark is built and with MSan"""
-    c = [REPO / GUARD, *(p for p in codec_files(tree / "src") if p.suffix == ".c" and p.name not in ("seqlz_codes.c", "seqlz_lengths.c", "seqlz_harness.c")), tree / "check/seqlz_tables.c"]
+    c = [f"-I{REPO / 'fuzz'}", REPO / GUARD, *kernel_files(tree)]
     run(["gcc", *CFLAGS, "-O3", f"-I{tree / 'src'}", *c, "-Wl,-z,now", "-o", tree / "guard"])
     run(["clang", *CFLAGS, "-O1", "-g", "-fsanitize=memory", f"-I{tree / 'src'}", *c, "-o", tree / "guard-msan"])
 
@@ -244,11 +257,16 @@ def guard(tree, level, pages, most):
     return bad, stored[0] if stored else None
 
 
-def guarded(tree, level, base):
-    bad, stored = guard(tree, level, f"{base}.pages", 1 << 30)
-    if bad:
+def samples_guarded(a, sampler, tmp):
+    """a sample of each set of pages, and what the guard says to all of them: [(sample, (pages, bytes))]"""
+    names = [tmp / Path(p).name for p in a.pages]
+    for p, s in zip(a.pages, names):
+        run([sampler, "--corpus", p, "--out", s, "--pages", a.sample])
+    with ThreadPoolExecutor() as ex:
+        done = list(ex.map(lambda s: guard(tmp / "new", a.level, f"{s}.pages", 1 << 30), names))
+    if bad := [b for d in done for b in d[0]]:
         sys.exit("RULES BROKEN, no cost:\n  " + "\n  ".join(bad))
-    return stored
+    return [(s, stored) for s, (_, stored) in zip(names, done)]
 
 
 def some_pages(tree, path):
@@ -276,12 +294,14 @@ def fuzz(tree, seconds):
     return [f"fuzzing {t}: {(b / f'{t}.log').read_text(errors='replace')[-1500:]}" for t, p in jobs if p.wait()]
 
 
-def rules(tree, base, seconds, level):
+def rules(tree, base, seconds, levels, linux):
     bad, sizes = check(tree, base)
+    if linux:
+        bad += kernel_macros(tree / "src", base / "src", linux)
     if not bad:
         build_guard(tree)
         some_pages(tree, tree / "some.pages")
-        bad = guard(tree, level, tree / "some.pages", 4096)[0] or fuzz(tree, seconds)
+        bad = [b for l in levels for b in guard(tree, l, tree / "some.pages", 4096)[0]] or fuzz(tree, seconds)
     if bad:
         print("RULES BROKEN, no cost:")
         print("\n".join("  " + b for b in bad))
@@ -337,13 +357,19 @@ def read_sets(text, name):
     return {Path(p.partition("\n")[0]).name: read_vm(p.partition("\n")[2]) for p in more} if more else {name: read_vm(first)}
 
 
-def read_bench(text):
-    """codec -> (bytes per page, read, write) of seqlz-bench-interleaved"""
-    r = {}
-    for part in re.split(r"^codec\s+", text, flags=re.M)[1:]:
-        f = lambda k: float(re.search(rf"^{k}\s.*?([\d.]+)$", part, re.M)[1]) / 1000
-        r[re.match(r"[\w-]+", part)[0]] = (float(re.search(r"([\d.]+) bytes/page", part)[1]), f("decompress cold"), f("compress"))
-    return r
+def bench_parts(text):
+    """codec -> its part of the output of seqlz-bench-interleaved"""
+    return {re.match(r"[\w-]+", p)[0]: p for p in re.split(r"^codec\s+", text, flags=re.M)[1:]}
+
+
+def read_times(text):
+    """codec -> (read, write)"""
+    f = lambda k, part: float(re.search(rf"^{k}\s.*?([\d.]+)$", part, re.M)[1]) / 1000
+    return {c: (f("decompress cold", p), f("compress", p)) for c, p in bench_parts(text).items()}
+
+
+def read_sizes(text):
+    return {c: float(re.search(r"([\d.]+) bytes/page", p)[1]) for c, p in bench_parts(text).items()}
 
 
 def cost(c, lz4):
@@ -376,12 +402,11 @@ def report(sets, base=None):
         if c in ("lz4", base):
             continue
         d = {s: [100 * (x / y - 1) for x, y in zip(costs[c][s], costs[base][s])] for s in sets}
-        n = min(len(v) for v in d.values())
-        runs = [st.mean(v[i] for v in d.values()) for i in range(n)]
+        runs = [st.mean(v) for v in zip(*d.values())]
         change[c] = (st.mean(st.median(v) for v in d.values()), min(runs), max(runs), max((st.median(v), s) for s, v in d.items()))
         m, lo, hi, (w, s) = change[c]
         print(f"{c:12}{m:+7.2f}   runs {lo:+.2f} to {hi:+.2f}   worst set {w:+.2f} {s}")
-    noise = max(abs(x) for x in change["same"][:3]) if "same" in change else 0
+    noise = max(abs(x) for x in change["same"][:3])
     m, lo, hi, (w, s) = change["new"]
     if w > 1:
         print(f"VERDICT not better: {w:+.2f}% on {s}, no set may get more than 1% worse")
@@ -406,44 +431,38 @@ def quick(a, tmp):
         if j.returncode:
             sys.exit("FAILED build\n" + out[-3000:])
     codec = f"seqlz-{a.level}"
+    samples = samples_guarded(a, tmp / "base/b/seqlz-sample-corpus", tmp)
+    # sizes of all pages, and every page has to come back; two at a time, each has a whole set in memory
+    of = lambda x: read_sizes(run([tmp / x[1] / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", x[0], "--no-timing"]))
+    with ThreadPoolExecutor(2) as ex:
+        jobs = [(p, n) for p in a.pages for n in ("base", "new")]
+        sizes = dict(zip(jobs, ex.map(of, jobs)))
+    # from here on nothing else runs
     sets = {}
-    for i, p in enumerate(a.pages):
-        s = tmp / f"sample{i}"
-        run([tmp / "base/b/seqlz-sample-corpus", "--corpus", p, "--out", s, "--pages", a.sample])
-        guarded(tmp / "new", a.level, s)
-        size = {}
-        for n in ("base", "new"):  # sizes of all pages, and every page has to come back
-            size[n] = read_sizes(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", p, "--no-timing"]))
-        size["same"] = size["base"]
-        runs = sets[Path(p).name] = []
+    for p, (s, _) in zip(a.pages, samples):
+        size = {n: sizes[p, "new" if n == "new" else "base"] for n in ("base", "same", "new")}
+        runs = sets[s.name] = []
         for k in range(a.runs):
-            b = {n: read_bench(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
+            b = {n: read_times(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
                  for n in (["base", "same", "new"] * 2)[k % 3:k % 3 + 3]}
             # each one relative to the lz4 of its own process
             lz4 = b["base"]["lz4"]
-            r = {"lz4": (size["base"]["lz4"], *lz4[1:])}
+            r = {"lz4": (size["base"]["lz4"], *lz4)}
             for n in b:
-                f = sum(lz4[1:]) / sum(b[n]["lz4"][1:])
+                f = sum(lz4) / sum(b[n]["lz4"])
                 if abs(1 / f - 1) > 0.1:
-                    sys.exit(f"FAILED {Path(p).name}: lz4 took {100 / f - 100:+.0f}% time next to {n}, against next to base: the PC is not quiet, or the codec slows down what runs after it")
-                r[n] = (size[n][codec], *(t * f for t in b[n][codec][1:]))
+                    sys.exit(f"FAILED {s.name}: lz4 took {100 / f - 100:+.0f}% time next to {n}, against next to base: the PC is not quiet, or the codec slows down what runs after it")
+                r[n] = (size[n][codec], *(t * f for t in b[n][codec]))
             runs.append(r)
     report(sets, "base")
     print("times in userspace, without the kernel's part: a screen, `final` decides")
 
 
-def read_sizes(text):
-    return {re.match(r"[\w-]+", p)[0]: float(re.search(r"([\d.]+) bytes/page", p)[1]) for p in re.split(r"^codec\s+", text, flags=re.M)[1:]}
-
-
 def final(a, tmp):
     run(["cmake", "-S", tmp / "base", "-B", tmp / "b", "-G", "Ninja", "-DBUILD_TESTING=OFF"])
     run(["cmake", "--build", tmp / "b", "--target", "seqlz-sample-corpus"])
-    names, stored = [], {}
-    for p in a.pages:
-        names.append(tmp / Path(p).name)
-        run([tmp / "b/seqlz-sample-corpus", "--corpus", p, "--out", names[-1], "--pages", a.sample])
-        stored[names[-1].name] = guarded(tmp / "new", a.level, names[-1])
+    samples = samples_guarded(a, tmp / "b/seqlz-sample-corpus", tmp)
+    names, stored = [s for s, _ in samples], {s.name: x for s, x in samples}
     env = dict(os.environ, MODE="swap", BOOTS=str(a.runs), TMPDIR=str(tmp), VARIANTS=" ".join(f"{n}={tmp / n}" for n in ("base", "same", "new")),
                ALGOS=f"lz4,base-{a.level},same-{a.level},new-{a.level}")
     log = run(["bash", tmp / "base/tools/zram-vm/run.sh", a.linux, *names], env=env)
@@ -476,7 +495,7 @@ def main():
     ap.add_argument("--linux", help="a git checkout of Linux, see docs/swap-cost.md")
     ap.add_argument("--candidate", type=Path, default=REPO, help="the checkout with the candidate's src/, default this one")
     ap.add_argument("--base", default="origin/main", help="git revision to compare with, default origin/main")
-    ap.add_argument("--level", type=int, default=2, help="level of seqlz, default 2")
+    ap.add_argument("--level", type=int, help="level of seqlz, default 2; check tests all three")
     ap.add_argument("--runs", type=int, default=4, help="processes or boots, default 4")
     ap.add_argument("--sample", type=int, help="pages per set to time, default 4000 for quick and 20000 for final")
     ap.add_argument("--cpu", type=int, default=2, help="CPU for quick, default 2")
@@ -500,8 +519,10 @@ def main():
     a.sample = a.sample or (4000 if a.what == "quick" else 20000)
     with tempfile.TemporaryDirectory(prefix="swap-cost-") as t:  # mode 700, it holds pages
         tmp = Path(t)
-        print(f"base {make_trees(a.base, a.candidate.resolve(), tmp)}, level {a.level}", flush=True)
-        rules(tmp / "new", tmp / "base", a.fuzz, a.level)
+        levels = [a.level] if a.level else [1, 2, 3] if a.what == "check" else [2]
+        a.level = levels[0]
+        print(f"base {make_trees(a.base, a.candidate.resolve(), tmp)}, level {', '.join(map(str, levels))}", flush=True)
+        rules(tmp / "new", tmp / "base", a.fuzz, levels, a.linux)
         sys.stdout.flush()
         if a.what != "check":
             cpu = a.cpu if a.what == "quick" else 2  # run.sh's

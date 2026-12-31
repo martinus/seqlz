@@ -122,7 +122,7 @@ its own test pages does not get better.
 | Every page comes back exactly | it is somebody's memory | every run, and 10 s of fuzzing |
 | The decoder is safe with damaged data: no access outside of its buffers, always an end | a hard rule of the kernel | the guard program, 10 s of fuzzing with ASan and UBSan, long runs before a release |
 | Plain C, no assembly, no SIMD, no floating point, no attributes or pragmas | the kernel cannot use them here, or only with a lot of extra code | the source is searched |
-| The code does the same in every build: no `#if` but on `SEQLZ_LEVELS`, no names that start with `__` but a few, no plain `char` or `wchar_t` | the tests have to test what is measured | the source is searched, all builds have the same flags, and `zram` in the VM has to store exactly the bytes that the tested codec writes |
+| The code does the same in every build: no `#if` but on `SEQLZ_LEVELS`, no names that start with `__` but a few, no plain `char` or `wchar_t`, no new name that is a macro in the kernel | the tests have to test what is measured | the source is searched, also for the names that `--linux` defines, all builds have the same flags, and `zram` in the VM has to store exactly the bytes that the tested codec writes |
 | Nothing stays from one page to the next: no writable variables, and the work memory and the output hold garbage at the start of each call | zram compresses on all CPUs at the same time, other pages come between | the object files, also of the kernel, and `tools/swap-cost-guard.c` with garbage in the buffers and MSan |
 | The decoder gets the compressed bytes and nothing else, and no result depends on an address | zram copies them somewhere else | the guard program: another process decompresses; it runs on your pages too |
 | At most 8192 bytes of work memory to compress and 8192 to decompress, 2048 bytes of stack | every CPU holds the work memory all the time, and the kernel's stack is small | the header, and the guard program |
@@ -135,7 +135,7 @@ The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake
 when the format changes, and say which and why. A better cost with a failing or a missing test counts as no result.
 
 The rules come from trying to cheat: AI agents had to get a better number without a better codec, and they found 11 ways in three
-rounds. All are closed, but there will be others. A change that gets its number from the benchmark and not from
+rounds, and a code review one more. All are closed, but there will be others. A change that gets its number from the benchmark and not from
 better compression counts as nothing, whether the tool sees it or not.
 
 Do not work around a rule. If one is in the way of a good idea, say so. The format may change, the tables too.
@@ -162,20 +162,10 @@ We slowed `seqlz-2` down on purpose, or made its pages larger, and measured how 
 app switching on a phone (Xiaomi Mi 9T, Linux 4.14) and on a PC (Ryzen 9 7950X at 3.6 GHz, in a VM) with 24 browser tabs, a search
 server and a kernel build, all short of memory. `lz4`, `lzo-rle`, `zstd` 3 and the levels of seqlz ran too.
 
-Then we compared formulas: how many pairs of variants does each one put in the right order? Pairs less than 1.5% apart are left out.
-
-| formula | tabs | search | kernel build | phone | all | real codecs only |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bytes² × (read + write)` | 66 of 75 | 66 of 77 | 45 of 47 | 85 of 103 | 262 of 302 | 39 of 46 |
-| `bytes × (read + write)` | 69 of 75 | 60 of 77 | 46 of 47 | 74 of 103 | 249 of 302 | 42 of 46 |
-| `bytes × (read + write)`, both plus `lz4`'s | 67 of 75 | 64 of 77 | 46 of 47 | 82 of 103 | 259 of 302 | 41 of 46 |
-| `bytes² × (read + write)`, both plus `lz4`'s | 64 of 75 | 74 of 77 | 41 of 47 | 93 of 103 | 272 of 302 | 40 of 46 |
-| `bytes^0.75 × read^0.22 × write^0.03` | 58 of 75 | 62 of 77 | 37 of 47 | 89 of 103 | 246 of 302 | 40 of 46 |
-| only `bytes` | 45 of 75 | 57 of 77 | 26 of 47 | 67 of 103 | 195 of 302 | 32 of 46 |
-| only `read + write` | 50 of 75 | 41 of 77 | 25 of 47 | 57 of 103 | 173 of 302 | 16 of 46 |
-
-The first four are close, and one with `lz4`'s times in it even does a bit better. We took the first one because it has no constant that somebody has to believe in, and because the order
-does not change when a machine is twice as slow in everything.
+Then we compared formulas: how many pairs of variants does each one put in the right order? `bytes² × (read + write)` gets 262 of 302 right,
+and 39 of 46 of the real codecs. `bytes` alone gets 195, `read + write` alone 173. Others are about as good: `bytes × (read + write)` 249 and
+42, a geometric mean with fitted weights 246 and 40, and with `lz4`'s times added to both our formula would get 272 and 40. We took
+the one without any constant that somebody has to believe in. Its order also does not change when a machine is twice as slow in everything.
 
 How many bytes per page is 1 µs worth? That is what decides about small changes:
 

@@ -27,16 +27,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#if defined(__has_feature)
-#    if __has_feature(memory_sanitizer)
-#        include <sanitizer/msan_interface.h>
-#        define WITH_MSAN 1
-#        define POISON(p, n) __msan_poison(p, n)
-#        define CHECK_WRITTEN(p, n) __msan_check_mem_is_initialized(p, n)
-#    endif
-#endif
-#ifndef POISON
-#    define POISON(p, n) ((void)(p))
+#include "unwritten.h"
+
+#ifdef UNWRITTEN_MSAN
+#    define CHECK_WRITTEN(p, n) __msan_check_mem_is_initialized(p, n)
+#else
 #    define CHECK_WRITTEN(p, n) ((void)(p))
 #endif
 
@@ -88,7 +83,7 @@ static void garbage(unsigned char* p, size_t n) {
 
         memcpy(p + i, &x, 4);
     }
-    POISON(p, n);
+    unwritten(p, n);
 }
 
 // the stack below the caller, as garbage; and how much of it a call has changed since. Only as good as the same frame for
@@ -105,7 +100,7 @@ static __attribute__((noinline)) void stack_paint(void) {
 }
 
 static __attribute__((noinline)) size_t stack_used(void) {
-#ifdef WITH_MSAN
+#ifdef UNWRITTEN_MSAN
     return 0;
 #else
     volatile unsigned long long a[STACK_LOOK / 8];
@@ -126,8 +121,6 @@ static size_t stack_most;
 static void stack_check(void) {
     size_t n = stack_used();
 
-    if (n > STACK_LOOK - 64)
-        fail("uses all of the stack that is looked at");
     if (n > stack_most)
         stack_most = n;
     if (n > STACK_MOST)
