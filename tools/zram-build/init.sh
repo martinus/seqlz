@@ -51,7 +51,13 @@ vm() { awk -v k="$1" '$1 == k {print $2}' /proc/vmstat; }
 sample() { while :; do read -r o _ u _ < <(tr -s " " <$z/mm_stat); echo "$o $u"; sleep 1; done >/tmp/mem; }
 s0=($(stat)); i0=$(vm pswpin); o0=$(vm pswpout); m0=$(vm pgmajfault); f0=$(vm workingset_refault_file)
 sample & sampler=$!; t0=$EPOCHREALTIME
+if [[ -n ${dump_at:-} ]]; then
+    # the pages in zram while the job runs, to the last disk; what is not in use reads as zeros
+    for dump in /dev/vd?; do :; done
+    { sleep "$dump_at"; dd if=/dev/zram0 of="$dump" bs=1M conv=sparse,fsync 2>/dev/null; } & dumper=$!
+fi
 "${job}_run" >>/tmp/log 2>&1; rc=$?
+[[ -z ${dumper:-} ]] || wait "$dumper"
 t1=$EPOCHREALTIME; kill $sampler; s1=($(stat))
 echo "RESULT $algo rc $rc real $(((${t1/./} - ${t0/./}) / 1000)) ms user $((s1[0] - s0[0])) sys $((s1[1] - s0[1])) iowait $((s1[3] - s0[3])) pswpin $(($(vm pswpin) - i0)) pswpout $(($(vm pswpout) - o0)) majfault $(($(vm pgmajfault) - m0)) refault_file $(($(vm workingset_refault_file) - f0)) oom $(vm oom_kill) $(awk '{o += $1; u += $2; if ($2 > m) m = $2; n++} END {printf "zram_mean_orig %d zram_mean_used %d zram_max_used %d", o / n, u / n, m}' /tmp/mem)"
 grep -a "^LATENCY" /tmp/log | sed "s/^/RESULT $algo /"
