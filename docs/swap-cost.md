@@ -49,8 +49,8 @@ Change something in `src/`, no commit needed. Then:
 
 ```sh
 tools/swap-cost.py check                                   # the rules, 20 s
-tools/swap-cost.py quick --linux ~/linux-zram <pages>...        # a screen in userspace, about 1 minute
-tools/swap-cost.py final --linux ~/linux-zram <pages>...        # swap in a kernel VM, 12 minutes: this one counts
+tools/swap-cost.py quick --linux ~/linux-zram <pages>...        # a screen in userspace, 2 minutes
+tools/swap-cost.py final --linux ~/linux-zram <pages>...        # swap in a kernel VM, 15 minutes: this one counts
 ```
 
 `<pages>` is a set of pages without its extension, see the next section. Before `quick` and `final` fix the clock of
@@ -61,14 +61,14 @@ The end of the output looks like this:
 ```text
 geometric mean over the 3 sets, each counts the same
 lz4           100.00
-base           51.10
-same           51.24
-new            51.71
+base           51.13
+same           51.13
+new            51.72
 
 against base, % (minus is better)
-same          +0.03   runs -0.14 to +0.61   worst set +0.12 tabs
-new           +1.10   runs +0.69 to +1.44   worst set +2.10 tabs
-VERDICT not better: +2.10% on tabs, no set may get more than 1% worse
+same          +0.07   runs -0.18 to +0.28   worst set +0.13 make
+new           +1.03   runs +0.80 to +1.57   worst set +1.93 tabs
+VERDICT not better: +1.93% on tabs, no set may get more than 1% worse
 ```
 
 This one chose the literal table from every 61st literal instead of every 7th, which is faster, but the pages get larger.
@@ -81,7 +81,7 @@ noise. **An improvement is only real when the verdict says `better`.** It needs 
 - no set of pages gets more than 1% worse.
 
 `quick` measures the codec alone, without the kernel's part of a page fault. Use it to throw away bad ideas. `final`
-decides.
+decides. A noise of more than 1% means something else ran on the machine, so measure again. The times are for 3 sets of pages.
 
 ## Test pages
 

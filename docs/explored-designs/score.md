@@ -1053,6 +1053,8 @@ of 23 Dec, whose runs are in here too. A page that would no longer be stored com
 **The noise.** `main` against itself, twice built, `final` on two sets of pages with 4 boots: -0.18%, noise 0.33%, 8.6 minutes. `quick`:
 +0.45%, noise 1.10%, 39 s. `final` on the three public sets of [swap-cost.md](../swap-cost.md#test-pages), 11.6 minutes: a literal table from
 every 61st literal instead of every 7th is +1.10% worse (+0.69 to +1.44 over the boots, noise 0.61%), and from every literal +3.50% in `quick`.
+Measured again with all the checks against cheating, 15 minutes: +1.03% (+0.80 to +1.57, noise 0.28%). `quick` missed it that time, +0.58% with a noise
+of 2.54% from one disturbed run, so it now says when the noise is high.
 
 **Reads and writes count the same.** With `k` for the weight of a read, pairs in the right order of all variants and of the real codecs: `k` 0.5 256 / 39,
 0.73 259 / 39, 1 262 / 39, 1.5 267 / 38, 2 266 / 38, 4 263 / 37. No reason for a factor.

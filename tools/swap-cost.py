@@ -5,9 +5,9 @@
     cost = bytes^2 * (read + write)        printed with lz4 = 100
 
   swap-cost.py check                            the hard rules only, 20 s
-  swap-cost.py quick --linux <tree> <pages>...  rules, exact sizes, times in userspace; about 1 minute
+  swap-cost.py quick --linux <tree> <pages>...  rules, exact sizes, times in userspace; about 2 minutes for 3 sets
   swap-cost.py final --linux <tree> <pages>...  rules, then zram as swap in a kernel VM: the number that counts;
-                                                2 minutes and 1 to 2 per set of pages, needs KVM
+                                                about 15 minutes for 3 sets, needs KVM
   swap-cost.py report <log>...                  the cost of every codec in logs of tools/zram-vm/run.sh MODE=swap
 
 <pages> is the base name of a corpus, <base>.pages and <base>.tsv, each set counts the same. The candidate is src/ of
@@ -370,6 +370,8 @@ def report(sets, base=None):
         print(f"VERDICT worse by {m:.2f}%, noise {noise:.2f}%")
     else:
         print(f"VERDICT no difference: {m:+.2f}%, noise {noise:.2f}%")
+    if noise > 1:
+        print("the noise is high, something else ran: measure again")
 
 
 def quick(a, tmp):
