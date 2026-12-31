@@ -4,7 +4,9 @@ The code and lists of the last round of phase 1 of [docs/format-check.md](../../
 round `2026-11-02-0703Z`, as the agents wrote them from `docs/format.md` (R from the kernel's copy)
 without ever seeing `src/`. Their questions, audits and the runner's notes are in [`../runs/`](../runs).
 Only the files the agents brought into their room are kept, not the spec, the tables they were given or
-what their builds made; the table headers are their own generators' output.
+what their builds made; the table headers are their own generators' output. When the tables change,
+`tools/retrain-tables.py` runs those generators again, and the example of format.md in their tests follows
+by hand, last on 31st December 2026. `I/` is a record of its day.
 
 | dir | agent | what |
 | --- | --- | --- |

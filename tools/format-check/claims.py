@@ -156,12 +156,12 @@ claim("C62", "measured", "the lengths of OWN agree; 85.6% of the byte values of 
 claim("C63", "measured", "0.50 bytes per byte value with a code, 56.1 per table, 74.4% of the tables 40 to 100 "
       "bytes; measure_claims.py, 20 000 pages of the 10 samples")
 
-example = bytes.fromhex("0200616223f2fffb60")
+example = bytes.fromhex("0200616233f2fffb60")
 page = seqlz_ref.decode(example, seqlz_ref.load_tables())
 claim("C64", page == b"ab" * 2048, "seqlz_ref.py decodes the example to ab 2048 times")
 claim("C65", example[:4] == b"\x02\x00ab", "h = 2, raw, the literals a and b")
 claim("C66", len(example) - 4 == 5, "B is 5 bytes")
-claim("C67", T["TOK"][3072] == 4 and code_of(T["TOK"], 3072) == "0010", "the escape's code is 0010")
+claim("C67", T["TOK"][3072] == 4 and code_of(T["TOK"], 3072) == "0011", "the escape's code is 0011")
 bits = "".join(format(b, "08b") for b in example[4:])
 fields = (1010 & 15, (1010 >> 4) & 31, 1010 >> 9)
 claim("C68", int(bits[4:16], 2) == 1010 and T["TOK"][1010] == 0 and fields == (2, 31, 1),

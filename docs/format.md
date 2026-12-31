@@ -36,7 +36,7 @@ decoder decodes all of them.
 ## Status
 
 > [!IMPORTANT]
-> This is the format of 22nd October 2026 for 4 KiB pages, and nobody uses it yet. Until seqlz has users
+> This is the format of 31st December 2026 for 4 KiB pages, and nobody uses it yet. Until seqlz has users
 > it may still change, the tables included, and such a change updates this file: its rules, the hashes
 > of the tables and the example. Once seqlz is in a kernel, zram's pages still live only as long as the
 > kernel that wrote them, so a change needs no new name in zram, see
@@ -202,7 +202,7 @@ codes and decode tables are built from them when the kernel is built. The counts
 token, `ll` and `ml` symbol occurred on the training pages, for each literal table, how often each
 byte occurred as a literal on the pages that table codes best, and how often each symbol of `OWN`
 occurred in the descriptions of the blocks' own tables. The pages are 1 091 983 memory pages of a desktop and a phone. They are not published, because memory pages hold keys and passwords. The counts
-can't give those back: they are sums over all pages, each literal table's over 10 590 pages or more, and
+can't give those back: they are sums over all pages, each literal table's over 13 547 pages or more, and
 they don't say which symbol came after which or on which page.
 -->
 <!-- not in the kernel's copy -->
@@ -219,7 +219,7 @@ the test `seqlz_train` checks that it gives the same tables. The kernel gets the
 The tables are counted on 1 091 983 pages: three sessions of a Xiaomi Mi 9T under memory pressure, the
 resident pages of a desktop and 200 000 pages of its zram dump of 28th September 2026. Those pages are
 not published, because memory dumps hold keys and passwords. The counts can't give those back: they are
-sums over all pages, each literal table's over 10 590 pages or more, and they don't say which symbol came
+sums over all pages, each literal table's over 13 547 pages or more, and they don't say which symbol came
 after which or on which page. `seqlz-train --corpus <pages> --counts <file>` counts other pages the same
 way.
 <!-- end -->
@@ -229,11 +229,11 @@ so that a decoder can check that it has the right ones:
 
 | table | SHA-256 |
 | --- | --- |
-| `TOK` | `c5f97d70cd50ed0e3517c69231437fd534f5e772bb9ed70dc3769a3337b2d6e0` |
+| `TOK` | `d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289` |
 | `LL` | `ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16` |
-| `ML` | `c39358b16a14c2462e092ee13b345e9b5002e59c5efc9521f0967063a7873289` |
-| `LIT` | `43f552dca80dcdffd6dc21231555f1c938580650a1b90b94b8c515120ad9ad9e` |
-| `OWN` | `96312d8701c3fa72a06db3dcdb982aab0075aaac91bc895cf1eed3ae88e00721` |
+| `ML` | `7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1` |
+| `LIT` | `3ce6049c8aeaabb14c1c3367cfdea5ebcc7205d10543d926f65ebfd227904abc` |
+| `OWN` | `aa8047c4dd477237393dae05266f7d365040c2fa1831a19bbdd80d37e3b9103e` |
 
 <!-- not in the kernel's copy -->
 `tools/seqlz-ref/seqlz_ref.py` checks them. How the tables were trained is in
@@ -451,14 +451,14 @@ with a code, 40 to 100 bytes on most blocks that have one.
 
 ## Example
 
-The 9 bytes `02 00 61 62 23 f2 ff fb 60` are a 4 KiB block of `ab` 2048 times:
+The 9 bytes `02 00 61 62 33 f2 ff fb 60` are a 4 KiB block of `ab` 2048 times:
 
 - `02 00`: `h = 2`, raw literals, `n = 2`; then the literals `61 62`, `a` and `b`.
-- `B` is `23 f2 ff fb 60`, 40 bits, read most significant bit first:
+- `B` is `33 f2 ff fb 60`, 40 bits, read most significant bit first:
 
 | bits | read as | means |
 | --- | --- | --- |
-| `0010` | `symbol(TOK)` = 3072 | the escape: the token has no code of its own |
+| `0011` | `symbol(TOK)` = 3072 | the escape: the token has no code of its own |
 | `001111110010` | `read(12)` = 1010 | `ll = 2`, `mlf = 31`, class 1 |
 | `1` | `read(1)` = 1 | `off = 1 * 2 = 2` |
 | | | `a b` appended |

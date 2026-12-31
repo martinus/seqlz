@@ -26,7 +26,7 @@ namespace {
 using bytes = std::vector<unsigned char>;
 
 // docs/format.md's example, ab 2048 times
-bytes const example = {0x02, 0x00, 0x61, 0x62, 0x23, 0xf2, 0xff, 0xfb, 0x60};
+bytes const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
 
 bytes example_page() {
     auto page = bytes(SEQLZ_BLOCK_SIZE);
@@ -199,9 +199,9 @@ TEST_CASE("format rules: the raw example of docs/format.md, and each rule that o
         CHECK_FALSE(valid(*r, with(example, 8, 0x61)));
     }
     SUBCASE("R13 an escaped token of 3072 or more") {
-        // 0010 and then 3072 in 12 bits, the edge, and 4082
-        CHECK_FALSE(valid(*r, with(with(example, 4, 0x2c), 5, 0x00)));
-        CHECK_FALSE(valid(*r, with(example, 4, 0x2f)));
+        // 0011 and then 3072 in 12 bits, the edge, and 4082
+        CHECK_FALSE(valid(*r, with(with(example, 4, 0x3c), 5, 0x00)));
+        CHECK_FALSE(valid(*r, with(example, 4, 0x3f)));
     }
     SUBCASE("R14 offset 0, the bit of class 1 is 0") {
         CHECK_FALSE(valid(*r, with(example, 6, 0x7f)));
