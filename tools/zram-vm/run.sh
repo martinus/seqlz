@@ -17,7 +17,8 @@
 # seqlz as backends <name>-1 to <name>-3, from <dir>/src, e.g. another worktree, with cflags after its
 # -O3, e.g. VARIANTS="o2=.:-O2 le16=../other": variants compared within one boot, the codecs taking turns.
 # PORT=1 builds seqlz as tools/kernel-port/port.py writes it into the tree, the kernel's own copy, with
-# its backend seqlz and the level as zram's parameter, e.g. ALGOS=lz4,seqlz:2.
+# its backend seqlz and the level as zram's parameter, e.g. ALGOS=lz4,seqlz:2. With several corpora the
+# same kernel runs them one after the other, each one's lines after a line "PAGES <corpus base>".
 # ALGOS with wkdm adds WKdm, the page compressor of Wilson and Kaplan, Apple's C version downloaded from
 # xnu, see backend_wkdm.c.
 # The kernel gets ../kernel-port/x86-prefetcht0.patch, which the series has: without it a clang build
@@ -25,7 +26,7 @@
 
 set -euo pipefail
 
-[[ $# -eq 2 ]] || { echo "usage: [ALGOS=lz4,seqlz-2] [LLVM=1] [MODE=swap|folio] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>" >&2; exit 2; }
+[[ $# -ge 2 ]] || { echo "usage: [ALGOS=lz4,seqlz-2] [LLVM=1] [MODE=swap|folio] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>..." >&2; exit 2; }
 # ALGOS: zram's names of the backends, a level after a colon, e.g. zstd:-1 or zstd:9; at most 8, one zram
 # device each (init.c's MAX_ALGOS, zram.num_devices): init.c dropped the rest without a word
 n_algos=$(tr ',' '\n' <<<"${ALGOS:-lz4}" | wc -l)
@@ -34,7 +35,7 @@ case ${MODE:-read} in read|swap|folio) ;; *) echo "MODE is swap or folio, not $M
 # LLVM=1 builds the kernel with clang, as Android does, instead of gcc
 kmake=(make ${LLVM:+LLVM=$LLVM})
 tree=$1
-corpus=$2
+shift
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 chmod 700 "$work"
@@ -179,27 +180,37 @@ fi
 [[ ${MODE:-} != folio ]] || grep -q "^CONFIG_THP_SWAP=y" "$work/build/.config" || { echo "no CONFIG_THP_SWAP" >&2; exit 1; }
 "${kmake[@]}" -C "$work/src" O="$work/build" -j"$(nproc)" bzImage >/dev/null
 grep -h "^CONFIG_CC_VERSION_TEXT" "$work/build/.config" | sed 's/^/KERNEL /'
+# what each variant's codec takes in this kernel; swap-cost.py refuses one with writable data
+for v in ${VARIANTS:-}; do
+    for o in "$work/build/drivers/block/zram/v_${v%%=*}"/*seqlz*.o; do
+        size -A "$o" | awk -v n="${v%%=*} $(basename "$o")" '$1 ~ /^\.text/ {t += $2} $1 ~ /^\.(rodata|data\.rel\.ro)/ {r += $2; next}
+            $1 ~ /^\.(data|bss|tbss|tdata|init|exit)/ {w += $2} END {printf "OBJECT %s text %d rodata %d writable %d\n", n, t, r, w}'
+    done
+done
 
 gcc -static -O2 -o "$work/init" "$here/init.c"
 mkdir -p "$work/root/dev" "$work/root/sys" "$work/root/proc"
 cp "$work/init" "$work/root/init"
-cp "$corpus.pages" "$work/root/pages"
-(cd "$work/root" && find . | cpio -o -H newc 2>/dev/null) >"$work/initramfs.cpio"
-chmod 600 "$work/initramfs.cpio"
 
-# CPU 2, as the other benchmarks; set a fixed frequency yourself
-boots=${BOOTS:-1}
-algos=${ALGOS:-lz4}
-for ((k = 1; k <= boots; k++)); do
-    [[ $boots -eq 1 ]] || echo "BOOT $k of $boots: ALGOS=$algos"
-    taskset -c 2 qemu-system-x86_64 -enable-kvm -cpu host -smp 1 -m 2G -kernel "$work/build/arch/x86/boot/bzImage" \
-        -initrd "$work/initramfs.cpio" -append "console=ttyS0 quiet panic=-1 zram.num_devices=8 seqlz.algos=$algos seqlz.mode=${MODE:-read} zswap.enabled=0 ${KARGS:-}" \
-        -nographic -no-reboot |
-        grep -a RESULT | tee -a "$work/boots.log"
-    # the first codec goes last, so that each one is in every place once in as many boots as codecs
-    if [[ $algos == *,* ]]; then algos=${algos#*,},${algos%%,*}; fi
-done
-[[ $boots -eq 1 ]] || python3 - "$work/boots.log" <<'EOF'
+measure() {
+    local corpus=$1 boots=${BOOTS:-1} algos k
+    rm -f "$work/boots.log" "$work/root/pages"
+    cp "$corpus.pages" "$work/root/pages"
+    (cd "$work/root" && find . | cpio -o -H newc 2>/dev/null) >"$work/initramfs.cpio"
+    chmod 600 "$work/initramfs.cpio"
+
+    # CPU 2, as the other benchmarks; set a fixed frequency yourself
+    algos=${ALGOS:-lz4}
+    for ((k = 1; k <= boots; k++)); do
+        [[ $boots -eq 1 ]] || echo "BOOT $k of $boots: ALGOS=$algos"
+        taskset -c 2 qemu-system-x86_64 -enable-kvm -cpu host -smp 1 -m 2G -kernel "$work/build/arch/x86/boot/bzImage" \
+            -initrd "$work/initramfs.cpio" -append "console=ttyS0 quiet panic=-1 zram.num_devices=8 seqlz.algos=$algos seqlz.mode=${MODE:-read} zswap.enabled=0 ${KARGS:-}" \
+            -nographic -no-reboot |
+            grep -a RESULT | tee -a "$work/boots.log"
+        # the first codec goes last, so that each one is in every place once in as many boots as codecs
+        if [[ $algos == *,* ]]; then algos=${algos#*,},${algos%%,*}; fi
+    done
+    [[ $boots -eq 1 ]] || python3 - "$work/boots.log" <<'EOF'
 import re, sys
 # every "mean <x> ns" of a codec and what was measured, over the boots: the range, in us
 seen = {}
@@ -210,3 +221,9 @@ for line in open(sys.argv[1], errors="replace"):
 for (codec, what), v in seen.items():
     print(f"RANGE {codec:15s} {what:40s} {min(v):8.2f} to {max(v):8.2f} us, {max(v) - min(v):.2f} over {len(v)} boots")
 EOF
+}
+n_corpora=$#
+for corpus in "$@"; do
+    [[ $n_corpora -eq 1 ]] || echo "PAGES $corpus"
+    measure "$corpus"
+done
