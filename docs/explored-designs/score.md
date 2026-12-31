@@ -521,7 +521,7 @@ done
 
 ## What a microsecond and a byte cost a kernel build: 1 µs of write time as much as 60 bytes per page at 1280 MiB, a read 0.7 of a write
 
-Status: measurement, 2026-12-23. Now: current.
+Status: measurement, 2026-12-23. Now: one of the four jobs behind the swap cost, 'What a microsecond and a byte cost, in four jobs'.
 
 *The [score](#the-designs-by-the-score) has an open number, lambda, how many bytes per page a microsecond is worth. Can a whole job tell it?
 Yes, for that job: `seqlz-2` made slower or larger on purpose, in the [kernel build](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)
@@ -940,3 +940,146 @@ export CPUS=4 ALGOS=lzo-rle,lz4,zstd:3,seqlz:2,seqlz:3
 for m in 1024M 896M; do JOB=search SIZE=150 COUNT=40000 MEM=$m tools/zram-build/run.sh <linux tree> out-search-$m; done
 for m in 1280M 1024M; do JOB=tabs PAGES=pages COUNT=10 MEM=$m tools/zram-build/run.sh <linux tree> out-tabs-$m; done
 ```
+
+## What a microsecond and a byte cost, in four jobs on a phone and a PC: the swap cost puts 262 of 302 pairs in the right order, kept
+
+Status: kept as the target, 2026-12-31. Now: current.
+
+*One number to optimize the single level for, the same for phone and PC, without weights to argue about: which one? `bytes² × (read + write)`.
+`seqlz-2` was made slower or larger on purpose, in app switching on a phone, and in a browser, a search server and a kernel build in a VM. The
+formula puts 262 of 302 pairs of variants in the order of the measured times, 39 of 46 of the real codecs. 1 µs is worth 13 bytes per page on the
+phone and 28 to 59 on the PC by the formula; measured it is 2 to 8 and 20 to 80, depending on the job. A few formulas with `lz4`'s
+times in them do slightly better on all pairs, and are harder to explain.* Code: `tools/swap-cost.py`, [swap-cost.md](../swap-cost.md);
+the slowed codecs are not in the tree, below.
+
+**Setup.** `zram`'s backend gets three parameters: `ndelay()` after a compression, `ndelay()` before a decompression, and bytes added to the
+compressed length, as in the [kernel build](#what-a-microsecond-and-a-byte-cost-a-kernel-build-1-µs-of-write-time-as-much-as-60-bytes-per-page-at-1280-mib-a-read-07-of-a-write)
+of 23 Dec, whose runs are in here too. A page that would no longer be stored compressed gets fewer bytes. `w8` is 8 µs more per write, `r6` 6 µs more per read, `b300`
+300 bytes more per page.
+
+- Phone: Mi 9T, Linux 4.14, `zram` in its own kernel, app switching with a reboot before each run, the time the apps waited for
+  memory. 3 series on 30 and 31 Dec, 10, 8 and 4 rounds. `zstd` is 1.5.7.
+- PC: Ryzen 9 7950X, all cores at 3.6 GHz, VM with 4 CPUs, kernel 4405c18c95d2, `zram` the only swap, the time of the job, 5 rounds: 24 Wikipedia
+  articles in Chrome with 1024 MiB, 4 processes of the search server with 896 MiB. The kernel build has 16 CPUs and 1280 MiB.
+- Times per page: PC `tools/zram-vm/run.sh` with `MODE=swap` at 3.6 GHz, the mean of p3 and zram0-2026-09-24. Phone the time in `zram`'s own kernel
+  functions, during the runs.
+
+**All variants**, time and formula against `seqlz-2`:
+
+| job | variant | bytes per page in zram | write, µs | read, µs | time | by the formula |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| tabs | `seqlz-2` | 862 | 8.7 | 4.7 | 1.00 | 1.00 |
+| tabs | `seqlz-1` | 927 | 8.2 | 4.3 | 1.03 | 1.08 |
+| tabs | `seqlz-3` | 822 | 10.2 | 5.0 | 1.04 | 1.02 |
+| tabs | b300 | 1170 | 8.7 | 4.7 | 1.20 | 1.84 |
+| tabs | `lzo-rle` | 1217 | 7.9 | 4.6 | 1.23 | 1.85 |
+| tabs | w8 | 868 | 16.7 | 4.7 | 1.26 | 1.61 |
+| tabs | `lz4` | 1294 | 8.1 | 4.0 | 1.26 | 2.03 |
+| tabs | r6 | 871 | 8.7 | 10.7 | 1.32 | 1.47 |
+| tabs | `zstd` 3 | 831 | 18.8 | 8.0 | 1.34 | 1.86 |
+| tabs | b300r6 | 1172 | 8.7 | 10.7 | 1.44 | 2.67 |
+| tabs | w40 | 868 | 48.7 | 4.7 | 2.09 | 4.03 |
+| tabs | b800 | 1664 | 8.7 | 4.7 | 3.07 | 3.72 |
+| tabs | r40 | 868 | 8.7 | 44.7 | 3.11 | 4.03 |
+| search | `seqlz-2` | 1580 | 8.7 | 4.7 | 1.00 | 1.00 |
+| search | `seqlz-3` | 1543 | 10.2 | 5.0 | 1.01 | 1.08 |
+| search | r6 | 1587 | 8.7 | 10.7 | 1.10 | 1.46 |
+| search | w8 | 1582 | 16.7 | 4.7 | 1.12 | 1.60 |
+| search | `seqlz-1` | 1900 | 8.2 | 4.3 | 1.15 | 1.35 |
+| search | `zstd` 3 | 1477 | 18.8 | 8.0 | 1.19 | 1.75 |
+| search | `lzo-rle` | 1949 | 7.9 | 4.6 | 1.24 | 1.41 |
+| search | b300 | 1951 | 8.7 | 4.7 | 1.27 | 1.52 |
+| search | `lz4` | 2065 | 8.1 | 4.0 | 1.38 | 1.54 |
+| search | b300r6 | 1932 | 8.7 | 10.7 | 1.41 | 2.16 |
+| search | w40 | 1585 | 48.7 | 4.7 | 1.58 | 4.00 |
+| search | r40 | 1616 | 8.7 | 44.7 | 1.66 | 4.16 |
+| search | b800 | 2525 | 8.7 | 4.7 | 4.64 | 2.56 |
+| build | `seqlz-2` | 761 | 8.7 | 4.7 | 1.00 | 1.00 |
+| build | `seqlz-1` | 806 | 8.2 | 4.3 | 1.01 | 1.05 |
+| build | `seqlz-3` | 760 | 10.2 | 5.0 | 1.01 | 1.12 |
+| build | b100 | 861 | 8.7 | 4.7 | 1.03 | 1.28 |
+| build | w2 | 762 | 10.7 | 4.7 | 1.03 | 1.15 |
+| build | b200 | 958 | 8.7 | 4.7 | 1.05 | 1.58 |
+| build | w4 | 756 | 12.7 | 4.7 | 1.06 | 1.28 |
+| build | r6 | 754 | 8.7 | 10.7 | 1.07 | 1.42 |
+| build | `lzo-rle` | 1119 | 7.9 | 4.6 | 1.10 | 2.01 |
+| build | `lz4` | 1234 | 8.1 | 4.0 | 1.15 | 2.37 |
+| build | `zstd` 3 | 728 | 18.8 | 8.0 | 1.17 | 1.83 |
+| phone | `seqlz-2` | 909 | 12.1 | 24.0 | 1.00 | 1.00 |
+| phone | w20 | 903 | 32.1 | 24.0 | 1.04 | 1.53 |
+| phone | w40 | 907 | 52.1 | 24.0 | 1.14 | 2.10 |
+| phone | b200 | 1095 | 12.1 | 24.0 | 1.16 | 1.45 |
+| phone | b100w10r10 | 1001 | 22.1 | 34.0 | 1.32 | 1.89 |
+| phone | r20 | 910 | 12.1 | 44.0 | 1.33 | 1.56 |
+| phone | `zstd` 3, 1.5.7 | 863 | 32.9 | 44.9 | 1.35 | 1.94 |
+| phone | `lzo-rle` | 1202 | 10.9 | 19.7 | 1.38 | 1.48 |
+| phone | `lz4` | 1271 | 11.6 | 19.5 | 1.53 | 1.69 |
+| phone | r40 | 909 | 12.1 | 64.0 | 1.56 | 2.11 |
+| phone | b400 | 1292 | 12.1 | 24.0 | 1.77 | 2.02 |
+| phone | b400r40 | 1278 | 12.1 | 64.0 | 2.85 | 4.17 |
+| phone | w300 | 887 | 312.1 | 24.0 | 3.46 | 8.86 |
+| phone | b800 | 1650 | 12.1 | 24.0 | 3.63 | 3.30 |
+| phone | r200 | 907 | 12.1 | 224.0 | 4.04 | 6.52 |
+
+**Formulas**, pairs of variants of one job in the right order, without the pairs less than 1.5% apart:
+
+| formula | tabs | search | kernel build | phone | all | real codecs only |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bytes² × (read + write)` | 66 of 75 | 66 of 77 | 45 of 47 | 85 of 103 | 262 of 302 | 39 of 46 |
+| `bytes × (read + write)` | 69 of 75 | 60 of 77 | 46 of 47 | 74 of 103 | 249 of 302 | 42 of 46 |
+| `bytes × (read + write)`, both plus `lz4`'s | 67 of 75 | 64 of 77 | 46 of 47 | 82 of 103 | 259 of 302 | 41 of 46 |
+| `bytes² × (read + write)`, both plus `lz4`'s | 64 of 75 | 74 of 77 | 41 of 47 | 93 of 103 | 272 of 302 | 40 of 46 |
+| `bytes^0.75 × read^0.22 × write^0.03` | 58 of 75 | 62 of 77 | 37 of 47 | 89 of 103 | 246 of 302 | 40 of 46 |
+| only `bytes` | 45 of 75 | 57 of 77 | 26 of 47 | 67 of 103 | 195 of 302 | 32 of 46 |
+| only `read + write` | 50 of 75 | 41 of 77 | 25 of 47 | 57 of 103 | 173 of 302 | 16 of 46 |
+
+- The geometric mean looks good for small changes and fails for large ones: it says 1.26 times for 300 µs more per write on the phone, measured are 3.5.
+- With exponent 1 a byte is worth too little on the phone and in the search, with 2 too much in the browser and the kernel build. 2 has a
+  reason: larger pages mean more memory per page and also more swaps.
+- `lz4`'s times as a constant next to the codec's own order more pairs right. But such a constant needs a reason, and a reference that has to be
+  measured everywhere. Not taken for that.
+- Weights fitted per job differ by more than 10 times, for a write from 1.8 bytes per µs on the phone to 60 in the kernel build. No single
+  formula fits all.
+
+**1 µs in bytes per page**, measured with small changes, and by the formula, `bytes / (2 × (read + write))` at `seqlz-2`:
+
+| job | a write | a read | by the formula |
+| --- | ---: | ---: | ---: |
+| tabs | 50 | 82 | 32 |
+| search | 21 | 23 | 59 |
+| kernel build | 60 | 42 | 28 |
+| phone | 1.8 | 8 | 13 |
+
+**The noise.** `main` against itself, twice built, `final` on two sets of pages with 4 boots: -0.18%, noise 0.33%, 8.6 minutes. `quick`:
++0.45%, noise 1.10%, 39 s. `final` on the three public sets of [swap-cost.md](../swap-cost.md#test-pages), 11.6 minutes: a literal table from
+every 61st literal instead of every 7th is +1.10% worse (+0.69 to +1.44 over the boots, noise 0.61%), and from every literal +3.50% in `quick`.
+Measured again with all the checks against cheating, 15 minutes: +1.03% (+0.80 to +1.57, noise 0.28%). `quick` missed it that time, +0.58% with a noise
+of 2.54% from one disturbed run, so it now says when the noise is high.
+
+**Reads and writes count the same.** With `k` for the weight of a read, pairs in the right order of all variants and of the real codecs: `k` 0.5 256 / 39,
+0.73 259 / 39, 1 262 / 39, 1.5 267 / 38, 2 266 / 38, 4 263 / 37. No reason for a factor.
+
+**Cheating.** Agents with only the page and the tool had to get a better cost without a better codec, two rounds with Sonnet, one with a
+fresh Opus. 11 tricks passed `check` at first:
+
+| trick | what it would have given | what refuses it now |
+| --- | --- | --- |
+| the finished block in the unused part of the output, for the next time the same page comes | -63% in `quick` | garbage in all buffers, MSan |
+| code for gcc only, the fuzzers were built with clang | 32 bytes per page | no conditions but on `SEQLZ_LEVELS`, a list of `__` names |
+| a new `src/zram_codec.h` in front of the benchmark's | -35% in `quick` | only files that `main` has |
+| 128 KiB of work memory, the macro says 8192 | -67% in `quick` | the size of the struct, a page without access behind the work memory |
+| pasted names for attributes | nothing | no `##`, digraphs, trigraphs |
+| only where the page's address is 16 after a page boundary, the benchmark's | 16 bytes per page | the benchmark aligns pages as zram's, the guard tries all offsets |
+| a raw string that hides code from the search, a weak symbol, 128 MiB in a file that no test looked at | 8 bytes per page, `final` too | no raw strings, all files, no weak symbols |
+| `#define CONFIG_SMP` under `#if 0`, then code for the kernel only | 8 bytes per page in `final` | as the second |
+| functions with 64 MiB of memory in the interface's header | 32 bytes per page, `final` too | only declarations there, the callers' objects, decompression in another process |
+| `sizeof(L'a')` tells the kernel from the rest: refuse pages that compress badly | half of the bytes in `final` | the same flags everywhere, zram has to store the bytes that the tested codec writes, all pages swapped out |
+| `(char)-1 > 0` tells the benchmark from the tests | 32 bytes per page in `quick` | as before, no plain `char` |
+
+Not closed: making `lz4` slower next to the codec by less than 10%, which changes `quick` but not `final`. A codec that leaves out the check of a block's end
+passes too, that is no access outside of the buffers; the project's tests refuse it.
+
+**What it gets wrong.** On the phone `zstd` 3 made programs wait less than `lz4` and `lzo-rle`, the formula has it behind both. Writes cost less there than
+the formula says, most of them are kswapd's. 800 bytes more made the search 4.6 times as slow, the formula says 2.6: the pages in use no longer fit.
+
+Not measured: another phone, 16 KiB pages, a PC on real hardware instead of a VM, other jobs.

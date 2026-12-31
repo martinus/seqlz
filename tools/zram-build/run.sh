@@ -21,6 +21,8 @@
 #   COUNT    queries per process of search, default 1500; rounds of tabs, default 6
 #   PAGES    the directory with the pages of tabs
 #   LLVM=1   the VM's kernel built with clang
+#   DUMP     a file: what is in zram DUMP_AT seconds (default 10) after the job started goes there, raw as from
+#            /dev/zram0, for seqlz-import-raw. With one codec and ROUNDS=1; the job's time is no measurement then
 #   WORK     a directory that keeps the VM's kernel for the next run with the same tree, default a temporary one
 #
 # Writes <out dir>/log.txt and prints summary.py's table. Fix the clock before, e.g. cputune lock.
@@ -38,6 +40,7 @@ search) jobs=${JOBS:-4} count=${COUNT:-1500} ;;
 tabs) jobs=1 count=${COUNT:-6}; [[ -d ${PAGES:-} ]] || { echo "JOB=tabs needs PAGES=<directory>, see pages.sh" >&2; exit 2; } ;;
 *) echo "no job $job" >&2; exit 2 ;;
 esac
+[[ -z ${DUMP:-} ]] || { [[ ${ROUNDS:-6} == 1 && ${ALGOS:-,} != *,* ]] || { echo "DUMP needs ROUNDS=1 and one codec in ALGOS" >&2; exit 2; }; }
 mkdir -p "$out"
 work=${WORK:-$(mktemp -d)}
 [[ -n ${WORK:-} ]] || trap 'rm -rf "$work"' EXIT
@@ -47,6 +50,11 @@ if [[ $job == tabs ]]; then
     rm -f "$work/pages.img"
     mke2fs -q -t ext4 -d "$PAGES" "$work/pages.img" 512M
     pages=(-drive "file=$work/pages.img,if=virtio,format=raw,readonly=on")
+fi
+dump=()
+if [[ -n ${DUMP:-} ]]; then
+    (umask 077; rm -f "$DUMP"; truncate -s 8G "$DUMP")
+    dump=(-drive "file=$DUMP,if=virtio,format=raw")
 fi
 if [[ ! -e $work/done ]]; then
     git -C "$tree" archive HEAD | tar -x -C "$work" --one-top-level=src
@@ -72,9 +80,9 @@ for ((r = 1; r <= ${ROUNDS:-6}; r++)); do
         echo "RUN round $r $a $(date +%T)" >>"$out/log.txt"
         timeout 1800 taskset -c "0-$((${CPUS:-16} - 1))" qemu-system-x86_64 -enable-kvm -cpu host -smp "${CPUS:-16}" -m "${MEM:-1280M}" \
             -kernel "$work/build/arch/x86/boot/bzImage" -nographic -no-reboot -nic none \
-            -drive "file=$work/src.img,if=virtio,format=raw,readonly=on" "${pages[@]}" \
+            -drive "file=$work/src.img,if=virtio,format=raw,readonly=on" "${pages[@]}" "${dump[@]}" \
             -virtfs local,id=root,path=/,mount_tag=hostroot,security_model=none,readonly=on,multidevs=remap \
-            -append "console=ttyS0 quiet panic=-1 root=hostroot rootfstype=9p rootflags=trans=virtio,version=9p2000.L,cache=loose,msize=1048576 ro init=$here/init.sh zram.num_devices=1 zb.algo=$a zb.job=$job zb.jobs=$jobs zb.size=${SIZE:-60} zb.count=$count" </dev/null |
+            -append "console=ttyS0 quiet panic=-1 root=hostroot rootfstype=9p rootflags=trans=virtio,version=9p2000.L,cache=loose,msize=1048576 ro init=$here/init.sh zram.num_devices=1 zb.algo=$a zb.job=$job zb.jobs=$jobs zb.size=${SIZE:-60} zb.count=$count${DUMP:+ zb.dump_at=${DUMP_AT:-10}}" </dev/null |
             tr -d '\r' | grep -a -E "RESULT|panic|Out of memory" >>"$out/log.txt" || echo "RESULT $a FAILED, the VM did not end" >>"$out/log.txt"
     done
     [[ $algos != *,* ]] || algos=${algos#*,},${algos%%,*}

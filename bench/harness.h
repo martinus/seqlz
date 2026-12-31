@@ -7,15 +7,37 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <new>
 #include <span>
 #include <vector>
 
 namespace bench {
 
+// Memory that starts at a page, as the pages do that zram gets.
+template <typename T>
+struct page_allocator {
+    using value_type = T;
+    static constexpr auto alignment = std::align_val_t{4096};
+
+    page_allocator() = default;
+    template <typename U>
+    explicit(false) page_allocator(page_allocator<U> const& /*other*/) {}
+
+    [[nodiscard]] T* allocate(std::size_t n) {
+        return static_cast<T*>(::operator new(n * sizeof(T), alignment));
+    }
+    void deallocate(T* p, std::size_t n) {
+        ::operator delete(p, n * sizeof(T), alignment);
+    }
+    friend bool operator==(page_allocator const&, page_allocator const&) {
+        return true;
+    }
+};
+
 // A page corpus as seqlz-collect-resident writes it: <base>.pages and <base>.tsv.
 struct corpus {
     std::size_t page_size = 0;
-    std::vector<std::byte> data;
+    std::vector<std::byte, page_allocator<std::byte>> data;
 
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] std::span<std::byte const> page(std::size_t i) const;

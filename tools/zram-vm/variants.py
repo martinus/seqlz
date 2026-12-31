@@ -16,6 +16,8 @@ WHAT = ["swap-out, one call per page", "swap-in, warm", "swap-in, flushed"]
 def load(path):
     seen = {}
     for line in open(path, errors="replace"):
+        if line.startswith("PAGES "):
+            sys.exit(f"{path}: several corpora, their mean says nothing here: run.sh with one corpus, or tools/swap-cost.py report")
         m = re.search(r"RESULT (\S+)\s+(.*?)\s*(?:n\s+\d+)?:.* mean (\d+) ns", line)
         if m:
             what = re.sub(r"\s+", " ", m[2])
