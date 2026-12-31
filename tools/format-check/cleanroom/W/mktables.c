@@ -51,11 +51,11 @@ static void sha256_hex(const unsigned char *d, size_t len, char hex[65]) {
 
 struct tab { const char *name, *file, *sha; size_t len; int parts; };
 static const struct tab tabs[] = {
-    {"TOK", "TOK.bin", "c5f97d70cd50ed0e3517c69231437fd534f5e772bb9ed70dc3769a3337b2d6e0", 3073, 1},
+    {"TOK", "TOK.bin", "d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289", 3073, 1},
     {"LL",  "LL.bin",  "ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16", 24, 1},
-    {"ML",  "ML.bin",  "c39358b16a14c2462e092ee13b345e9b5002e59c5efc9521f0967063a7873289", 24, 1},
-    {"LIT", "LIT.bin", "43f552dca80dcdffd6dc21231555f1c938580650a1b90b94b8c515120ad9ad9e", 2048, 8},
-    {"OWN", "OWN.bin", "96312d8701c3fa72a06db3dcdb982aab0075aaac91bc895cf1eed3ae88e00721", 19, 1},
+    {"ML",  "ML.bin",  "7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1", 24, 1},
+    {"LIT", "LIT.bin", "3ce6049c8aeaabb14c1c3367cfdea5ebcc7205d10543d926f65ebfd227904abc", 2048, 8},
+    {"OWN", "OWN.bin", "aa8047c4dd477237393dae05266f7d365040c2fa1831a19bbdd80d37e3b9103e", 19, 1},
 };
 
 int main(int argc, char **argv) {

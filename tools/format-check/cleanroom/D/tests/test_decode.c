@@ -353,7 +353,7 @@ static void build_invalid(const char *what, const opts *op, const seq *s, int ns
 
 /* ---- the tests ------------------------------------------------------------------------------ */
 
-static const unsigned char example[] = {0x02, 0x00, 0x61, 0x62, 0x23, 0xf2, 0xff, 0xfb, 0x60};
+static const unsigned char example[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
 
 static void test_example(void)
 {

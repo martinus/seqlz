@@ -5,7 +5,7 @@
     tools/retrain-tables.py --train <build> --corpus <base> [--name <corpus name>]
     tools/retrain-tables.py --counts <counts file>
 
---train runs <build>/seqlz-train --corpus <base> --counts --lit-sets (a Release build: 11 min
+--train runs <build>/seqlz-train --corpus <base> --counts --lit-sets (a Release build: 16 min
 for the corpus of 13th October), and the counts' head names the corpus as --name, default the
 base's file name. --counts takes counts trained before. Then, from the repository's root:
 
@@ -13,15 +13,18 @@ base's file name. --counts takes counts trained before. Then, from the repositor
   differences of their code lengths, so that an unchanged table keeps its number (the order means
   nothing to the format);
 - bench/seqlz_counts.txt, and src/seqlz_lengths.h by tools/kernel-port/gen-seqlz-lengths.py;
-- the SHA-256 of each table in docs/format.md.
+- the SHA-256 of each table in docs/format.md;
+- the tables of the clean-room decoders and writer the tests and fuzzers build,
+  tools/format-check/cleanroom/, by their own generators.
 
 The counts' own line comes from the pages level 3 gives a table of their own with the tables <build> has
 compiled in, the old ones: after a retrain, count it again with a build of the new tables,
 seqlz-train --corpus <base> --own-counts <counts file>, and run this with --counts.
 
-Prints which tables changed. Not done here: docs/format.md's example and Status, the example bytes in
-test/seqlz_ref_test.cpp (both from tools/seqlz-compress/compress.c), the book's facts
-(docs/book/build.py --check), the entry in docs/explored-designs.md."""
+Prints which tables changed. Not done here: docs/format.md's example, its Status and the pages per literal
+table it names; the example's bytes (tools/seqlz-compress/compress.c makes them) in test/seqlz_ref_test.cpp,
+test/seqlz_rules_test.cpp, tools/format-check/claims.py and the clean-room code's own tests, D/tests/test_decode.c,
+R/tests.c and W/cr-check.c, which nothing runs by itself; the entry in docs/explored-designs.md."""
 
 import argparse
 import hashlib
@@ -36,6 +39,7 @@ REPO = Path(__file__).resolve().parent.parent
 GEN = "tools/kernel-port/gen-seqlz-lengths.py"
 COUNTS = "bench/seqlz_counts.txt"
 LENGTHS = REPO / "src" / "seqlz_lengths.h"
+CLEANROOM = REPO / "tools" / "format-check" / "cleanroom"
 ORDER = (
     "# The 8 lit lines are in the order that matches the literal tables trained before them best, by the\n"
     "# sum of the differences of their code lengths: the order means nothing to the format.\n"
@@ -88,13 +92,43 @@ def ordered(counts, old_text):
     return counts, perm
 
 
-def table_hashes():
-    """SHA-256 of each table's code lengths, as tools/seqlz-ref/seqlz_ref.py computes them"""
+def table_bytes():
+    """each table's code lengths as the bytes that tools/seqlz-ref/seqlz_ref.py hashes"""
     src = LENGTHS.read_text()
     field = lambda n: numbers(re.search(r"\." + n + r"\s*=\s*\{([^}]*)\}", src).group(1))  # noqa: E731
     lit = sum(lit_lengths(src), [])
     tables = {"TOK": field("token"), "LL": field("ll"), "ML": field("ml"), "LIT": lit, "OWN": own_lengths(src)}
-    return {k: hashlib.sha256(bytes(v)).hexdigest() for k, v in tables.items()}
+    return {k: bytes(v) for k, v in tables.items()}
+
+
+def table_hashes():
+    return {k: hashlib.sha256(v).hexdigest() for k, v in table_bytes().items()}
+
+
+def cleanroom_tables():
+    """the clean-room code's table headers again, each by the generator its agent wrote, which checks the SHA-256"""
+    with tempfile.TemporaryDirectory() as d:
+        room = Path(d)
+        (room / "tables").mkdir()
+        for key, v in table_bytes().items():
+            (room / "tables" / f"{key}.bin").write_bytes(v)
+        gens = [CLEANROOM / f for f in ("D/tools/gen_tables.py", "R/gen_tables.py", "W/mktables.c")]
+        for path in gens:
+            text = path.read_text()
+            for key, h in table_hashes().items():
+                text, n = re.subn(rf'("{key}"[^\n]*?")[0-9a-f]{{64}}"', rf'\g<1>{h}"', text)
+                if n != 1:
+                    raise SystemExit(f"{path} has {n} hashes of {key}, 1 expected")
+            path.write_text(text)
+
+        def run(*cmd):
+            subprocess.run([str(c) for c in cmd], cwd=room, check=True, stdout=subprocess.DEVNULL)
+
+        run(sys.executable, gens[0], "tables", CLEANROOM / "D" / "src" / "cr_tables.h")
+        run(sys.executable, gens[1])
+        (CLEANROOM / "R" / "seqlz_tables.h").write_text((room / "seqlz_tables.h").read_text())
+        run("cc", "-std=c11", "-O2", "-o", "mktables", gens[2])
+        run("./mktables", "tables", CLEANROOM / "W" / "cr_tables.h")
 
 
 def main():
@@ -134,13 +168,14 @@ def main():
         if n != 1:
             raise SystemExit(f"docs/format.md has {n} rows for {key}, 1 expected")
     spec.write_text(text)
+    cleanroom_tables()
 
     print(f"lit lines in the order {list(perm)} of the trainer's")
     for key in after:
         print(f"{key}: {'changed' if after[key] != before[key] else 'the same'}")
     if after != before:
-        print("next: docs/format.md's example and Status, test/seqlz_ref_test.cpp's example bytes "
-              "(tools/seqlz-compress/compress.c), docs/book/build.py --check, docs/explored-designs.md")
+        print("next: docs/format.md's example, Status and pages per literal table, the example's bytes in test/, "
+              "claims.py and cleanroom/'s tests (tools/seqlz-compress/compress.c), docs/explored-designs.md")
 
 
 if __name__ == "__main__":

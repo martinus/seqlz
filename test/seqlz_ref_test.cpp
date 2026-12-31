@@ -114,23 +114,32 @@ std::vector<unsigned char> one_sequence(seqlz_ref const& r, unsigned int c) {
     return c_page;
 }
 
-// A page of one literal, 7, and a match of the rest of the page from 1 back, the repeat offset a page
-// starts with. *padding gets the bits left in the last byte.
+// A page of a few literals, all 7, and a match of the rest of the page from 1 back, the repeat offset a page
+// starts with. As many literals as it takes to leave bits in the last byte, which depends on the tables'
+// codes. *padding gets the bits left.
 std::vector<unsigned char> one_match(seqlz_ref const& r, unsigned int* padding) {
-    auto w = bit_writer{};
-    w.token(r.tok, 1 + 16 * 31);
-    w.value(r.ml, SEQLZ_BLOCK_SIZE - 1U - 35U); // ml = 35 + value(ML) = PAGE - 1
-    auto c_page = std::vector<unsigned char>{1, 0, 7};
-    c_page.insert(c_page.end(), w.bytes.begin(), w.bytes.end());
-    *padding = static_cast<unsigned int>(8 * w.bytes.size()) - w.n;
-    return c_page;
+    for (unsigned int ll = 1; ll < 15; ++ll) { // 15 and more need a value of LL
+        auto w = bit_writer{};
+        w.token(r.tok, ll + 16 * 31);
+        w.value(r.ml, SEQLZ_BLOCK_SIZE - ll - 35U); // ml = 35 + value(ML) = PAGE - ll
+        *padding = static_cast<unsigned int>(8 * w.bytes.size()) - w.n;
+        if (*padding > 0) {
+            auto c_page = std::vector<unsigned char>(2 + ll, 7);
+            c_page[0] = static_cast<unsigned char>(ll);
+            c_page[1] = 0;
+            c_page.insert(c_page.end(), w.bytes.begin(), w.bytes.end());
+            return c_page;
+        }
+    }
+    FAIL("no number of literals leaves bits in the last byte");
+    return {};
 }
 
 } // namespace
 
 TEST_CASE("seqlz_ref: the example of docs/format.md is ab 2048 times") {
     auto const r = make_ref();
-    auto const c = std::array<unsigned char, 9>{0x02, 0x00, 0x61, 0x62, 0x23, 0xf2, 0xff, 0xfb, 0x60};
+    auto const c = std::array<unsigned char, 9>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
     auto out = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
     REQUIRE(seqlz_ref_decode(r.get(), c.data(), c.size(), out.data()) == 0);
     for (std::size_t k = 0; k < out.size(); ++k) {
@@ -138,10 +147,10 @@ TEST_CASE("seqlz_ref: the example of docs/format.md is ab 2048 times") {
     }
     // without the last byte the match is cut, and the last sequence has no token: token 0 after the
     // match, as the page had before, is invalid
-    auto const shorter = std::array<unsigned char, 8>{0x02, 0x00, 0x61, 0x62, 0x23, 0xf2, 0xff, 0xfb};
+    auto const shorter = std::array<unsigned char, 8>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb};
     CHECK(seqlz_ref_decode(r.get(), shorter.data(), shorter.size(), out.data()) == -1);
     // token 0 has no code: the escape and the 12 bits of 0
-    auto const with_token = std::array<unsigned char, 11>{0x02, 0x00, 0x61, 0x62, 0x23, 0xf2, 0xff, 0xfb, 0x64, 0x00, 0x00};
+    auto const with_token = std::array<unsigned char, 11>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x64, 0x00, 0x00};
     CHECK(seqlz_ref_decode(r.get(), with_token.data(), with_token.size(), out.data()) == -1);
 }
 

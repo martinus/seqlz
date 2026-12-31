@@ -3,11 +3,11 @@
 import hashlib, sys, os
 
 SHA = {  # from format.md, section "The tables"
-    "TOK": ("c5f97d70cd50ed0e3517c69231437fd534f5e772bb9ed70dc3769a3337b2d6e0", 3073),
+    "TOK": ("d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289", 3073),
     "LL":  ("ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16", 24),
-    "ML":  ("c39358b16a14c2462e092ee13b345e9b5002e59c5efc9521f0967063a7873289", 24),
-    "LIT": ("43f552dca80dcdffd6dc21231555f1c938580650a1b90b94b8c515120ad9ad9e", 8 * 256),
-    "OWN": ("96312d8701c3fa72a06db3dcdb982aab0075aaac91bc895cf1eed3ae88e00721", 19),
+    "ML":  ("7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1", 24),
+    "LIT": ("3ce6049c8aeaabb14c1c3367cfdea5ebcc7205d10543d926f65ebfd227904abc", 8 * 256),
+    "OWN": ("aa8047c4dd477237393dae05266f7d365040c2fa1831a19bbdd80d37e3b9103e", 19),
 }
 MAXLEN = {"TOK": 11, "LL": 8, "ML": 7, "LIT": 10, "OWN": 8}
 

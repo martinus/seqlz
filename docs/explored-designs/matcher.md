@@ -642,3 +642,91 @@ tools/zram-phone/build.sh ka <src/> out/ka; ...
 BUS=1 COOL=45 ROUNDS=4 CODECS="seqlz-m2a-1 seqlz-m2b-1 seqlz-ka-1 seqlz-kb-1 ..." tools/zram-phone/run.sh \
     ~/seqlz-corpus/phone-dump/p3-sample20000.pages out/run out/m2a/seqlz_m2a.ko ...
 ```
+
+## The repeated offset tried one byte further on, and tables trained for it: the swap cost 3.9% lower in the VM and 0.6% to 2.0% on the Mi 9T, kept
+
+Status: kept, 2026-12-31. Now: current.
+
+*Can the matcher find cheaper sequences for the same work? It compared the repeated offset at the same position
+as the hash candidate. Now it compares it one byte further on, with the first 4 bytes of the 8 that are
+loaded for the next position anyway, and takes it over the candidate, for one literal more. With the tables
+trained for the new sequences the swap cost of `seqlz-2` is 3.87% lower in the kernel VM, better in each of nine
+sets and in each boot (a second build of `main`: +0.09%), of `seqlz-1` 3.96% and of `seqlz-3` 3.24%. Most of it is the write,
+4.7% faster at level 2. On the Mi 9T the times stay the same and the pages take 0.5% to 0.7% less. Kept: no new
+path in the format, about ten lines.*
+
+Code: `seqlz_match_block()` in `src/seqlz_match.h`, `src/seqlz_lengths.h`, `bench/seqlz_counts.txt`. A table change,
+so a format change: `TOK`, `ML`, `LIT` and `OWN` are new, `LL` came out the same. The decoder's code is the same.
+
+An AI agent found it with `docs/swap-cost.md` as its only brief, on the public pages tabs, search and make.
+The numbers here are ours, on the final code.
+
+**Why it works.** Right after a match the repeated offset cannot match the next byte, the match would have
+been longer, so a try at the same position is lost there. When both the repeated offset at `pos + 1` and a new
+offset at `pos` match, one literal more and no offset bits mostly cost less. On p3 the loop runs 876 rounds
+per page instead of 931, and 83 matches have an offset that is not the last one instead of 112, for 793 literals
+instead of 765.
+
+**Kernel VM**, `MODE=swap`, x86-64, Ryzen 9 7950X at 3.6 GHz, gcc 16.2.1, Linux 4405c18c95d2, 4 boots, nine sets of 20 000
+pages, none of them the training sample (p3 and p5 are other sessions of the same phone, zram0 and the others of the same desktop, tabs, search and
+make are the public ones). Against `main` `ec5ac31`, minus is better; bytes are zsmalloc's in zram:
+
+| | swap cost | lowest to highest boot | bytes | read | write |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `seqlz-1` | -3.96% | -4.08 to -3.91 | -0.36% | -0.28% | -4.90% |
+| `main`'s `seqlz-1` built again | -0.10% | -0.25 to 0.00 | 0 | -0.34% | +0.03% |
+| `seqlz-2` | -3.87% | -4.02 to -3.66 | -0.41% | -0.03% | -4.73% |
+| `main`'s `seqlz-2` built again | +0.09% | -0.15 to +0.35 | 0 | -0.06% | +0.17% |
+| `seqlz-3` | -3.24% | -3.31 to -3.18 | -0.99% | +0.63% | -2.30% |
+
+| `seqlz-2` | bytes, `main` | bytes, new | write µs, `main` | write µs, new | swap cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| p3 | 1039.5 | 1037.7 | 7.89 | 7.54 | -3.2% |
+| p5 | 994.9 | 989.1 | 7.93 | 7.59 | -3.8% |
+| phone-mi9t-2026-10-04 | 935.9 | 938.4 | 7.63 | 7.31 | -2.2% |
+| zram0 | 1032.4 | 1031.3 | 8.52 | 8.12 | -3.3% |
+| zram0-2026-09-24 | 1264.8 | 1273.0 | 9.38 | 8.95 | -1.8% |
+| zram0-2026-10-22 | 1316.4 | 1315.6 | 9.46 | 9.02 | -3.1% |
+| tabs | 901.9 | 886.7 | 8.22 | 7.79 | -6.7% |
+| search | 1553.9 | 1540.0 | 10.16 | 9.72 | -4.2% |
+| make | 695.9 | 687.9 | 7.53 | 7.08 | -6.6% |
+
+Two sets take more memory, zram0-2026-09-24 0.65% and phone-mi9t-2026-10-04 0.26%.
+
+**Mi 9T**, zram in its own kernel 4.14, clang 9 `-O3`, `BUS=1`, A76 at 2.21 GHz, A55 at 1.80 GHz, 6 rounds, level 2, µs per page; the swap
+cost with zram's `mem_used`, 0.50% less on p3 and 0.71% on p5:
+
+| | write | cold read | swap cost |
+| --- | ---: | ---: | ---: |
+| p3, A76: `main`, built again, new | 10.84, 10.83, 10.77 | 8.86, 8.89, 8.90 | +0.1%, -1.1% |
+| p3, A55 | 29.87, 29.94, 29.94 | 33.40, 33.35, 33.57 | 0.0%, -0.6% |
+| p5, A76 | 10.89, 10.87, 10.80 | 9.23, 9.18, 9.21 | -0.3%, -2.0% |
+| p5, A55 | 29.39, 29.37, 29.46 | 33.66, 34.13, 33.24 | +0.7%, -2.0% |
+
+**The loop.** The first version loaded the repeated offset's 4 bytes where they were compared, with the old tables. On the Mi 9T that
+wrote 0.8% and 2.0% slower than `main` on the A55 and 0.2% and 0.6% slower on the A76 (phone-mi9t-2026-10-04 and p3).
+Loading them one position ahead, like the candidate's, with positions as `size_t`: 0.8% and 1.3% slower on the A55, 0.9% and 1.3%
+faster on the A76 (phone-mi9t-2026-10-04 and p5). The final code has positions as `unsigned int`, because `size_t` needs casts for `-Wconversion`,
+and the new tables: 0.2% slower on the A55 and 0.6% to 0.8% faster on the A76 (p3 and p5). Which of the two made the A55 better was
+not measured.
+
+**The parts**, level 2 in the VM. The new parse with the old tables: -1.87% on the first six sets (bytes
++0.25%, write -3.55%). The new parse and the new tables together: -2.35% on the same six,
+so the tables alone are worth about 0.5% there, and -3.24% on all nine. The better loop is the rest.
+These are three runs, so their differences are only roughly right.
+
+Tried by the agent on top, bytes and instructions only, not kept: the repeated offset at the position and at the next one
+only when the candidate matches (the same parse, no time saved); the table entry of the skipped position (0.3% fewer bytes, 3% more
+compress cycles); the longer of the two matches when both hit (0.7% fewer bytes, 7% more cycles); one byte back before a candidate's
+match (0.45% fewer bytes, 2% more cycles, no difference in `quick`); the insert after a match at `pos - 1` or `pos - 3` (more
+bytes). A prefetch of the page's first 8 lines at levels 1 and 2 gave 0.8% and 1.0% on the agent's three sets and +0.02% on the
+six others: not kept.
+
+Tried in the code review, not timed: a page that starts with 6 or more equal bytes gets one literal more than needed, because at position 1 the
+cleared table's candidate 0 has the repeated offset already and the try at position 2 wins over it. With a first `rep_bytes` that cannot match,
+`~get_unaligned_le32(next + pos)`, the mean page of p3 and zram0 takes 0.15 to 0.24 compressed bytes less at levels 1 and 2.
+
+Not measured: levels 1 and 3 on the phone; the Pixel 9a; the charts of the README, which still show the version of 22nd December.
+
+Commands: `VARIANTS="base=<main> same=<main> fin=." ALGOS=base-1,same-1,fin-1,base-2,same-2,fin-2,base-3,fin-3 BOOTS=4 MODE=swap
+tools/zram-vm/run.sh <linux> <pages>...`, `tools/zram-phone/run.sh`, `tools/retrain-tables.py`.

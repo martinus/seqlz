@@ -132,7 +132,9 @@ its own test pages does not get better.
 | Only the codec's files in `src/` count, and only those that `main` has, and `tools/gen-tables/gen_seqlz_tables.c`, which prints the tables | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
 
 The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
-when the format changes, and say which and why. A better cost with a failing or a missing test counts as no result.
+when you change the format or the blocks on purpose, and say which and why. A better cost with a failing or a missing test counts as no result.
+A few tests expect the blocks that today's matcher or today's tables write, e.g. the example of `format.md`. When you change those on purpose,
+update what the test expects, not what it checks.
 
 The rules come from trying to cheat: AI agents had to get a better number without a better codec, and they found 11 ways in three
 rounds, and a code review one more. All are closed, but there will be others. A change that gets its number from the benchmark and not from
@@ -154,6 +156,10 @@ The catalog has one line per design, sorted by area. `grep -n '^\*\*' docs/explo
 what was left open. Names and numbers of older entries can be from before a change, their `Status:` line says so.
 
 seqlz has three levels now, and in the end there will be one. `--level` chooses which one is measured, by default 2.
+The levels share the matcher, so a change there also changes levels 1 and 3. Measure those too, they may not get worse.
+
+The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, last time
+that was worth another 0.5% to 1.6%. Try it last, and measure the change without new tables first: they need a large set of training pages, and those must not be the ones you measure with.
 [format.md](format.md) is the format, [the book](https://martin.ankerl.com/seqlz/) explains every line of `src/`.
 
 ## Where the formula comes from
