@@ -337,6 +337,14 @@ public:
             &m_params, m_contexts->compression(), src.data(), static_cast<unsigned int>(src.size()), dst, &len);
     }
 
+    // zram copies the block somewhere else and compresses the next page into the same buffer: what the compressor left
+    // behind the block is gone for the decoder, and for the next compression of this page.
+    void keep_only(unsigned int comp_len) {
+        auto* const end =
+            m_compressed_base + (static_cast<std::size_t>(dst - m_compressed_base) / m_slot_size + 1) * m_slot_size;
+        std::memset(dst + comp_len, 0xa5, static_cast<std::size_t>(end - dst) - comp_len);
+    }
+
     int decompress(unsigned int comp_len, unsigned int& len) {
         return m_codec.decompress(&m_params, m_contexts->decompression(), dst, comp_len, out, &len);
     }
@@ -444,6 +452,7 @@ std::vector<run_result> run_interleaved(corpus const& c,
                 if (inst.compress(src, r.comp_len) != 0) {
                     fail(inst.codec(), i, "compress failed");
                 }
+                inst.keep_only(r.comp_len);
                 r.huge = r.comp_len >= model.huge_class_size();
                 r.cost = model.cost(r.comp_len);
 
@@ -474,6 +483,7 @@ std::vector<run_result> run_interleaved(corpus const& c,
                     auto len = 0U;
                     (void)instances[k]->compress(c.page(i), len);
                     samples[slot][k][0][rep] = static_cast<double>(ticks() - t0) * tick_ns;
+                    instances[k]->keep_only(len);
                 }
             }
             for (auto const cold : {false, true}) {
