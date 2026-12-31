@@ -1999,3 +1999,47 @@ bigger.
 
 Not measured: the three constants apart in the VM or on the phone; another own-table estimate that
 needs no margin.
+
+## The single level: none of level 3's parts makes `seqlz-2` better by the swap cost, +0.6% to +2.1% over eight sets of 4 KiB pages, not kept
+
+Status: not kept, 2026-12-31. Now: current.
+
+*seqlz gets one level in the end. Should it take level 3's deltas, its own literal table, or both? With `bytes² × (read + write)`, 4 KiB
+pages, in the kernel VM, all five variants are worse than `seqlz-2` over eight sets of pages, in every boot: +0.63% to +2.11%, `seqlz-3` as it is
++0.82%. On phone pages `seqlz-3` is 3.6% better, on the PC's pages and the public ones 2.9% to 4.4% worse, because it takes 10% to 13% more time to
+write there and saves only 2.4% of the bytes. `seqlz-2` as it is stays the best candidate. It has 2761 lines, level 3 adds 1117.* Code: not in the tree. `main` of 29b217f with
+switches for the parts of `seqlz_code_own()` and `pick_delta()` in `src/seqlz_compress_literals.c`.
+
+**Setup.** Kernel VM, `MODE=swap`, Linux 4405c18c95d2, gcc, Ryzen 9 7950X fixed at 3.6 GHz, 4 boots, 20 000 pages per set: the public sets tabs, search
+and make of [swap-cost.md](../swap-cost.md#test-pages), the phones p3, p5 and phone-mi9t-2026-10-04, the PC's zram0 and zram0-2026-09-24. All variants in the same boot. The rule was
+fixed before the run: a part goes in for 1.0% or more over the mean of the eight sets, better in every boot.
+
+| variant | swap cost against `seqlz-2` | boots | bytes | read | write | phone (3) | PC (2) | public (3) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `seqlz-2` built again, the noise | -0.05% | -0.33 to +0.31 | 0 | -0.2% | +0.1% | -0.2% | 0.0% | +0.1% |
+| `seqlz-3` | +0.82% | +0.44 to +1.25 | -4.3% | +5.1% | +12.9% | -3.6% | +4.4% | +2.9% |
+| only deltas, where they save 48 bits of the sample | +1.49% | +1.33 to +1.69 | -2.0% | +1.7% | +7.7% | -1.8% | +3.7% | +3.3% |
+| only the own table, where it saves 32 bytes | +0.63% | +0.43 to +0.88 | -1.5% | +1.3% | +5.1% | +0.3% | +1.0% | +0.8% |
+| both, 32 bits and 32 bytes | +0.86% | +0.68 to +1.18 | -3.9% | +3.8% | +12.3% | -3.5% | +3.8% | +3.3% |
+| both, 96 bits, 160 bytes, from 2000 literals | +2.11% | +1.90 to +2.34 | -1.9% | +0.9% | +9.1% | -0.4% | +4.1% | +3.3% |
+
+`lz4` = 100: `seqlz-2` 54.9, `seqlz-3` 55.3. The strict variant is the worst: it still pays for the pricing on every page and uses the result less often. A choice
+per set that costs nothing would take level 3 for tabs, p3 and p5 only, and gain 1.5% on the mean.
+
+**16 KiB blocks, calculated.** The same variants with 16 KiB blocks, timed on the Mi 9T's cores without the kernel's part (writes on the A76, cold reads 2/3 A55 and
+1/3 A76, 10 rounds), zsmalloc's bytes of two samples from the Mi 9T: aligned 16 KiB of a program's memory whose four 4 KiB pages were all in swap. The kernel's part of a
+read and a write is the same for all variants, so the result depends on how large it is:
+
+| variant | bytes, 4 / 16 KiB | codec's time in µs | 4 KiB: kernel 0, 5, 10, 20 µs | 16 KiB: kernel 0, 5, 10, 20 µs |
+| --- | ---: | ---: | ---: | ---: |
+| `seqlz-2` | 1 / 1 | 17.7 / 48.3 | 0 | 0 |
+| `seqlz-1` | 1.066 / 1.057 | 15.6 / 42.2 | +0.2, +3.1, +5.0, +7.3% | -2.4, -1.1, 0.0, +1.8% |
+| `seqlz-3` | 0.920 / 0.893 | 21.2 / 64.0 | +1.4, -2.3, -4.7, -7.5% | +5.6, +3.1, +1.1, -2.0% |
+| only deltas | 0.955 / 0.950 | 19.5 / 56.1 | +0.7, -1.4, -2.7, -4.3% | +4.7, +3.3, +2.2, +0.4% |
+| only the own table | 0.978 / 0.957 | 19.7 / 58.2 | +6.4, +4.0, +2.5, +0.7% | +10.4, +8.6, +7.2, +4.9% |
+| both | 0.929 / 0.905 | 20.7 / 61.2 | +1.1, -2.2, -4.2, -6.7% | +3.7, +1.7, 0.0, -2.7% |
+
+So with 4 KiB pages on that phone `seqlz-3` would be some percent better, with 16 KiB about equal or worse.
+
+Not measured: 16 KiB pages in a kernel; app switching on the phone with these variants; a cheap test on the page before the pricing, which was
+[tried for level 3](#six-more-encoder-changes-for-level-3-a-gate-before-the-pricing-more-inserts-a-second-lazy-step-seqlz_lazy_len-the-own-tables-estimate-8192-hash-slots-none-kept).
