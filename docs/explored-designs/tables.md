@@ -265,7 +265,7 @@ the same, and so are the sizes of the decode tables, 256 entries for each length
 
 ## The tables trained on phone sessions: up to 1.7% smaller on them, an old phone dump 1.8% larger
 
-Status: kept, 2026-10-13. Now: Token tables retrained for new offset classes in "Offset 2 in 1 bit"; literal and length tables kept; checked on five new page populations 16 Oct, tables of their own 1.2% smaller at level 2 ([five new populations](#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
+Status: kept, 2026-10-13. Now: trained again on the same pages on 31 Dec for the matcher's new parse ([the repeated offset one byte further on](matcher.md#the-repeated-offset-tried-one-byte-further-on-and-tables-trained-for-it-the-swap-cost-39-lower-in-the-vm-and-06-to-20-on-the-mi-9t-kept)). Before that: token tables retrained for new offset classes in "Offset 2 in 1 bit"; literal and length tables kept; checked on five new page populations 16 Oct, tables of their own 1.2% smaller at level 2 ([five new populations](#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 
 *All tables for 4 KiB pages trained again, on zram dumps of the Mi 9T that are closer to real use than the
 ones before, next to the desktop's pages. On two test sessions of the phone, with web sites none of the

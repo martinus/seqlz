@@ -27,8 +27,11 @@ paths:
 - Blocks are 4 KiB only since 1 Nov 2026; the 16 KiB tables are in git history (last in `9ce7148`).
 - Retrain: `tools/retrain-tables.py --train <Release build> --corpus <base> --name <name>` (counts,
   lit lines in committed order, `seqlz_lengths.h`, SHA-256 rows of format.md):
-  `~/seqlz-corpus/phone-dump/train-mix`, name `train-mix-1012`, 11 min. Then by hand: format.md example (`ab` 2048 times
-  through `tools/seqlz-compress/compress.c`), its bytes in `test/seqlz_ref_test.cpp`, the book.
+  `~/seqlz-corpus/phone-dump/train-mix`, name `train-mix-1012`, 16 min; then the own line with a build of the new
+  tables (`seqlz-train --own-counts`, 14 s) and `--counts`. It also writes the clean-room decoders' tables, which
+  `seqlz_test` and the fuzzers compare with. Then by hand: format.md example (`ab` 2048 times through
+  `tools/seqlz-compress/compress.c`) and its pages per literal table, the example's bytes in `test/seqlz_ref_test.cpp`,
+  `test/seqlz_rules_test.cpp`, `tools/format-check/claims.py` and the clean-room code's tests. Not the book.
 - `docs/format.md` is also the kernel's `Documentation/staging/seqlz.rst` via
   `tools/kernel-port/format_rst.py`. HTML comments mark repo-only and kernel-only parts. The converter
   fails on unknown Markdown: block quotes, repo links outside such a mark, `|` or a word ending in `_`
