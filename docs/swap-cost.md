@@ -129,7 +129,7 @@ its own test pages does not get better.
 | At most 64 KiB of tables, 96 KiB with the code | they take cache from others | the object files |
 | No calls but `memcpy()`, `memmove()`, `memset()`, `memcmp()` | the codec does not allocate or sleep | the object files |
 | A damaged page is refused where the format can tell | zram has no checksum | the project's tests |
-| Only the codec's files in `src/` count, and only those that `main` has | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
+| Only the codec's files in `src/` count, and only those that `main` has, and `tools/gen-tables/gen_seqlz_tables.c`, which prints the tables | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
 
 The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
 when the format changes, and say which and why. A better cost with a failing or a missing test counts as no result.

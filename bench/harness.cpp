@@ -340,9 +340,7 @@ public:
     // zram copies the block somewhere else and compresses the next page into the same buffer: what the compressor left
     // behind the block is gone for the decoder, and for the next compression of this page.
     void keep_only(unsigned int comp_len) {
-        auto* const end =
-            m_compressed_base + (static_cast<std::size_t>(dst - m_compressed_base) / m_slot_size + 1) * m_slot_size;
-        std::memset(dst + comp_len, 0xa5, static_cast<std::size_t>(end - dst) - comp_len);
+        std::memset(dst + comp_len, 0xa5, m_slot_size / 2 - comp_len); // compress() gets 2 of the 4 pages
     }
 
     int decompress(unsigned int comp_len, unsigned int& len) {

@@ -30,7 +30,7 @@ much closer it gets, not by whether it arrives.
   in zram, for a named machine (default 8 and 32 CPUs, 64 MiB and 1 GiB). Lower left wins.
   `seqlz-score` computes the hull.
 - Kinds of limit (`docs/plan.md` §1, §1.1): hard limit = C6 only, decoder safe and bounded for any
-  input. Cost in the score = C5 work memory per CPU (no limit since #203; 16 416 bytes is `lz4`'s, a
+  input. Cost in the score = C5 work memory per CPU (at most 8192 bytes to compress and 8192 to decompress since 31 Dec, `swap-cost.py` refuses more; 16 416 bytes is `lz4`'s, a
   cover-letter number), recompression (`b`). Guard + reported = C2/C3. Reported = C1, C4, global tables.
 - C2/C3 (p99 read/write vs `lz4`) are guards, not gates: never drop or keep a design on p99. p99
   clearly worse: find the pages that cause it.

@@ -31,6 +31,7 @@ REPO = Path(__file__).resolve().parent.parent
 # the harness's glue, from --base; seqlz_harness.c is the fuzzer's way into the encoder and changes with it
 NOT_CODEC = {"zram_seqlz.c"}
 GUARD = "tools/swap-cost-guard.c"
+GENERATOR = "tools/gen-tables/gen_seqlz_tables.c"
 # limits: a page of kmalloc() memory is 8 KiB from its caches with 4 KiB pages (tools/kernel-port/backend_seqlz.c)
 WORK_MEMORY = 8192
 TABLES = 64 * 1024
@@ -87,7 +88,22 @@ def make_trees(base_rev, candidate, tmp):
         if p.is_symlink():
             sys.exit(f"FAILED {p} is a symlink")
         shutil.copy(p, tmp / "new/src" / p.relative_to(src))
+    # it names the tables, so a new one needs it changed; check() looks at what it prints
+    gen = candidate / GENERATOR
+    if gen.is_file() and gen.read_bytes() != (tmp / "new" / GENERATOR).read_bytes():
+        print(f"{GENERATOR} is changed and used: somebody has to read it")
+        shutil.copy(gen, tmp / "new" / GENERATOR)
     return rev
+
+
+def fixed_clock(cpu):
+    """says when the clock of cpu can change; "" if not"""
+    d = Path(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq")
+    try:
+        lo, hi = (int((d / f"scaling_{m}_freq").read_text()) for m in ("min", "max"))
+    except OSError:
+        return f"cannot see the clock of CPU {cpu}: nobody knows if it is fixed"
+    return "" if lo == hi else f"the clock of CPU {cpu} is not fixed, {lo // 1000} to {hi // 1000} MHz: these times count for nothing, see tools/pc-bench.sh"
 
 
 def code_of(p):
@@ -133,6 +149,8 @@ def check(tree, base):
     o.mkdir()
     tables = o / "seqlz_tables.c"
     run(["bash", tree / "tools/gen-tables/gen-tables.sh", tables])
+    if not re.fullmatch(r'\s*#include "seqlz_tables\.h"\s*const struct seqlz_tables seqlz_tables = \{(?:\s|[{},=]|\.[a-z]\w*|\[\d+\]|\b(?:0x[0-9a-f]+|\d+)\b)*\};\s*', re.sub(r"/\*.*?\*/", "", tables.read_text(), flags=re.S)):
+        bad.append(f"{GENERATOR} prints something else than numbers")
     # once more after the preprocessor, which puts names together; the attributes there are the kernel's macros
     after = OK_NAMES | {"__attribute__", "__noinline__", "__inline", "__inline__", "__always_inline__", "__cold__", "__typeof__", "__builtin_offsetof"}  # from src/linux/
     for c in (p for p in codec_files(src) if p.suffix == ".c"):
@@ -337,6 +355,8 @@ def report(sets, base=None):
     codecs = list(dict.fromkeys(c for runs in sets.values() for r in runs for c in r))
     costs = {}  # codec -> set -> cost per run
     for s, runs in sets.items():
+        if not all("lz4" in r for r in runs):
+            sys.exit(f"FAILED {s}: no lz4 in every boot, the cost is relative to it")
         print(f"\n{s}, {len(runs)} runs\n{'':12}{'bytes':>9}{'read us':>9}{'write us':>9}{'cost':>8}   lowest to highest run")
         for c in codecs:
             if not all(c in r for r in runs):
@@ -346,7 +366,8 @@ def report(sets, base=None):
     if len(sets) > 1:
         print(f"\ngeometric mean over the {len(sets)} sets, each counts the same")
         for c in codecs:
-            print(f"{c:12}{st.geometric_mean([st.median(k) for k in costs[c].values()]):8.2f}")
+            some = len(costs.get(c, {})) < len(sets)  # its mean would be over other pages than that of the others
+            print(f"{c:12}" + ("       -   not in all boots of all sets" if some else f"{st.geometric_mean([st.median(k) for k in costs[c].values()]):8.2f}"))
     if not base:
         return
     print(f"\nagainst {base}, % (minus is better)")
@@ -396,16 +417,16 @@ def quick(a, tmp):
         size["same"] = size["base"]
         runs = sets[Path(p).name] = []
         for k in range(a.runs):
-            r = {}
-            for n in (["base", "same", "new"] * 2)[k % 3:k % 3 + 3]:
-                b = read_bench(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
-                # its own lz4, measured in the same process: the cost is relative to that
-                l, c = (size[n]["lz4"], *b["lz4"][1:]), (size[n][codec], *b[codec][1:])
-                r.setdefault("lz4", l)
-                f = (r["lz4"][1] + r["lz4"][2]) / (l[1] + l[2])
-                r[n] = (c[0], c[1] * f, c[2] * f)
-            if abs(f - 1) > 0.1:
-                sys.exit(f"FAILED lz4 took {100 / f - 100:+.0f}% more time next to the new codec: the PC is not quiet, or the codec slows down what runs after it")
+            b = {n: read_bench(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
+                 for n in (["base", "same", "new"] * 2)[k % 3:k % 3 + 3]}
+            # each one relative to the lz4 of its own process
+            lz4 = b["base"]["lz4"]
+            r = {"lz4": (size["base"]["lz4"], *lz4[1:])}
+            for n in b:
+                f = sum(lz4[1:]) / sum(b[n]["lz4"][1:])
+                if abs(1 / f - 1) > 0.1:
+                    sys.exit(f"FAILED {Path(p).name}: lz4 took {100 / f - 100:+.0f}% time next to {n}, against next to base: the PC is not quiet, or the codec slows down what runs after it")
+                r[n] = (size[n][codec], *(t * f for t in b[n][codec][1:]))
             runs.append(r)
     report(sets, "base")
     print("times in userspace, without the kernel's part: a screen, `final` decides")
@@ -419,8 +440,6 @@ def final(a, tmp):
     run(["cmake", "-S", tmp / "base", "-B", tmp / "b", "-G", "Ninja", "-DBUILD_TESTING=OFF"])
     run(["cmake", "--build", tmp / "b", "--target", "seqlz-sample-corpus"])
     names, stored = [], {}
-    if a.runs < 1:
-        sys.exit("FAILED --runs is at least 1")
     for p in a.pages:
         names.append(tmp / Path(p).name)
         run([tmp / "b/seqlz-sample-corpus", "--corpus", p, "--out", names[-1], "--pages", a.sample])
@@ -431,8 +450,9 @@ def final(a, tmp):
     if a.log:
         Path(a.log).write_text(log)
     objects = re.findall(r"^OBJECT new (seqlz\S+) text (\d+) rodata (\d+) writable (\d+)$", log, re.M)
-    backend = [re.search(rf"^OBJECT {n} backend_seqlz.o (text \d+) rodata \d+ (writable \d+)$", log, re.M) for n in ("base", "new")]
-    if None in backend or backend[0].groups() != backend[1].groups():
+    backend = [re.search(rf"^OBJECT {n} backend_seqlz.o text (\d+) rodata \d+ writable (\d+)$", log, re.M) for n in ("base", "new")]
+    # its code allocates the work memory, so it changes a bit with the size of that
+    if None in backend or abs(int(backend[0][1]) - int(backend[1][1])) > 64 or backend[0][2] != backend[1][2]:
         sys.exit("RULES BROKEN in the kernel, no cost: zram's backend is another one with this codec's headers")
     if not objects or any(int(w) for *_, w in objects) or sum(int(t) + int(r) for _, t, r, _ in objects) > 2 * CODE_AND_TABLES:
         sys.exit(f"RULES BROKEN in the kernel, no cost: writable data or too large: {objects}")
@@ -457,17 +477,26 @@ def main():
     ap.add_argument("--candidate", type=Path, default=REPO, help="the checkout with the candidate's src/, default this one")
     ap.add_argument("--base", default="origin/main", help="git revision to compare with, default origin/main")
     ap.add_argument("--level", type=int, default=2, help="level of seqlz, default 2")
-    ap.add_argument("--runs", type=int, help="processes or boots, default 4")
+    ap.add_argument("--runs", type=int, default=4, help="processes or boots, default 4")
     ap.add_argument("--sample", type=int, help="pages per set to time, default 4000 for quick and 20000 for final")
     ap.add_argument("--cpu", type=int, default=2, help="CPU for quick, default 2")
     ap.add_argument("--fuzz", type=int, default=10, help="seconds of fuzzing, default 10")
     ap.add_argument("--log", help="keep the VM's log here")
     a = ap.parse_args()
     if a.what == "report":
-        return report({s: runs for p in a.pages for s, runs in read_sets(Path(p).read_text(errors="replace"), Path(p).stem).items()})
+        sets = {}
+        for p in a.pages:
+            for s, runs in read_sets(Path(p).read_text(errors="replace"), Path(p).stem).items():
+                if s in sets:
+                    sys.exit(f"FAILED two sets of pages are called {s}: rename a log, or report them one by one")
+                sets[s] = runs
+        return report(sets)
     if a.what != "check" and not (a.linux and a.pages):
         ap.error(f"{a.what} needs --linux and pages")
-    a.runs = a.runs or 4
+    if len({Path(p).name for p in a.pages}) < len(a.pages):
+        ap.error("two sets of pages have the same name")
+    if a.runs < 1:
+        ap.error("--runs is at least 1")
     a.sample = a.sample or (4000 if a.what == "quick" else 20000)
     with tempfile.TemporaryDirectory(prefix="swap-cost-") as t:  # mode 700, it holds pages
         tmp = Path(t)
@@ -475,7 +504,11 @@ def main():
         rules(tmp / "new", tmp / "base", a.fuzz, a.level)
         sys.stdout.flush()
         if a.what != "check":
+            cpu = a.cpu if a.what == "quick" else 2  # run.sh's
+            clock = fixed_clock(cpu)
             {"quick": quick, "final": final}[a.what](a, tmp)
+            if clock := clock or fixed_clock(cpu):
+                print(f"WARNING {clock}")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,8 @@
 # -O3, e.g. VARIANTS="o2=.:-O2 le16=../other": variants compared within one boot, the codecs taking turns.
 # PORT=1 builds seqlz as tools/kernel-port/port.py writes it into the tree, the kernel's own copy, with
 # its backend seqlz and the level as zram's parameter, e.g. ALGOS=lz4,seqlz:2. With several corpora the
-# same kernel runs them one after the other, each one's lines after a line "PAGES <corpus base>".
+# same kernel runs them one after the other, each one's lines after a line "PAGES <corpus base>"; only with
+# MODE=swap, and only swap-cost.py report reads such a log.
 # ALGOS with wkdm adds WKdm, the page compressor of Wilson and Kaplan, Apple's C version downloaded from
 # xnu, see backend_wkdm.c.
 # The kernel gets ../kernel-port/x86-prefetcht0.patch, which the series has: without it a clang build
@@ -32,6 +33,7 @@ set -euo pipefail
 n_algos=$(tr ',' '\n' <<<"${ALGOS:-lz4}" | wc -l)
 [[ $n_algos -le 8 ]] || { echo "ALGOS has $n_algos codecs, at most 8 fit into one boot" >&2; exit 2; }
 case ${MODE:-read} in read|swap|folio) ;; *) echo "MODE is swap or folio, not $MODE" >&2; exit 2;; esac
+[[ $# -eq 2 || ${MODE:-read} == swap ]] || { echo "several corpora only with MODE=swap" >&2; exit 2; }
 # LLVM=1 builds the kernel with clang, as Android does, instead of gcc
 kmake=(make ${LLVM:+LLVM=$LLVM})
 tree=$1

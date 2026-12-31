@@ -148,6 +148,9 @@ std::vector<codec_cost> read_vm_boots(std::istream& in, std::string const& prefi
     auto boots = std::vector<std::string>();
     auto line = std::string();
     while (std::getline(in, line)) {
+        if (line.rfind("PAGES ", 0) == 0) {
+            throw std::runtime_error("a log with several corpora, one log for each is needed");
+        }
         if (line.rfind("BOOT ", 0) == 0) {
             boots.emplace_back();
         } else {

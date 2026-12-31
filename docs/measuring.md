@@ -195,6 +195,8 @@ cmake --build build
 of the clock hits all of them alike. Between codecs the kernel VM is still the better judge.
 `--no-timing` gives only the sizes. `seqlz-compare` pairs two runs page by page: the saving, and the
 difference of every latency percentile, with 95% confidence intervals from a bootstrap over the pages.
+Since 31st December 2026 it overwrites what a compressor leaves behind its block, as nothing of that reaches the decoder in zram.
+Do not compare its times with older ones.
 
 **For trying out a change, use the quick benchmark.** It takes about 90 s: exact sizes on the whole
 corpus, and the times of a sample of 20 000 pages in 5 separate processes, with the median and the
