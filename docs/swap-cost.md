@@ -132,7 +132,7 @@ its own test pages does not get better.
 | Only the codec's files in `src/` count, and only those that `main` has, and `tools/gen-tables/gen_seqlz_tables.c`, which prints the tables | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
 
 The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
-when the format changes, and say which and why. A better cost with a failing or a missing test counts as no result.
+when you change the format or the blocks on purpose, and say which and why. A better cost with a failing or a missing test counts as no result.
 A few tests expect the blocks that today's matcher or today's tables write, e.g. the example of `format.md`. When you change those on purpose,
 update what the test expects, not what it checks.
 

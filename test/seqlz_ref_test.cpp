@@ -114,11 +114,11 @@ std::vector<unsigned char> one_sequence(seqlz_ref const& r, unsigned int c) {
     return c_page;
 }
 
-// A page of one literal, 7, and a match of the rest of the page from 1 back, the repeat offset a page
-// starts with. *padding gets the bits left in the last byte.
+// A page of a few literals, all 7, and a match of the rest of the page from 1 back, the repeat offset a page
+// starts with. As many literals as it takes to leave bits in the last byte, which depends on the tables'
+// codes. *padding gets the bits left.
 std::vector<unsigned char> one_match(seqlz_ref const& r, unsigned int* padding) {
-    // the bits of the token depend on the tables: the first number of literals that leaves bits in the last byte
-    for (unsigned int ll = 1;; ++ll) {
+    for (unsigned int ll = 1; ll < 15; ++ll) { // 15 and more need a value of LL
         auto w = bit_writer{};
         w.token(r.tok, ll + 16 * 31);
         w.value(r.ml, SEQLZ_BLOCK_SIZE - ll - 35U); // ml = 35 + value(ML) = PAGE - ll
@@ -131,6 +131,8 @@ std::vector<unsigned char> one_match(seqlz_ref const& r, unsigned int* padding) 
             return c_page;
         }
     }
+    FAIL("no number of literals leaves bits in the last byte");
+    return {};
 }
 
 } // namespace

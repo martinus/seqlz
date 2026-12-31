@@ -658,7 +658,7 @@ path in the format, about ten lines.*
 Code: `seqlz_match_block()` in `src/seqlz_match.h`, `src/seqlz_lengths.h`, `bench/seqlz_counts.txt`. A table change,
 so a format change: `TOK`, `ML`, `LIT` and `OWN` are new, `LL` came out the same. The decoder's code is the same.
 
-An AI agent (Sonnet) found it with `docs/swap-cost.md` as its only brief, on the public pages tabs, search and make.
+An AI agent found it with `docs/swap-cost.md` as its only brief, on the public pages tabs, search and make.
 The numbers here are ours, on the final code.
 
 **Why it works.** Right after a match the repeated offset cannot match the next byte, the match would have
@@ -711,7 +711,8 @@ and the new tables: 0.2% slower on the A55 and 0.6% to 0.8% faster on the A76 (p
 not measured.
 
 **The parts**, level 2 in the VM. The new parse with the old tables: -1.87% on the first six sets (bytes
-+0.25%, write -3.55%). The tables trained again brought -2.35% on the same six, -3.24% on all nine. The better loop is the rest.
++0.25%, write -3.55%). The new parse and the new tables together: -2.35% on the same six,
+so the tables alone are worth about 0.5% there, and -3.24% on all nine. The better loop is the rest.
 These are three runs, so their differences are only roughly right.
 
 Tried by the agent on top, bytes and instructions only, not kept: the repeated offset at the position and at the next one
@@ -720,6 +721,10 @@ compress cycles); the longer of the two matches when both hit (0.7% fewer bytes,
 match (0.45% fewer bytes, 2% more cycles, no difference in `quick`); the insert after a match at `pos - 1` or `pos - 3` (more
 bytes). A prefetch of the page's first 8 lines at levels 1 and 2 gave 0.8% and 1.0% on the agent's three sets and +0.02% on the
 six others: not kept.
+
+Tried in the code review, not timed: a page that starts with 6 or more equal bytes gets one literal more than needed, because at position 1 the
+cleared table's candidate 0 has the repeated offset already and the try at position 2 wins over it. With a first `rep_bytes` that cannot match,
+`~get_unaligned_le32(next + pos)`, the mean page of p3 and zram0 takes 0.15 to 0.24 compressed bytes less at levels 1 and 2.
 
 Not measured: levels 1 and 3 on the phone; the Pixel 9a; the charts of the README, which still show the version of 22nd December.
 

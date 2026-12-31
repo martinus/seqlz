@@ -22,9 +22,9 @@ compiled in, the old ones: after a retrain, count it again with a build of the n
 seqlz-train --corpus <base> --own-counts <counts file>, and run this with --counts.
 
 Prints which tables changed. Not done here: docs/format.md's example, its Status and the pages per literal
-table it names, the example bytes in test/seqlz_ref_test.cpp, test/seqlz_rules_test.cpp and
-tools/format-check/claims.py (all from tools/seqlz-compress/compress.c), the book's facts
-(docs/book/build.py --check), the entry in docs/explored-designs.md."""
+table it names; the example's bytes (tools/seqlz-compress/compress.c makes them) in test/seqlz_ref_test.cpp,
+test/seqlz_rules_test.cpp, tools/format-check/claims.py and the clean-room code's own tests, D/tests/test_decode.c,
+R/tests.c and W/cr-check.c, which nothing runs by itself; the entry in docs/explored-designs.md."""
 
 import argparse
 import hashlib
@@ -174,8 +174,8 @@ def main():
     for key in after:
         print(f"{key}: {'changed' if after[key] != before[key] else 'the same'}")
     if after != before:
-        print("next: docs/format.md's example and Status, the example bytes of the tests and "
-              "claims.py (tools/seqlz-compress/compress.c), docs/book/build.py --check, docs/explored-designs.md")
+        print("next: docs/format.md's example, Status and pages per literal table, the example's bytes in test/, "
+              "claims.py and cleanroom/'s tests (tools/seqlz-compress/compress.c), docs/explored-designs.md")
 
 
 if __name__ == "__main__":
