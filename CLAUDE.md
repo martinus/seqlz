@@ -21,8 +21,11 @@ and `zstd` too, `bench_*`. It was `quetschn` until 23 Oct 2026.
 Goal: near `lz4` speed and `zstd` level 3 (zram's default level for it) ratio. Judge a design by how
 much closer it gets, not by whether it arrives.
 
-- Score (`docs/plan.md` §1.1): memory per stored page vs mean time per page written,
-  `write + r * read + b * recompression`, r = 0.73 (a phone in daily use, the default; a desktop 0.34).
+- Target: the swap cost, `bytes² × (read + write)`, lower is better, level 2, 4 KiB pages: `docs/swap-cost.md` (meaning,
+  rules, limits), `tools/swap-cost.py check|quick|final`. `final` decides, and only a verdict `better` is an improvement.
+  A new rule or check: every trick of the entry in `score.md` still has to be refused.
+- Score of the charts, before 31 Dec 2026 also of designs (`docs/plan.md` §1.1): memory per stored page vs mean time per page
+  written, `write + r * read + b * recompression`, r = 0.73 (a phone in daily use, the default; a desktop 0.34).
   Memory = zsmalloc bytes + work memory per CPU (what `kmalloc()`/`vmalloc()` hand out) × CPUs / pages
   in zram, for a named machine (default 8 and 32 CPUs, 64 MiB and 1 GiB). Lower left wins.
   `seqlz-score` computes the hull.

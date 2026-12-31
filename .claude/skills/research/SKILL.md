@@ -38,6 +38,8 @@ done.
   (`bench_prefetch_page()`), and use the kernel's compile flags. On 19 Oct a loop without the
   prefetch had seqlz-1 at 11.5 µs per page on the A55 instead of 7.35, and two rounds of research
   chased a read gap that zram does not have.
+- **The swap cost decides** (`docs/swap-cost.md`): `bytes² × (read + write)`, 1% of the bytes = 2% of the time. The hull
+  below is for the levels.
 - **Compare against the hull, not a neighbour.** A new point is judged against the line between
   its two neighbours on the current hull (`seqlz-score`), not against one design. On 19 Oct a
   per-page step choice was estimated 25 bytes per page below the line from step 4 to step 1, and
@@ -115,8 +117,7 @@ in the next; 32% of the pages of 4 Oct were copies of a page of 3 Oct.
 
 For what survived: what the kernel's rules leave of it (CLAUDE.md, Goal and design rules;
 `.claude/rules/kernel-copy.md`): format path and its decoder cost, work memory per CPU, bounded
-decoder, upstream review, zram or seqlz. Price it on the score (`docs/plan.md` §1.1) and say where
-on the hull it would land.
+decoder, upstream review, zram or seqlz. Price it with the swap cost (`docs/swap-cost.md`).
 
 ### 8. Report
 

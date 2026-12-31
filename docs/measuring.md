@@ -205,7 +205,11 @@ document.
 tools/quick-bench.sh build corpus/test results lz4,lzo-rle,zstd,seqlz-2
 ```
 
-**The score.** `seqlz-score` puts memory against time per page, the score of
+**The swap cost.** `tools/swap-cost.py` measures your `src/` against `main`, with one number at the end. It is what a change
+is judged by, see [swap-cost.md](swap-cost.md). `tools/swap-cost.py report <log>...` prints the cost of every codec in the logs
+of `tools/zram-vm/run.sh` with `MODE=swap`.
+
+**The score of the charts.** `seqlz-score` puts memory against time per page, the score of
 [the plan, §1.1](plan.md#11-the-score-memory-against-time-not-bars), from the output of
 `seqlz-bench-*` or of `tools/zram-vm/run.sh`, in either mode; with `MODE=swap` its times are the
 swap-out with one call per page and the swap-in with the compressed data flushed, the ones the plan

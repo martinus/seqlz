@@ -72,6 +72,16 @@ the Android kernel team, made after the mainline merge. Phase 7 has to plan for 
 
 ### 1.1 The score: memory against time, not bars
 
+**A change is judged by the swap cost, `bytes² × (read + write)`, lower is better**, since 31st December 2026:
+[swap-cost.md](swap-cost.md) says what it means, how to measure it with one command, and the rules.
+`bytes` is the memory per page in zram, `read` and `write` the mean times of a swap-in and a swap-out. It has no weights to
+choose, and it is the same for a phone and a PC. It comes from slowing the codec down on purpose, and measuring how much
+longer app switching, browser tabs, a search server and a kernel build take.
+
+The rest of this section is the score before that, a line from the fastest to the smallest codec (the hull). It does not say which
+of two codecs on the line is better, so it is no target for a single level. The charts still use it, to show the levels
+between `lz4` and `zstd`.
+
 C1 to C3 were bars for the merge argument, and they stay the numbers to report there. As a target for
 design choices they were cliffs: a design that saves 4% of memory fails because its p99 is 1 µs above
 `lz4`'s, without asking what 1 µs is worth or how often the page is read (#37). So designs are chosen
@@ -182,7 +192,7 @@ Every limit next to the score is one of the kinds of §1:
 | --- | --- | --- |
 | C1, C4 | reported | the merge argument, not a design gate |
 | C2, C3 | guard, reported | the mean is in the score, p99 per page catches pathological pages; the cover letter reports the ratio to `lz4`, without a bar |
-| C5, work memory per CPU | cost | in the bytes, for a named machine |
+| C5, work memory per CPU | cost | in the bytes, for a named machine; the swap cost leaves it out and limits it to 8192 bytes each way |
 | C6, a safe and bounded decoder | hard limit | an unsafe decoder is not a trade-off |
 | recompression | cost | the weight `b` prices it like any other design. It was measured and is not on the hull, see above; there is no rule against it of its own |
 | `r = 0.73` | a weight of the score | 7.1 days of one phone in daily use; a desktop had 0.34; every result states it |
