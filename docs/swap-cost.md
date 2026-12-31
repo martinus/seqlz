@@ -45,7 +45,7 @@ You need x86-64 with KVM, `qemu-system-x86_64`, gcc, clang, cmake, ninja, and a 
 .github/fetch-kernel.sh ~/linux-zram 986c24e0fe44f844b44d365b71ce831947f50298    # replaces the directory
 ```
 
-Change something in `src/`, no commit needed. Then:
+This is the version we measure with, a newer one should do as well. Change something in `src/`, no commit needed. Then:
 
 ```sh
 tools/swap-cost.py check                                   # the rules, 20 s
@@ -54,9 +54,11 @@ tools/swap-cost.py final --linux ~/linux-zram <pages>...        # swap in a kern
 ```
 
 `<pages>` is a set of pages without its extension, see the next section. Before `quick` and `final` fix the clock of
-the CPU, `sudo tools/pc-bench.sh set`, and let nothing else run.
+the CPU with `sudo tools/pc-bench.sh set`, unless somebody did that for you, and let nothing else run. `tools/pc-bench.sh show 2` works without root:
+it is fixed when both ends of the range are the same.
 
-The end of the output looks like this:
+The end of the output looks like this. The change here chose the literal table from every 61st literal instead of every 7th. That is faster, but
+the pages get larger:
 
 ```text
 geometric mean over the 3 sets, each counts the same
@@ -71,14 +73,15 @@ new           +1.03   runs +0.80 to +1.57   worst set +1.93 tabs
 VERDICT not better: +1.93% on tabs, no set may get more than 1% worse
 ```
 
-This one chose the literal table from every 61st literal instead of every 7th, which is faster, but the pages get larger.
-
 `base` is `origin/main`, `new` is your `src/`. `same` is `main` built a second time, so its difference to `base` is
 noise. **An improvement is only real when the verdict says `better`.** It needs all of this:
 
 - the change is larger than what `same` shows,
 - it is an improvement in every run, not only in the mean,
 - no set of pages gets more than 1% worse.
+
+The other verdicts are `not better`, when a set gets more than 1% worse, `worse`, and `no difference`. With the last one the change may still be good, but it is
+too small to see. Drop it, unless it makes the code simpler.
 
 `quick` measures the codec alone, without the kernel's part of a page fault. Use it to throw away bad ideas. `final`
 decides. A noise of more than 1% means something else ran on the machine, so measure again. The times are for 3 sets of pages.
@@ -107,7 +110,7 @@ tools/swap-cost.py quick --linux ~/linux-zram tabs search make
 **From your own machine**, with root: [measuring.md](measuring.md#pages-to-measure-on). Never publish or commit such pages.
 
 **Do not measure on the pages you tuned with.** Take one set for the work and another one, made at another time, for the
-last check. We check every change again with pages that nobody else has, and with those a codec that is trained for
+last check. When you have only one, say so in the pull request. We check every change again with pages that nobody else has, and with those a codec that is trained for
 its own test pages does not get better.
 
 ## The rules
@@ -128,7 +131,7 @@ its own test pages does not get better.
 | A damaged page is refused where the format can tell | zram has no checksum | the project's tests |
 | Only the codec's files in `src/` count, and only those that `main` has | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
 
-The project's tests have to pass as well: `cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
+The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
 when the format changes, and say which and why. A better cost with a failing or a missing test counts as no result.
 
 The rules come from trying to cheat: AI agents had to get a better number without a better codec, and they found 11 ways in three
@@ -144,8 +147,11 @@ A person reads the code before it is merged. Besides the cost, a pull request ne
 ## Ideas, and what was tried already
 
 Read the catalog in [explored-designs.md](explored-designs.md#catalog) first. About 160 designs are in there
-with their numbers, and most of the obvious ideas are among them. Many were judged with another score, so a close
-"no" may be worth another look.
+with their numbers, and most of the obvious ideas are among them: other hashes, other sampling steps, other thresholds. Expect that
+the first ideas fail. Many were judged with another score, so a close "no" may be worth another look.
+
+The catalog has one line per design, sorted by area. `grep -n '^\*\*' docs/explored-designs.md` lists the areas, `grep -n 'Untried:' docs/explored-designs.md`
+what was left open. Names and numbers of older entries can be from before a change, their `Status:` line says so.
 
 seqlz has three levels now, and in the end there will be one. `--level` chooses which one is measured, by default 2.
 [format.md](format.md) is the format, [the book](https://martin.ankerl.com/seqlz/) explains every line of `src/`.
