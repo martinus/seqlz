@@ -76,8 +76,11 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
 
 /*
  * Finds the sequences of a block, greedy like lz4's fast mode: at each position
- * it tries the repeated offset and the last position whose 5 bytes had the same
- * hash, and takes the first match of 4 bytes or more. Hashing 5 bytes finds
+ * it tries the repeated offset one byte further on and the last position whose
+ * 5 bytes had the same hash, and takes the first match of 4 bytes or more, the
+ * repeated offset's if both match: one literal more and no offset bits mostly
+ * cost less than a new offset. Right after a match the repeated offset cannot
+ * match the next byte, the match would have been longer. Hashing 5 bytes finds
  * fewer, longer matches: a 4-byte match at a new offset costs about as many
  * bits as its 4 literals. Unlike lz4, every position is tried: skipping
  * would need more state in the loop. A match is not extended backwards into the
@@ -90,9 +93,10 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 {
 	/*
 	 * Positions in the block, not pointers, as the table stores positions.
-	 * The last 8 bytes are not tried: every try reads 8 bytes.
+	 * No match starts in the last 8 bytes: every try reads 8 bytes, and at
+	 * pos < limit the repeated offset is tried at pos + 1.
 	 */
-	const unsigned int limit = SEQLZ_BLOCK_SIZE - 8U;
+	const unsigned int limit = SEQLZ_BLOCK_SIZE - 9U;
 	const u8 *const end = src + SEQLZ_BLOCK_SIZE;
 	/*
 	 * The byte after src: next + pos is the position after pos. A pointer
@@ -103,13 +107,14 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 	/* The repeated offset as a negative index: src + pos + back. */
 	long back = -1;
 	/*
-	 * The 8 bytes at pos (6 after a match), their hash, the table's entry
-	 * and the 4 bytes at that entry, loaded one position ahead for in-order
-	 * cores. The entry is still read after the position before it was
-	 * stored, so the matches are the same.
+	 * The 8 bytes at pos (6 after a match), their hash, the table's entry,
+	 * the 4 bytes at that entry, and those that the repeated offset has for
+	 * pos + 1, loaded one position ahead for in-order cores. The entry is
+	 * still read after the position before it was stored, so the matches
+	 * are the same.
 	 */
 	u64 v;
-	u32 cand_bytes;
+	u32 cand_bytes, rep_bytes;
 
 	memset(table, 0, sizeof(u16) << SEQLZ_HASH_BITS);
 	v = get_unaligned_le64(src + pos);
@@ -120,6 +125,7 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 	 */
 	cand = table[h];
 	cand_bytes = get_unaligned_le32(src + cand);
+	rep_bytes = get_unaligned_le32(next + pos + back);
 
 	while (pos < limit) {
 		u64 v_next = get_unaligned_le64(next + pos);
@@ -131,11 +137,11 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 		 * branch tests both. Reading both is always safe: the repeated
 		 * offset starts at 1 and the search at position 1, an offset is
 		 * never larger than the position it was found at, and the table
-		 * is cleared for each block, so both point into the block,
-		 * before pos.
+		 * is cleared for each block, so both point into the block, the
+		 * table's before pos and the repeated offset's before pos + 1.
+		 * The 4 bytes at pos + 1 are the first of v_next.
 		 */
-		unsigned int rep_hit = get_unaligned_le32(src + pos + back) ==
-				       cur;
+		unsigned int rep_hit = rep_bytes == (u32)v_next;
 		unsigned int cand_hit = cand_bytes == cur;
 
 		table[h] = (u16)pos;
@@ -145,9 +151,16 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 			h = h_next;
 			cand = table[h];
 			cand_bytes = get_unaligned_le32(src + cand);
+			rep_bytes = get_unaligned_le32(next + pos + back);
 			continue;
 		}
-		m = rep_hit ? pos - last : cand;
+		/* the repeated offset matched at pos + 1: pos is a literal */
+		if (rep_hit) {
+			pos++;
+			m = pos - last;
+		} else {
+			m = cand;
+		}
 		len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, end);
 		last = pos - m;
 		back = -(long)last;
@@ -168,6 +181,7 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 			h = seqlz_hash5(v);
 			cand = table[h];
 			cand_bytes = get_unaligned_le32(src + cand);
+			rep_bytes = get_unaligned_le32(next + pos + back);
 		}
 	}
 	encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0, with_rec);
