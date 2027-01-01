@@ -1780,7 +1780,7 @@ It is one run, of `zstd` only, and cycles, not time. The raw samples of a run wi
 
 ## The Mi 9T's times per page again with `zstd` 1.5.7: `seqlz-3` takes 50% and 48% of its time, 39% of that of the phone's own library
 
-Status: measurement, 2026-12-30. Now: current.
+Status: measurement, 2026-12-30. Now: again on 1 Jan 2027 with a faster seqlz ([1st January](score.md#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)); the chart of this day is `docs/plots/levels-phone-2026-12-30.svg`.
 
 *The chart of `docs/why.md` had the `zstd` of the phone's Linux 4.14 ([22nd December](level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)), and [1.5.7 is faster](#zstd-157-of-a-current-kernel-on-the-mi-9t-warm-reads-26-to-39-faster-than-with-the-phones-own-library-seqlz-3-still-ahead-in-every-column). Again with that one and all levels in one run: per page
 written `seqlz-3` takes 20.21 µs on the A76 and 63.65 on the A55, `zstd` 1.5.7 40.20 and 131.37. So half of its time, not 39%. The other codecs are within 2.6% of 22nd December.* Code: `src/` of `main` at `370d949`; charts

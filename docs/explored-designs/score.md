@@ -457,7 +457,7 @@ tools/plot-zstd-levels.py --clock "4.5 GHz, boost on" --source "main of 11th Nov
 
 ## A kernel build short of memory: 13% faster with `seqlz-2` than with `lz4` at 1280 MiB, 15% faster than with `zstd` 3, and at 1 GiB `lz4` does not finish
 
-Status: measurement, 2026-12-23. Now: current.
+Status: measurement, 2026-12-23. Now: current; 1280 MiB again on 1 Jan 2027, the same order ([1st January](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 
 *Is a whole job faster with seqlz, not only a page? Yes, when memory is short, and more so the shorter it
 is. A VM with 16 CPUs builds the kernel with zram as its only swap. With 1.5 GiB `seqlz-2` takes 139.9 s,
@@ -623,7 +623,7 @@ Not measured: p99, the page cache of a real swap-in burst, an Intel CPU, the tre
 
 ## The numbers again on 22nd December in the VM and on the Pixel 9a: seqlz-3 1.3% below zstd 3 in 57% of its time
 
-Status: measurement, 2026-12-22. Now: current; measured twice more and on five more dumps on 23 Dec ([again](#the-vms-numbers-with-the-kernel-copy-two-series-gcc-and-clang-and-on-five-dumps-the-tables-never-saw-the-same-order-seqlz-3-05-below-zstd-3-in-56-of-its-time)).
+Status: measurement, 2026-12-22. Now: the VM again on 1 Jan 2027 with a faster seqlz ([1st January](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)), its chart of this day is `docs/plots/levels-vm-2026-12-22.svg`; the Pixel 9a: current; measured twice more and on five more dumps on 23 Dec ([again](#the-vms-numbers-with-the-kernel-copy-two-series-gcc-and-clang-and-on-five-dumps-the-tables-never-saw-the-same-order-seqlz-3-05-below-zstd-3-in-56-of-its-time)).
 
 *The VM's and the Pixel 9a's numbers were from 1st November, before level 3 lost its lazy step, took its
 own table only from 1280 literals and priced its literals by a sample. Again with `main` at `8e08cb6`:
@@ -696,7 +696,7 @@ ONCE=1 tools/phone-cores.sh <android build> ~/seqlz-corpus/phone-dump/p3-sample2
 
 ## The numbers again on 1st November: seqlz-3 4.4% below zstd 3 in 70% of its time, the README's charts
 
-Status: measurement, 2026-11-01. Now: again on 22 Dec with the greedy level 3, the VM and the Pixel 9a ([22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)) and the Mi 9T ([greedy level 3](level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)); the charts of this day are `docs/plots/levels-vm-2026-11-01.svg`, `levels-phone-2026-11-01.svg` and `pixel-cores-2026-11-01.svg`; read mode and hot loop: current.
+Status: measurement, 2026-11-01. Now: again on 22 Dec with the greedy level 3, the VM and the Pixel 9a ([22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)) and the Mi 9T ([greedy level 3](level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)); the charts of this day are `docs/plots/levels-vm-2026-11-01.svg`, `levels-phone-2026-11-01.svg` and `pixel-cores-2026-11-01.svg`; read mode and hot loop again on 1 Jan 2027 ([1st January](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 
 *Every number of the README, `docs/seqlz.md` and `docs/plan.md` measured again with `main` at `c8f8c3f`,
 after the changes of 23rd October to 1st November: the deltas priced on every 11th literal, the coding
@@ -875,7 +875,7 @@ the boots of a log of `BOOTS=n` now, and both charts say how many boots they sho
 
 ## A search server and a browser short of memory: `seqlz-2` 16% to 27% faster than `lz4`, `lzo-rle` and `zstd` 3 at the tight size, 4% to 26% at the moderate one
 
-Status: measurement, 2026-12-30. Now: current.
+Status: measurement, 2026-12-30. Now: current; the tight sizes again on 1 Jan 2027, `seqlz-2` 18% to 28% ahead ([1st January](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 
 *The [kernel build](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)
 is one job, and compilers start and end all the time. Is seqlz faster than both `lz4` and `zstd` 3 for programs that keep
@@ -1083,3 +1083,93 @@ passes too, that is no access outside of the buffers; the project's tests refuse
 the formula says, most of them are kswapd's. 800 bytes more made the search 4.6 times as slow, the formula says 2.6: the pages in use no longer fit.
 
 Not measured: another phone, 16 KiB pages, a PC on real hardware instead of a VM, other jobs.
+
+## The numbers again on 1st January 2027: seqlz-2 stores 28% less than lz4 in 3% more time in the VM, seqlz-1 is smaller and faster than lz4
+
+Status: measurement, 2027-01-01. Now: current.
+
+*The README's numbers were from 22nd to 30th December, before the new matcher with its tables (31st December) and [the faster decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept).
+Again with `main` at `fb9400b`. In the kernel VM `seqlz-2` stores 26.4% of a page in 9.87 µs per page written, `lz4` 36.5% in 9.54:
+28% less memory for 3% more time, 9% on 22nd December. `seqlz-1` is now smaller and faster than `lz4` and `lzo-rle` on all four dumps, so the
+hull has only seqlz's levels. `seqlz-3` takes 55% of `zstd` 3's time for 1.7% less memory on the mean, and 2.4% more on one desktop dump. On the Mi 9T
+`lz4` is still the fastest: `seqlz-2` takes 11% more time on the A76 and 19% more on the A55, 15% and 24% on 30th December. The jobs short of memory have the same
+order, `seqlz-2` 10% to 28% ahead of `lz4`, `lzo-rle` and `zstd` 3.* Code: `main` at `fb9400b`; charts `docs/plots/levels-vm.svg`, `levels-phone.svg`, `seqlz-speed.svg` and
+`jobs-pc.svg`, the ones before are `levels-vm-2026-12-22.svg` and `levels-phone-2026-12-30.svg`.
+
+**Kernel VM.** `tools/zram-vm/run.sh` at kernel `4405c18c95d2`, gcc 16.2.1, Ryzen 9 7950X at 4.5 GHz with its boost off,
+`ALGOS=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap`, 20 000 pages per dump. `seqlz-score` per dump, bytes per page and µs per
+page written at `r = 0.73`:
+
+| codec | p3 | p5 | zram0 | zram0-2026-09-24 | mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lz4` | 1408.1, 9.11 | 1366.8, 9.27 | 1450.3, 9.65 | 1754.4, 10.11 | 36.5%, 9.54 |
+| `lzo-rle` | 1362.9, 9.08 | 1308.0, 9.32 | 1361.0, 9.76 | 1678.5, 10.46 | 34.9%, 9.66 |
+| `seqlz-1` | 1114.3, 8.84 | 1055.5, 8.96 | 1118.6, 9.47 | 1479.8, 9.87 | 29.1%, 9.29 |
+| `seqlz-2` | 1037.7, 9.41 | 989.1, 9.46 | 1031.3, 9.97 | 1273.0, 10.64 | 26.4%, 9.87 |
+| `seqlz-3` | 936.5, 10.80 | 915.4, 10.72 | 1001.0, 10.96 | 1226.5, 11.83 | 24.9%, 11.08 |
+| `zstd` 3 | 998.4, 19.51 | 943.9, 19.45 | 1012.3, 20.32 | 1197.4, 21.65 | 25.3%, 20.23 |
+
+Means of swap-out and cold swap-in: `lz4` 7.08 / 3.35 µs, `lzo-rle` 6.88 / 3.80, `seqlz-1` 6.67 / 3.58, `seqlz-2` 7.09 / 3.81, `seqlz-3` 8.11 / 4.07,
+`zstd` 3 15.50 / 6.48. So the lead of `seqlz-1` is in the write, a swap-in is still 0.23 µs slower than `lz4`'s, and 0.46 with `seqlz-2`. Hull of the means: `seqlz-1`, `seqlz-2`,
+`seqlz-3` at 187 and 52 bytes per µs; `zstd` 3 is on it for zram0-2026-09-24 only, after `seqlz-3` at 3.0.
+
+Read mode, the same codecs on zram0 / zram0-2026-09-24, means in µs over 3 boots, p99 in brackets, the cold read with the compressed data flushed and another page read first:
+
+| codec | write | cold read |
+| --- | --- | --- |
+| `lz4` | 5.65 (9.65) / 6.15 (9.95) | 2.86 (4.38) / 2.87 (4.43) |
+| `lzo-rle` | 5.49 (10.07) / 6.09 (10.25) | 3.09 (4.79) / 3.16 (5.14) |
+| `seqlz-1` | 5.40 (8.62) / 5.83 (9.18) | 2.92 (4.64) / 2.97 (4.38) |
+| `seqlz-2` | 5.71 (9.71) / 6.31 (10.00) | 3.01 (4.82) / 3.16 (4.89) |
+| `seqlz-3` | 6.61 (14.07) / 7.42 (14.13) | 3.13 (6.94) / 3.30 (6.58) |
+| `zstd` 3 | 14.14 (24.51) / 15.29 (25.27) | 5.80 (9.77) / 6.01 (9.58) |
+
+Hot loop on the 20 000 pages of zram0, 30 loops minus 10, the median of 3 runs, per loop and page: `lz4` 16 775 cycles to compress, 4919 to decode,
+11 763 decode instructions; `lzo-rle` 15 528, 6446, 15 333; `zstd` 3 52 248, 16 290, 56 347; `seqlz-2` 16 561, 6422, 21 818. On 1st November `seqlz-2`
+was at 19 459, 6888 and 25 299, the others within 1.3% of today.
+
+**Mi 9T.** `tools/zram-phone/run.sh` as on [30th December](phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library):
+the 19 775 pages of p3, `BUS=1`, 5 rounds, `zstd` 3 of 7.4-rc3, every run held its clock. Means in µs, per page written = `write + 0.73 * cold read`:
+
+| codec | bytes per page | A76 write / warm / cold | A76 per page written | A55 write / warm / cold | A55 per page written |
+| --- | ---: | --- | ---: | --- | ---: |
+| `lz4` | 1364.0 | 10.13 / 3.72 / 6.24 | 14.69 | 25.57 / 9.07 / 24.72 | 43.62 |
+| `seqlz-1` | 1071.1 | 9.94 / 3.88 / 7.11 | 15.13 | 27.37 / 9.92 / 27.59 | 47.51 |
+| `seqlz-2` | 990.9 | 10.67 / 4.39 / 7.71 | 16.30 | 29.71 / 11.32 / 30.41 | 51.91 |
+| `seqlz-3` | 893.6 | 13.13 / 5.17 / 8.37 | 19.24 | 36.81 / 13.51 / 34.99 | 62.35 |
+| `zstd` 1.5.7 level 3 | 951.4 | 29.30 / 10.04 / 14.98 | 40.24 | 85.44 / 29.55 / 63.00 | 131.43 |
+
+`lz4` and `zstd` are within 0.3% of 30th December. Hull: `lz4`, `seqlz-1`, `seqlz-2`, `seqlz-3` at 666, 69 and 33 bytes per µs on the A76, at 75, 18 and 9 on the A55. The first
+step on the A76 is only 0.44 µs wide, so 666 is a rough number.
+
+**Jobs short of memory.** `tools/zram-build/run.sh`, set up as [the search and the tabs](#a-search-server-and-a-browser-short-of-memory-seqlz-2-16-to-27-faster-than-lz4-lzo-rle-and-zstd-3-at-the-tight-size-4-to-26-at-the-moderate-one)
+and [the kernel build](#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish), all cores at 3.6 GHz, the tight sizes
+only. 6 rounds of the first two, 4 of the build, as more did not fit into the morning. Mean and range in s:
+
+| codec | tabs, 1024 MiB | search, 896 MiB | kernel build, 1280 MiB |
+| --- | ---: | ---: | ---: |
+| `lzo-rle` | 43.3 (42.4 to 43.7) | 30.1 (29.6 to 30.8) | 199.4 (198.6 to 200.4) |
+| `lz4` | 45.0 (44.6 to 45.8) | 32.9 (32.3 to 33.5) | 208.8 (207.1 to 209.8) |
+| `zstd` 3 | 46.8 (46.5 to 47.0) | 28.7 (28.6 to 28.8) | 212.9 (211.2 to 215.5) |
+| `seqlz-1` | not measured | not measured | 181.2 (179.9 to 182.5) |
+| `seqlz-2` | 34.4 (34.3 to 34.6) | 23.6 (23.4 to 23.9) | 180.0 (179.9 to 180.1) |
+| `seqlz-3` | 35.7 (35.0 to 36.7) | 24.1 (23.9 to 24.2) | 181.4 (180.5 to 182.5) |
+
+Every run of `seqlz-2` is faster than every run of the other three codecs. No run failed. All codecs took longer for the build than on 23rd December, `lz4` and `zstd` 3 by 2.5% and `seqlz-2` by 1.4%,
+so compare within this table only. Whether `seqlz-2` got faster in the jobs is not clear from this: against `lz4` it went from 21.0% to 23.6% less time with the tabs, from 27.1% to 28.1% in the search and from 12.7% to 13.8% in the build.
+
+Not measured: the Pixel 9a, whose numbers are of [22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time); the app launches, of 29th December; the jobs with more or less memory than here; the
+`zstd` levels of 11th November next to today's levels.
+
+```sh
+A=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3
+ALGOS=$A BOOTS=3 MODE=swap tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/phone-dump/p3-sample20000 >swap-p3.log   # and p5, zram0, zram0-2026-09-24
+ALGOS=$A BOOTS=3 tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/zram0-sample20000 >read-zram0.log                  # and zram0-2026-09-24
+./build/seqlz-score swap-p3.log >swap-p3.score
+python3 tools/plot-readme.py --title "zram in a kernel VM, mean over four zram dumps" --note "..." --out docs/plots/levels-vm.svg swap-*.score
+tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "23rd Sep=read-zram0.log" --run "24th Sep=read-zram0-2026-09-24.log" \
+    --source "main of 1st January 2027, fb9400b" --out docs/plots/seqlz-speed.svg
+tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "search server, 896 MiB=search/log.txt" \
+    --build "kernel build, 1280 MiB=build/log.txt" --skip seqlz-1 --note "..." --out docs/plots/jobs-pc.svg
+```

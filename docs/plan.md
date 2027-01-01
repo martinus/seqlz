@@ -134,6 +134,8 @@ deltas"](explored-designs/level3.md#one-rule-for-which-literals-are-deltas-045-f
 Since 22nd December `seqlz-3` has no lazy step, and the hull is 1030, 200 and 49 bytes per µs; `zstd` 3 is
 off it on the mean and on it on the two desktop samples, below 3 bytes per µs ([explored-designs.md, "The
 numbers again on 22nd December"](explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+Since 1st January 2027 `seqlz-1` takes less time than `lz4` in the VM, and the hull is `seqlz-1`, `seqlz-2` and `seqlz-3` at 187 and 52
+bytes per µs ([explored-designs.md, "The numbers again on 1st January 2027"](explored-designs/score.md#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 Recompression is not pursued:
 with `zstd` it pays only where the CPU time of an idle machine counts for less, and it makes each read
 of a recompressed page 2.3 µs slower. `seqlz-opt` is removed

@@ -12,9 +12,9 @@ when your programs need more RAM than you have. Less is better here, and the per
 
 | with too little RAM | `seqlz-2` | `lz4` | `zstd` 3 |
 | --- | ---: | ---: | ---: |
-| PC: a browser with 24 tabs | **34.9 s** | +27% | +34% |
-| PC: a search server | **23.7 s** | +37% | +20% |
-| PC: a kernel build | **177.5 s** | +15% | +17% |
+| PC: a browser with 24 tabs | **34.4 s** | +31% | +36% |
+| PC: a search server | **23.6 s** | +39% | +21% |
+| PC: a kernel build | **180.0 s** | +16% | +18% |
 | Phone: opening an app | **644 ms** | +33% | the same |
 | RAM for 1 GiB of swapped-out memory | **270 MiB** | +38% | -4% |
 
@@ -33,21 +33,22 @@ How well that works depends on the compressor:
   more has to be swapped.
 - `zstd` makes it small, but takes twice the time or more. The CPU works for the swap instead of for
   you.
-- seqlz makes it nearly as small as `zstd`, and a page takes only 9% more time than with `lz4`. For every GiB of swapped-out
+- seqlz makes it nearly as small as `zstd`, and a page takes only 3% more time than with `lz4` on a PC. For every GiB of swapped-out
   memory you get 100 MiB more for your programs than with `lz4`, without new hardware.
 
 ### On a PC: heavy work finishes earlier
 
 I tried three jobs in a VM with too little RAM: a browser with 24 tabs, a small search server, and a kernel build. `seqlz-2` was
-faster than `lz4`, `lzo-rle` and `zstd` in all three, and in the browser and the search server in each of the 6 rounds
-([browser and search server](docs/explored-designs/score.md#a-search-server-and-a-browser-short-of-memory-seqlz-2-16-to-27-faster-than-lz4-lzo-rle-and-zstd-3-at-the-tight-size-4-to-26-at-the-moderate-one),
-[kernel build](docs/explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+faster than `lz4`, `lzo-rle` and `zstd` in all three, in every round
+([the runs](docs/explored-designs/score.md#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 
-<img src="docs/plots/jobs-pc.svg" alt="Three bar charts per codec for jobs in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. A browser with 24 tabs and 1 GiB of RAM: lzo-rle 42.8 s, lz4 44.2, seqlz-2 34.9, seqlz-3 36.2, zstd 3 46.7. A search server with 896 MiB: lzo-rle 29.8 s, lz4 32.5, seqlz-2 23.7, seqlz-3 24.4, zstd 3 28.4. A kernel build with 1280 MiB: lzo-rle 195.8 s, lz4 203.3, seqlz-2 177.5, seqlz-3 179.5, zstd 3 207.8.">
+<img src="docs/plots/jobs-pc.svg" alt="Three bar charts per codec for jobs in a Linux VM on a Ryzen 9 7950X, shorter is better, with a dot per run. A browser with 24 tabs and 1 GiB of RAM: lzo-rle 43.3 s, lz4 45.0, seqlz-2 34.4, seqlz-3 35.7, zstd 3 46.8. A search server with 896 MiB: lzo-rle 30.1 s, lz4 32.9, seqlz-2 23.6, seqlz-3 24.1, zstd 3 28.7. A kernel build with 1280 MiB: lzo-rle 199.4 s, lz4 208.8, seqlz-2 180.0, seqlz-3 181.4, zstd 3 212.9.">
 
 With even less RAM it is the difference between finishing and not finishing. With 1 GiB the kernel build runs out of memory
-with `lz4`, in 3 of 3 runs. With `seqlz-2` it finishes in 264 s, with `zstd` in 332 s. With a bit more RAM the lead over `lz4`
-gets smaller, 4% to 5% for the browser and the search server.
+with `lz4`, in 3 of 3 runs. With `seqlz-2` it finishes in 264 s, with `zstd` in 332 s
+([December](docs/explored-designs/score.md#a-kernel-build-short-of-memory-13-faster-with-seqlz-2-than-with-lz4-at-1280-mib-15-faster-than-with-zstd-3-and-at-1-gib-lz4-does-not-finish)).
+With a bit more RAM the lead over `lz4` gets smaller, 4% to 5% for the browser and the search server
+([December, too](docs/explored-designs/score.md#a-search-server-and-a-browser-short-of-memory-seqlz-2-16-to-27-faster-than-lz4-lzo-rle-and-zstd-3-at-the-tight-size-4-to-26-at-the-moderate-one)).
 
 ### On a phone: apps open faster
 
@@ -67,34 +68,34 @@ seqlz is not in Linux yet, I'm preparing it for upstream. You can already [try i
 
 There is one format and one decoder, and the compressor has three levels:
 
-- **`seqlz-1`** is for slow CPUs, e.g. with only little cores. It takes 3% more time per page than `lz4` for
-  20% less memory.
-- **`seqlz-2`** is the default, and right for most. It takes 9% more time per page than `lz4` for 28% less memory,
+- **`seqlz-1`** is for slow CPUs, e.g. with only little cores. On the PC it takes 3% less time per page than `lz4` and
+  20% less memory. On the Mi 9T's cores it takes 3% and 9% more time.
+- **`seqlz-2`** is the default, and right for most. It takes 3% more time per page than `lz4` for 28% less memory,
   and it was faster than `lz4`, `lzo-rle` and `zstd` in the three jobs on the PC.
-- **`seqlz-3`** is the smallest. It is for you if you use `zstd` today: about the same size, in 57% of the time. In the
-  browser and the search server it is 1% to 4% slower than `seqlz-2`.
+- **`seqlz-3`** is the smallest. It is for you if you use `zstd` today: about the same size, in 55% of the time. In the
+  browser and the search server it is 2% to 4% slower than `seqlz-2`.
 
 ## All numbers
 
 | | memory per page | time per page | app launch, phone | browser | search server | kernel build | work memory per CPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lz4` | 36.5% | 9.46 µs | 855 ms | 44.2 s | 32.5 s | 203.3 s | 20 KiB |
-| `lzo‑rle` | 34.9% | 9.58 µs | - | 42.8 s | 29.8 s | 195.8 s | 16 KiB |
-| `seqlz‑1` | 29.1% | 9.75 µs | 637 ms | - | - | 179.4 s | 8 KiB |
-| `seqlz‑2` | 26.4% | 10.30 µs | 644 ms | 34.9 s | 23.7 s | 177.5 s | 16 KiB |
-| `seqlz‑3` | 25.0% | 11.50 µs | 636 ms | 36.2 s | 24.4 s | 179.5 s | 16 KiB |
-| `zstd` 3 | 25.3% | 20.09 µs | 642 ms | 46.7 s | 28.4 s | 207.8 s | 188 KiB |
+| `lz4` | 36.5% | 9.54 µs | 855 ms | 45.0 s | 32.9 s | 208.8 s | 20 KiB |
+| `lzo‑rle` | 34.9% | 9.66 µs | - | 43.3 s | 30.1 s | 199.4 s | 16 KiB |
+| `seqlz‑1` | 29.1% | 9.29 µs | 637 ms | - | - | 181.2 s | 8 KiB |
+| `seqlz‑2` | 26.4% | 9.87 µs | 644 ms | 34.4 s | 23.6 s | 180.0 s | 16 KiB |
+| `seqlz‑3` | 24.9% | 11.08 µs | 636 ms | 35.7 s | 24.1 s | 181.4 s | 16 KiB |
+| `zstd` 3 | 25.3% | 20.23 µs | 642 ms | 46.8 s | 28.7 s | 212.9 s | 188 KiB |
 
 The first two columns are zram as swap in a Linux VM on a Ryzen 9 7950X at 4.5 GHz, the mean over
 four zram dumps of a phone and a desktop. The time is one swap-out plus 0.73 swap-ins, the mix of a
 phone in daily use ([the
-run](docs/explored-designs/score.md#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time)).
+run](docs/explored-designs/score.md#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4)).
 The app launch is the mean of 7 runs on the Mi 9T, with 2.25 GiB of its RAM locked and the same swap size for every codec. The jobs are
-the mean of 6 runs, on the same Ryzen at 3.6 GHz: the browser with 1 GiB and the search server with 896 MiB on 4 CPUs, the kernel build
-with 1280 MiB on 16. `zstd` is version 1.5.7 in all of them, the one in Linux today. A dash is not measured. All of it is from 22nd to
-30th December 2026.
+the mean of 6 runs, of the kernel build 4, on the same Ryzen at 3.6 GHz: the browser with 1 GiB and the search server with 896 MiB on 4 CPUs,
+the kernel build with 1280 MiB on 16. `zstd` is version 1.5.7 in all of them, the one in Linux today. A dash is not measured. All of it is
+from 1st January 2027, but the app launches are from 29th December 2026, before seqlz got faster twice.
 
-<img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 to seqlz-3 lie between lz4 and zstd 3 in time; seqlz-3 stores less than zstd 3, in less time. A dashed line joins lz4 and the three levels, the codecs with the lowest score for some exchange rate of bytes against time.">
+<img src="docs/plots/levels-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz levels 1 to 3. seqlz-1 is smaller and faster than lz4 and lzo-rle; seqlz-2 takes 3% more time than lz4; seqlz-3 stores less than zstd 3, in 55% of its time. A dashed line joins the three levels of seqlz, the codecs with the lowest score for some exchange rate of bytes against time.">
 
 More of them, on the Mi 9T's own kernel and on a Pixel 9a, are in [Why a new codec](docs/why.md),
 with the alternatives and the objections.
@@ -105,12 +106,12 @@ with the alternatives and the objections.
   fast with today's `zstd` as with seqlz, because compressing is [only 10% of its CPU
   time](docs/explored-designs/phones.md#where-the-cpu-time-goes-in-the-app-test-with-zstd-157-the-codec-is-10-of-it-finding-the-pages-to-swap-out-12). The battery lasts as long, too: `zstd` takes 2.0 to 2.5 times the energy per page, but for the
   whole phone I measured 2%, which is [within the noise](docs/explored-designs/phones.md#energy-per-page-on-the-mi-9t-zstd-157-takes-20-to-25-times-that-of-seqlz-3-the-whole-phone-in-the-app-test-2-more-within-the-noise). It is also one phone and one PC.
-- **It is slower than `lz4`, most on small cores.** Per page `seqlz-2` takes 9% more time in the VM,
-  15% more on the Mi 9T's big core and 24% more on its little core. A cold swap-in, which is what an
-  app waits for, takes 3.89 µs with `seqlz-2` and 3.36 µs with `lz4` in the VM. On the little core
-  it is 33.14 against 25.09 µs.
-- **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps alone it takes 0.3% and
-  2.3% less memory than `seqlz-3`, on phone pages it takes more. In the search server, which is mostly
+- **It is slower than `lz4`, most on small cores.** Per page `seqlz-2` takes 3% more time in the VM,
+  11% more on the Mi 9T's big core and 19% more on its little core. A cold swap-in, which is what an
+  app waits for, takes 3.81 µs with `seqlz-2` and 3.35 µs with `lz4` in the VM. On the little core
+  it is 30.41 against 24.72 µs.
+- **`zstd` 3 can be a bit smaller on desktop pages.** On one of the two desktop dumps it takes
+  2.4% less memory than `seqlz-3`, on the other 1.1% more, on phone pages it takes more, too. In the search server, which is mostly
   source code, it takes 4% less.
 - **There is no support for 16 KiB pages yet.** The zram backend needs a kernel with 4 KiB pages. A
   16 KiB page as four blocks of 4 KiB would take [roughly 7% to 12% more
