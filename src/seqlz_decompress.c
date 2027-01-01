@@ -203,110 +203,55 @@ static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r,
 	return (unsigned int)v + (e >> 8) - 1U;
 }
 
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 /*
- * Adds the 4 (8) bytes dist before p to the 4 (8) bytes at p, each byte apart,
- * modulo 256: the top bit of each byte is added apart, so that no carry goes
- * from one byte into the next
+ * Writes the 8 literals at p: the deltas at src, each added to the byte dist
+ * before it by exclusive or. dist is 8 or more, so the bytes referred to are
+ * done. src is p itself to undo deltas in place.
  */
-static __always_inline void add4(u8 *p, const u8 *src, unsigned int dist)
+static __always_inline void undelta8(u8 *p, const u8 *src, unsigned int dist)
 {
-	const u32 low = 0x7f7f7f7fU; /* bits 0 to 6 of each byte */
-	u32 a = get_unaligned_le32(src), b = get_unaligned_le32(p - dist);
-
-	put_unaligned_le32(((a & low) + (b & low)) ^ ((a ^ b) & ~low), p);
-}
-
-static __always_inline void add8(u8 *p, const u8 *src, unsigned int dist)
-{
-	const u64 low = 0x7f7f7f7f7f7f7f7fULL; /* bits 0 to 6 of each byte */
-	u64 a = get_unaligned_le64(src), b = get_unaligned_le64(p - dist);
-
-	put_unaligned_le64(((a & low) + (b & low)) ^ ((a ^ b) & ~low), p);
-}
-
-/*
- * How far before a literal the byte is that its delta is to, see
- * SEQLZ_LIT_DELTA_AT: delta_fixed for SEQLZ_DELTA_4 and SEQLZ_DELTA_8, else
- * from last, the offset of the sequence before
- */
-static __always_inline unsigned int delta_dist(unsigned int delta_fixed,
-					       unsigned long last)
-{
-	return delta_fixed ? delta_fixed : seqlz_delta_last((unsigned int)last);
-}
-
-/*
- * Writes the 16 bytes at p: the deltas at src, each added to the byte dist
- * before it, see undelta_literals(). In words, as the byte referred to is at
- * least 4 (8) bytes before each byte of a word, so all of them are done when
- * it is read. src is p itself to undo deltas in place.
- */
-static __always_inline void undelta16(u8 *p, const u8 *src, unsigned int dist)
-{
-	if (dist >= 8U) {
-		add8(p, src, dist);
-		add8(p + 8, src + 8, dist);
-	} else {
-		add4(p, src, dist);
-		add4(p + 4, src + 4, dist);
-		add4(p + 8, src + 8, dist);
-		add4(p + 12, src + 12, dist);
-	}
+	put_unaligned_le64(
+		get_unaligned_le64(src) ^ get_unaligned_le64(p - dist), p);
 }
 
 /*
  * Turns the nl deltas just copied to d back into literals, see
- * SEQLZ_LIT_DELTA_AT, in the block's order: the byte a delta is to is before
- * it, so it is the block's own again by then. last is the offset of the
- * sequence before.
- *
- * It works in steps of 16 bytes, so that a run of up to 16 literals is one step
- * and has no tail, whose length would change from sequence to sequence: where
- * the block has room, the last step goes up to 15 bytes past nl. What it writes
- * there is written again before it is read: by the match after the literals
- * and the sequences after it, which read only bytes before the ones they
- * write. Without the room, the tail is done byte by byte.
+ * seqlz_delta_dist(), in the block's order: the byte a delta is to is before
+ * it, so it is the block's own again by then. 8 bytes at a time, the last ones
+ * one by one. last is the offset of the sequence before, at most at, where d is
+ * in the block.
  */
-static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
-					     const u8 *dst, const u8 *d_end,
-					     unsigned int nl,
-					     unsigned long last)
+static __always_inline void
+undelta_literals(u8 *d, unsigned int at, unsigned int nl, unsigned long last)
 {
-	const unsigned int at = (unsigned int)(d - dst);
-	const unsigned int dist = delta_dist(delta_fixed, last);
-	const unsigned int end =
-		(unsigned int)(d_end - d) >= nl + 15U ? nl + 15U : nl;
-	/* the first delta: the first literal dist bytes or more into dst */
-	unsigned int k = at >= dist ? 0 : dist - at;
+	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
+	/* in the block's first 8 bytes, the first 16 are no deltas */
+	unsigned int k = at >= 8U ? 0 : 16U;
 
-	for (; k + 16U <= end; k += 16)
-		undelta16(d + k, d + k, dist);
+	for (; k + 8U <= nl; k += 8)
+		undelta8(d + k, d + k, dist);
 	for (; k < nl; k++)
-		d[k] = (u8)(d[k] + *(d + k - dist));
+		d[k] ^= *(d + k - dist);
 }
 
 /*
- * The fast path's literals with their deltas undone: the 16 bytes at lit are
- * deltas, read from lit and written to d as literals in one step. Of the 16
- * bytes, nl are literals. Near the block's start, copy16() and the loop of
- * undelta_literals().
+ * The fast path's literals with their deltas undone, always 16 bytes: what this
+ * writes past the sequence's literals is written again before it is read.
  */
-static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
-					      const u8 *lit, const u8 *dst,
-					      const u8 *d_end, unsigned int nl,
-					      unsigned long last)
+static __always_inline void
+copy_undelta_fast(u8 *d, const u8 *lit, unsigned int at, unsigned long last)
 {
-	const unsigned int dist = delta_dist(delta_fixed, last);
+	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
 
-	if ((unsigned long)(d - dst) < dist) {
+	if (at < 8U) {
 		copy16(d, lit);
-		undelta_literals(delta_fixed, d, dst, d_end, nl, last);
 	} else {
-		undelta16(d, lit, dist);
+		undelta8(d, lit, dist);
+		undelta8(d + 8, lit + 8, dist);
 	}
 }
-#endif /* SEQLZ_LEVELS >= 3 */
+#endif /* SEQLZ_LEVELS >= 2 */
 
 /*
  * The fast path's match of len bytes, at most 34, off bytes before d: with room
@@ -475,12 +420,6 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	unsigned int hdr, n_lit, tok;
 	/* the fast path checked the room for the next sequence, too */
 	bool room_for_next = false;
-#if SEQLZ_LEVELS >= 2
-	unsigned int delta = 0;
-#endif
-#if SEQLZ_LEVELS >= 3
-	unsigned int delta_fixed = 0;
-#endif
 
 	if (src_len < SEQLZ_HEADER)
 		return -EINVAL;
@@ -499,19 +438,9 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 
 		if (!scratch)
 			return -EINVAL;
-		q = seqlz_decode_literals(s, src_len, n_lit, scratch, &delta);
+		q = seqlz_decode_literals(s, src_len, n_lit, scratch);
 		if (!q)
 			return -EINVAL;
-#if SEQLZ_LEVELS >= 3
-		/*
-		 * The distance of SEQLZ_DELTA_4 and SEQLZ_DELTA_8, picked once
-		 * here, not per sequence; 0 for SEQLZ_DELTA_LAST, whose
-		 * distance changes
-		 */
-		delta_fixed = delta == SEQLZ_DELTA_4 ? 4U :
-			      delta == SEQLZ_DELTA_8 ? 8U :
-						       0U;
-#endif
 		br = (struct seqlz_bit_reader){ .p = q, .end = s_end };
 		lit = scratch;
 		lit_end = lit + n_lit;
@@ -636,10 +565,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * needs lit_end - lit == d_end - d, and d never passes
 			 * d_end.
 			 */
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 			if (deltas)
-				copy_undelta_fast(delta_fixed, d, lit, dst,
-						  d_end, nl, last);
+				copy_undelta_fast(d, lit,
+						  (unsigned int)(d - (u8 *)dst),
+						  last);
 			else
 #endif
 				copy16(d, lit);
@@ -663,9 +593,10 @@ slow:
 		    nl > (unsigned int)(d_end - d))
 			return -EINVAL;
 		copy_literals(d, d_end, lit, lit_bound, nl);
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 		if (deltas)
-			undelta_literals(delta_fixed, d, dst, d_end, nl, last);
+			undelta_literals(d, (unsigned int)(d - (u8 *)dst), nl,
+					 last);
 #endif
 		d += nl;
 		lit += nl;
@@ -695,9 +626,9 @@ last_literals:
 	 * the last sequence: the literals left, as many as the block has room
 	 */
 	copy_literals(d, d_end, lit, lit_bound, (unsigned int)(lit_end - lit));
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 	if (deltas)
-		undelta_literals(delta_fixed, d, dst, d_end,
+		undelta_literals(d, (unsigned int)(d - (u8 *)dst),
 				 (unsigned int)(lit_end - lit), last);
 #endif
 	return check_block_end(&br);
@@ -706,7 +637,7 @@ last_literals:
 int seqlz_decompress(const void *src, unsigned int src_len, void *dst,
 		     void *wrkmem)
 {
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 	const u8 *s = src;
 
 	/*

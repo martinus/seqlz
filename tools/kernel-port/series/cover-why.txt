@@ -18,8 +18,8 @@ them as its *Why:* sentences, explored-designs.md the measurements.
   blocks is below 128 bytes, 2 bytes per size would cost about 9 bytes.
 - Bits read most significant first: a code's entries in the decode table are
   one range, so a block touches fewer of the table's cache lines.
-- Level 3's deltas to the byte 4 or 8 before, or at the last offset: pages
-  are full of 4- and 8-byte fields that differ little from the field before,
-  as deltas they are mostly zeros and code in fewer bits.
+- Literals as deltas to the byte 8 before, or at the last offset if that is a
+  multiple of 8: pages are full of 8-byte fields that differ little from the
+  field before, as deltas they are mostly zeros and code in fewer bits.
 - No checksum in zram: a valid block ends exactly where its bits end, one
   compare per block tells most damaged blocks from valid ones.

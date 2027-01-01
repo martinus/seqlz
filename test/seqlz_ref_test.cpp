@@ -182,78 +182,101 @@ std::vector<unsigned char> with_bit_flipped(std::vector<unsigned char> c, std::s
     return c;
 }
 
-// Pages whose literals level 3 codes as deltas: fields of 4 bytes whose 3 high bytes every second field repeats from
-// the one before (SEQLZ_DELTA_4 or SEQLZ_DELTA_LAST); records of 16 bytes, each the one before with a bit flipped
-// here and there, which leaves literals next to matches 16 bytes back (SEQLZ_DELTA_LAST); or runs of a 3-byte
-// pattern, matches of offset 3, each followed by 9 bytes a little above the byte 6 before them (SEQLZ_DELTA_LAST
-// with the last offset 3, which counts as 6). That makes 12 literals per sequence, the 9 and the next pattern's 3:
-// a count that is a multiple of DELTA_STEP prices the delta on the same literal of every sequence (with 8 bytes,
-// 11 literals and a DELTA_STEP of 11, every 11th literal was a random one).
+// Pages whose literals are coded as deltas, one kind for each way the distance is found: fields of 8 bytes whose 3
+// high bytes repeat, one sequence of literals, the distance 8 of a block's start; records of 16 bytes, each the one
+// before with a bit flipped here and there, which leaves literals next to matches 16 bytes back, the distance 16;
+// or runs of a 3-byte pattern, matches of offset 3, each followed by 9 bytes that differ from the byte 8 before
+// them in one bit, the distance 8 after an offset that is no multiple of 8.
 std::vector<unsigned char> delta_page(std::mt19937_64& rng, int kind) {
     auto p = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
-    if (kind % 3 == 2) {
-        for (std::size_t k = 0; k < p.size();) {
-            auto const pattern = std::array<unsigned char, 3>{
-                static_cast<unsigned char>(rng()), static_cast<unsigned char>(rng()), static_cast<unsigned char>(rng())};
-            for (int i = 0; i < 12 && k < p.size(); ++i, ++k) {
-                p[k] = pattern[static_cast<std::size_t>(i % 3)];
-            }
-            for (int i = 0; i < 9 && k < p.size(); ++i, ++k) {
-                p[k] = static_cast<unsigned char>(p[k - 6] + 1 + rng() % 3);
-            }
-        }
-        return p;
+    for (auto& b : p) {
+        b = static_cast<unsigned char>(rng());
     }
-    if (kind % 3 == 0) {
-        auto high = std::array<unsigned char, 3>{};
-        for (std::size_t k = 0; k < p.size(); k += 4) {
-            if (k % 8 == 0) {
-                for (auto& b : high) {
-                    b = static_cast<unsigned char>(rng());
-                }
-            }
-            p[k] = static_cast<unsigned char>(rng());
-            std::copy(high.begin(), high.end(), p.begin() + static_cast<std::ptrdiff_t>(k) + 1);
-        }
-        return p;
+    for (std::size_t k = 8; kind % 3 == 0 && k < p.size(); k += 8) {
+        std::copy_n(p.begin() + 5, 3, p.begin() + static_cast<std::ptrdiff_t>(k) + 5);
     }
-    for (std::size_t k = 0; k < p.size(); ++k) {
-        p[k] = k < 16 ? static_cast<unsigned char>(rng()) : p[k - 16];
-        if (k >= 16 && rng() % 12 == 0) {
-            p[k] = static_cast<unsigned char>(p[k] ^ 1U << rng() % 8);
+    for (std::size_t k = 16; kind % 3 == 1 && k < p.size(); ++k) {
+        p[k] = static_cast<unsigned char>(p[k - 16] ^ (rng() % 12 == 0 ? 1U << rng() % 8 : 0U));
+    }
+    for (std::size_t k = 8; kind % 3 == 2 && k < p.size(); ++k) {
+        auto const at = (k - 8) % 24;
+        if (at >= 15) {
+            p[k] = static_cast<unsigned char>(p[k - 8] ^ 1U << rng() % 4);
+        } else if (at >= 3) {
+            p[k] = p[k - 3];
         }
     }
     return p;
 }
 
-TEST_CASE("seqlz_ref: literals as deltas decode the same with both decoders, and damaged deltas alike") {
-    // The delta byte and byte 2 with each bit flipped: other deltas, invalid ones, a page without deltas whose
-    // delta byte is then read as the first byte of the stream sizes.
+TEST_CASE("seqlz_ref: literals as deltas decode the same with both decoders, and damaged headers alike") {
     auto const r = make_ref();
     auto rng = std::mt19937_64(53);
-    auto deltas = std::array<int, 4>{};
-    auto last3 = 0;
-    for (int round = 0; round < 40; ++round) {
+    auto deltas = std::array<int, 3>{};
+    for (int round = 0; round < 60; ++round) {
         CAPTURE(round);
         auto const page = delta_page(rng, round);
-        auto const c = compress(page, 3);
-        REQUIRE(check_same(r.get(), c) == page);
-        auto const at = SEQLZ_LIT_HEADER(0);
-        auto const has_delta = (c[1] & 0x80) != 0 && (c[2] >> SEQLZ_LIT_DELTA_AT) != 0;
-        ++deltas[has_delta ? c[at] & 3U : 0U];
-        last3 += round % 3 == 2 && has_delta && c[at] == SEQLZ_DELTA_LAST;
-        if (!has_delta) {
-            continue;
-        }
-        for (auto q = 0U; q < 8U; ++q) {
-            check_same(r.get(), with_bit_flipped(c, at, q));
-            check_same(r.get(), with_bit_flipped(c, 2, q));
+        for (unsigned level = 2; level <= 3; ++level) {
+            CAPTURE(level);
+            auto const c = compress(page, level);
+            REQUIRE(check_same(r.get(), c) == page);
+            if ((c[1] & 0x80) == 0 || c[2] >> SEQLZ_LIT_DELTA_AT == 0) {
+                continue;
+            }
+            ++deltas[static_cast<std::size_t>(round % 3)];
+            for (auto q = 0U; q < 8U; ++q) {
+                check_same(r.get(), with_bit_flipped(c, 2, q));
+                check_same(r.get(), with_bit_flipped(c, 3, q));
+            }
         }
     }
-    // the pages get deltas, SEQLZ_DELTA_4 and SEQLZ_DELTA_LAST, the latter also after an offset of 3
-    CHECK(deltas[SEQLZ_DELTA_4] > 5);
-    CHECK(deltas[SEQLZ_DELTA_LAST] > 5);
-    CHECK(last3 > 5);
+    CHECK(deltas[0] == 40);
+    CHECK(deltas[1] == 40);
+    CHECK(deltas[2] > 20);
+}
+
+TEST_CASE("seqlz_ref: deltas of literals that start around the block's byte 8") {
+    // The first 16 literals of a sequence that starts before byte 8 are no deltas. Here the second sequence starts
+    // at byte 5 to 9, with as many literals as the decoder's fast path takes and with more.
+    auto const r = make_ref();
+    auto rng = std::mt19937_64(5);
+    auto st = std::make_unique<seqlz_state>();
+    for (unsigned start = 5; start <= 9; ++start) {
+        for (unsigned n : {12U, 40U}) {
+            CAPTURE(start);
+            CAPTURE(n);
+            auto page = delta_page(rng, 0);
+            auto seq = std::vector<seqlz_sequence>{{1, static_cast<u16>(start - 1), 1}, {static_cast<u16>(n), 8, 8}};
+            seq.resize(60, {40, 20, 16});
+            auto lits = std::vector<unsigned char>();
+            auto at = std::size_t{0};
+            for (auto const& s : seq) {
+                lits.insert(lits.end(),
+                            page.begin() + static_cast<std::ptrdiff_t>(at),
+                            page.begin() + static_cast<std::ptrdiff_t>(at + s.literals));
+                at += s.literals;
+                for (auto const end = at + s.match; at < end; ++at) {
+                    page[at] = page[at - s.offset];
+                }
+            }
+            seq.push_back({static_cast<u16>(page.size() - at), 0, 0});
+            lits.insert(lits.end(), page.begin() + static_cast<std::ptrdiff_t>(at), page.end());
+            auto c = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND);
+            c.resize(seqlz_encode(st.get(),
+                                  seq.data(),
+                                  static_cast<unsigned>(seq.size()),
+                                  lits.data(),
+                                  static_cast<unsigned>(lits.size()),
+                                  page.data(),
+                                  c.data(),
+                                  SEQLZ_COMPRESS_BOUND,
+                                  2));
+            REQUIRE(c.size() > 3);
+            REQUIRE((c[1] & 0x80) != 0);
+            REQUIRE((c[2] & 0x80) != 0);
+            CHECK(check_same(r.get(), c) == page);
+        }
+    }
 }
 
 TEST_CASE("seqlz_ref: pages' own literal tables with one bit flipped are valid or invalid for both decoders alike") {
@@ -268,7 +291,7 @@ TEST_CASE("seqlz_ref: pages' own literal tables with one bit flipped are valid o
             continue;
         }
         ++pages;
-        auto const at = SEQLZ_LIT_HEADER(size_width(c)) + (c[2] >> SEQLZ_LIT_DELTA_AT);
+        auto const at = SEQLZ_LIT_HEADER(size_width(c));
         for (auto q = 8 * at; q < 8 * std::min<std::size_t>(c.size(), at + 160); ++q) {
             auto bad = c;
             bad[q / 8] = static_cast<unsigned char>(bad[q / 8] ^ (0x80U >> (q % 8)));
@@ -474,7 +497,7 @@ TEST_CASE("seqlz_ref: literal streams that end at every place of a byte, their p
     }
 }
 
-TEST_CASE("seqlz_ref: coded literals need a delta byte of 1 to 3, a code up to 8 and every code inside its stream") {
+TEST_CASE("seqlz_ref: coded literals need a code up to 8 and every code inside its stream") {
     auto const r = make_ref();
     auto rng = std::mt19937_64(47);
     auto out = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
@@ -483,15 +506,7 @@ TEST_CASE("seqlz_ref: coded literals need a delta byte of 1 to 3, a code up to 8
         CAPTURE(round);
         auto const c = compress(make_page(rng, 5), 2);
         REQUIRE((c[1] & 0x80) != 0);
-        // deltas, with a delta byte of 0 or 4 after byte 2, or a code of the literals above the page's own
-        // table, 9 to 15
-        for (unsigned int dt : {0U, 4U}) {
-            auto bad = c;
-            bad[2] = static_cast<unsigned char>(bad[2] | 1U << SEQLZ_LIT_DELTA_AT);
-            bad.insert(bad.begin() + 3, static_cast<unsigned char>(dt));
-            CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-            check_same(r.get(), bad);
-        }
+        // a code of the literals above the page's own table, 9 to 15
         for (unsigned int b2 : {(c[2] & ~15U) | 9U, (c[2] & ~15U) | 15U}) {
             auto bad = c;
             bad[2] = static_cast<unsigned char>(b2);

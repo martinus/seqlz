@@ -6,8 +6,8 @@
 # pages that src/ compressed, with raw and with coded literals: each must give the page back.
 # A retrain of the tables without new hashes in docs/format.md fails here, and so does a format change
 # that the spec does not describe. The pages are made up, never from a dump: tools/seqlz-worst/pages/,
-# and six written here, three of them with deltas, one for each. First, the tables in src/ must be what tools/kernel-port/gen-seqlz-lengths.py
-# makes from the counts in bench/, byte for byte, and the longest code of each table what docs/format.md's
+# and six written here, three of them with deltas, one for each way the distance comes about. First, the
+# tables in src/ must be what tools/kernel-port/gen-seqlz-lengths.py makes from the counts in bench/, byte for byte, and the longest code of each table what docs/format.md's
 # table of tables says. Last, the claims of docs/format.md that tools/format-check/claims.py checks. Needs
 # cc and python3.
 set -euo pipefail
@@ -52,26 +52,35 @@ out, text = sys.argv[1], open(sys.argv[2], "rb").read()
 open(f"{out}/ab.page", "wb").write(b"ab" * 2048)
 open(f"{out}/pointers.page", "wb").write(b"".join(struct.pack("<Q", 0x7F1234560010 + 16 * i) for i in range(512)))
 open(f"{out}/text.page", "wb").write(text[:4096])
-# pages whose literals level 3 codes as deltas, one for each of the three: fields of 4 bytes whose 3 high
-# bytes every second field repeats, fields of 8 bytes whose 3 high bytes repeat, and runs of a 3-byte
-# pattern, each followed by 8 bytes a little above the byte 6 before them (the last offset 3 counts as 6)
+# pages whose literals levels 2 and 3 code as deltas, one for each way the distance comes about: a page
+# without matches, fields of 8 bytes whose 3 high bytes repeat, which is one run of literals; records of 24
+# bytes, 16 of them always the same and 8 a little different from the record before, to the last offset,
+# 24; and runs of a 3-byte pattern, each followed by 8 bytes a little different from the 8 before, where
+# the last offset, 3, is no multiple of 8
 rng = random.Random(229)
-p = bytearray()
-while len(p) < 4096:
-    high = bytes(rng.randrange(256) for _ in range(3))
-    p += bytes([rng.randrange(256)]) + high + bytes([rng.randrange(256)]) + high
-open(f"{out}/delta4.page", "wb").write(p)
 high = bytes(rng.randrange(256) for _ in range(3))
 p = b"".join(bytes(rng.randrange(256) for _ in range(5)) + high for _ in range(512))
-open(f"{out}/delta8.page", "wb").write(p)
+open(f"{out}/delta-page.page", "wb").write(p)
+p, same = bytearray(rng.randrange(256) for _ in range(24)), bytes(rng.randrange(256) for _ in range(16))
+while len(p) < 4096:
+    p += same + bytes(b ^ rng.randrange(4) for b in p[-8:])
+open(f"{out}/delta-last24.page", "wb").write(p[:4096])
 p = bytearray()
 while len(p) < 4096:
     p += bytes(rng.randrange(256) for _ in range(3)) * 4
     for _ in range(8):
-        p.append((p[-6] + 1 + rng.randrange(3)) & 255)
+        p.append(p[-8] ^ rng.randrange(4))
 open(f"{out}/delta-last3.page", "wb").write(p[:4096])
 EOF
 "$out/compress" "$out"/*.page >/dev/null
+python3 - "$out"/delta-*.page.[23] <<'EOF'
+import sys
+
+for path in sys.argv[1:]:
+    block = open(path, "rb").read()
+    if not (block[1] & 0x80 and block[2] & 0x80):
+        sys.exit(f"{path}: made for the deltas, and its literals are none")
+EOF
 
 # the column "longest code" of docs/format.md's table of tables, both copies, against the tables: a
 # retrain changes the tables' hashes there, and this keeps it from leaving the column behind

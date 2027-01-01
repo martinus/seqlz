@@ -336,46 +336,38 @@ static noinline const u8 *read_own_table(const struct own_table *own,
 
 /*
  * The header of a block's coded literals, see SEQLZ_LIT_HEADER: the width of
- * the stream sizes into *width, the delta into *delta, 0 for none, and the
- * decode table into *lt. Returns where the stream sizes are, or NULL if the
- * header is not valid; *q gets where the streams start.
+ * the stream sizes into *width and the decode table into *lt. Returns where the
+ * stream sizes are, or NULL if the header is not valid; *q gets where the
+ * streams start.
  */
 static __always_inline const u8 *
 read_lit_header(const u8 *s, unsigned int src_len, u8 *scratch,
-		unsigned int *width, unsigned int *delta, const u16 **lt,
-		const u8 **q)
+		unsigned int *width, const u16 **lt, const u8 **q)
 {
-	unsigned int deltas = 0;
 	unsigned int code;
 
 	/*
 	 * byte 2: the literals' code in bits 0 to 3,
-	 * width - SEQLZ_SIZE_BITS_MIN in bits 4 to 6, in bit 7 whether they are
-	 * deltas; then byte 3 says which delta
+	 * width - SEQLZ_SIZE_BITS_MIN in bits 4 to 6, and bit 7, which
+	 * seqlz_decompress() reads
 	 */
 	*width = SEQLZ_SIZE_BITS_MIN;
 	if (src_len > 2U) {
 		*width += (s[2] >> SEQLZ_LIT_WIDTH_AT) &
 			  (SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN);
-		deltas = s[2] >> SEQLZ_LIT_DELTA_AT;
 	}
-	if (src_len < SEQLZ_LIT_HEADER(*width) + deltas)
+	if (src_len < SEQLZ_LIT_HEADER(*width))
 		return NULL;
 	code = s[2] & SEQLZ_LIT_CODE_MASK;
 #if SEQLZ_LEVELS >= 3
 	if (code > SEQLZ_LIT_OWN)
 		return NULL;
-	/* the delta, SEQLZ_DELTA_4 to SEQLZ_DELTA_LAST, in byte 3 */
-	*delta = deltas ? s[SEQLZ_LIT_HEADER(0)] : 0U;
-	if (deltas && *delta - 1U >= SEQLZ_DELTA_LAST)
-		return NULL;
 #else
-	/* below level 3 a block has neither a table of its own nor deltas */
-	if (code >= SEQLZ_LIT_SETS || deltas)
+	/* below level 3 a block has no table of its own */
+	if (code >= SEQLZ_LIT_SETS)
 		return NULL;
-	*delta = 0;
 #endif
-	*q = s + SEQLZ_LIT_HEADER(*width) + deltas;
+	*q = s + SEQLZ_LIT_HEADER(*width);
 #if SEQLZ_LEVELS >= 3
 	if (code == SEQLZ_LIT_OWN) {
 		/*
@@ -401,24 +393,22 @@ read_lit_header(const u8 *s, unsigned int src_len, u8 *scratch,
 		if (!*q)
 			return NULL;
 		*lt = own;
-		return s + SEQLZ_LIT_HEADER(0) + deltas;
+		return s + SEQLZ_LIT_HEADER(0);
 	}
 #endif
 	*lt = seqlz_tables.lit[code & (SEQLZ_LIT_SETS - 1U)].decode;
 	seqlz_prefetch_lines(*lt, sizeof(seqlz_tables.lit[0].decode));
-	return s + SEQLZ_LIT_HEADER(0) + deltas;
+	return s + SEQLZ_LIT_HEADER(0);
 }
 
 /*
  * Decodes the coded literals of a block into scratch, see SEQLZ_LIT_HEADER for
- * the layout, and their delta into *delta, 0 for none. Returns where the
- * sequences' bitstream starts, or NULL if the block is not valid. Not inlined:
- * in the loop over the sequences its registers would slow blocks with raw
- * literals too.
+ * the layout; deltas stay deltas. Returns where the sequences' bitstream
+ * starts, or NULL if the block is not valid. Not inlined: in the loop over the
+ * sequences its registers would slow blocks with raw literals too.
  */
 noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
-					 unsigned int n_lit, u8 *scratch,
-					 unsigned int *delta)
+					 unsigned int n_lit, u8 *scratch)
 {
 	const u8 *const end = s + src_len;
 	/* the last position with room for a refill; s: none has it */
@@ -442,7 +432,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 */
 	if (n_lit > SEQLZ_BLOCK_SIZE)
 		return NULL;
-	sizes = read_lit_header(s, src_len, scratch, &width, delta, &lt, &q);
+	sizes = read_lit_header(s, src_len, scratch, &width, &lt, &q);
 	if (!sizes)
 		return NULL;
 	/* before any pointer to a stream is made: all of them are in the block */

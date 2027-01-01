@@ -31,17 +31,15 @@ def count(block):
     c = collections.Counter(blocks=1)
     size = 1 << P
     h = block[0] | block[1] << 8
-    n, dt = h & 0x7FFF, 0
+    n, e = h & 0x7FFF, 0
     if h & 0x8000:
         t = block[2]
         w, code, e = 5 + (t >> 4 & 7), t & 15, t >> 7
         c["coded"] += 1
         c["coded_w"] += w
-        if e:
-            dt = block[3]
         d = 0
         if code == 8:
-            codes, d = seqlz_ref.own_table(block, 3 + w + e, own_codes)
+            codes, d = seqlz_ref.own_table(block, 3 + w, own_codes)
             c["own"] += 1
             c["own_bytes"] += d
             c["own_values"] += len(codes)
@@ -49,10 +47,10 @@ def count(block):
             c["own_40_100"] += 40 <= d <= 100
         else:
             codes = lit_codes[code]
-        sizes = int.from_bytes(block[3 + e : 3 + e + w], "little")
+        sizes = int.from_bytes(block[3 : 3 + w], "little")
         s = [sizes >> (j * w) & ((1 << w) - 1) for j in range(8)]
         c["largest_below_128"] += max(s) < 128
-        start = [3 + w + e + d]
+        start = [3 + w + d]
         for j in range(8):
             start.append(start[-1] + s[j])
         lits, lit_bits = [0] * n, [0] * n
@@ -77,15 +75,13 @@ def count(block):
 
     def copy(k):
         nonlocal used
+        q, x = len(out), last if last % 8 == 0 else 8
         for i in range(k):
             b, p = lits[used + i], len(out)
-            x = {1: 4, 2: 8, 3: last}.get(dt, 0)
-            while 0 < x < 4:
-                x += last
-            if dt and p >= x:
+            if e and not (q < 8 and p < q + 16):
                 c["delta_literals"] += 1
                 c["delta_zero"] += b == 0
-                b = (b + out[p - x]) & 255
+                b ^= out[p - x]
                 c["delta_zero_without"] += b == 0
             out.append(b)
             c["literals"] += 1

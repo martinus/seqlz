@@ -5,6 +5,7 @@ Step 8 of [docs/format-check.md](../../docs/format-check.md): every place in `sr
 list, [`cleanroom/I/RULES.md`](cleanroom/I/RULES.md), both ways. Line numbers of the commit in the
 entry of [Runs](../../docs/format-check.md#runs); `test/seqlz_rules_test.cpp` has a valid and an invalid
 block for each rule named here.
+Since 1st January 2027 there is no `dt` and no site for R6.
 
 ## Site to rule
 

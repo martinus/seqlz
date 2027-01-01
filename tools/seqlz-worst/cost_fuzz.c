@@ -268,7 +268,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     while (pos < SEQLZ_BLOCK_SIZE)
         page[pos++] = lits[n_lit++] = (unsigned char)(rng += 0x9e37);
     n++;
-    /* level 3 needs a state and the page, for its deltas */
+    /* level 3 needs a state, the deltas need the page */
     if (!level)
         level = (unsigned int)cost_level(2);
     len = seqlz_encode(&st, seq, n, lits, n_lit, page, c, sizeof c, level);

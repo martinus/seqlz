@@ -139,10 +139,11 @@ claim("C50", "measured", "1.22 to 1.28 bytes per page on three dumps (explored-d
 claim("C51", "argued", "|out| = ll before the first match, off >= 1; test/seqlz_rules_test.cpp, I1")
 claim("C52", "argued", "stream j holds literal j first, so it is empty for j >= n")
 claim("C53", "argued", "D and R read streams differently from seqlz_decompress(); steps 4 and 7 find no difference")
-x_of_last = [next(m for m in range(last, 9 * last, last) if m >= 4) for last in (1, 2, 3, 4, 5, 8)]
-claim("C54", x_of_last == [4, 4, 6, 4, 5, 8],
-      "the smallest multiple of last that is 4 or more: 4, 4, 6, then last")
-claim("C55", "argued", "x >= 4: the 4 bytes x back are written before a word of 4 literals")
+# the sequence starts at q, last is 1 or at most q; the 16 literals from q < 8 on have no delta
+claim("C54", all(p - x >= 0 for q in range(4096) for last in {1, 7, 8, q - q % 8 or 1, q or 1} if last <= max(q, 1)
+                 for x in [last if last % 8 == 0 else 8] for p in [q if q >= 8 else q + 16]),
+      "out[p - x] is a byte of the block for every literal with a delta")
+claim("C55", "argued", "x >= 8: the 8 bytes x back are written before a word of 8 literals")
 claim("C56", "measured", "31.5% of the literals as deltas are 0, 13.5% would be without; measure_claims.py, 20 000 pages of the 10 samples")
 claim("C57", len(T["OWN"]) == 10 + 9, "OWN: 10 lengths and 9 runs")
 claim("C58", (1 << 0) + 0 == 1, "k = 1: 2^0 + read(0) = 1")
@@ -173,15 +174,15 @@ claim("C72", bits[35:] == "00000", "the 5 bits after bit 35 are 0")
 claim("C73", "argued", "the header is 3 + w + e bytes, m is 35 or 19")
 claim("C74", "argued", "s[j] <= 640 takes 10 bits at most")
 claim("C75", "argued", "the own table's lengths are 1 to 10")
-claim("C76", max(8 // 11, 1) == 1, "8 / 11 rounded down, at least 1")
+claim("C76", "argued", "the sentence about dt is gone with it, since 1st January 2027")
 cr_h = (REPO / "tools" / "format-check" / "cleanroom" / "W" / "cr.h").read_text()
 w_max = int(re.search(r"#define CR_MAX_BLOCK (\d+)", cr_h).group(1))
 claim("C77", w_max <= 2 * BLOCK, f"the clean-room writer W bounds every block it can write at {w_max} bytes")
-claim("C78", sum(1 for t in range(256) if t & 15 > 8) == 112 and 256 - 3 == 253, "112 values of byte 2, 253 of dt")
+claim("C78", sum(1 for t in range(256) if t & 15 > 8) == 112, "112 values of byte 2 with a code above 8")
 claim("C79", "measured", "the old runs' numbers are gone; the section names the check of 2nd November, whose "
       "numbers are in format-check.md's Runs and format-check-results.md")
-claim("C80", "argued", "the decoder's rules have not changed since 689dad5 of 22nd October; 1st November only took "
-      "the 16 KiB blocks out")
+claim("C80", "argued", "the decoder's rules changed last on 1st January 2027, for the deltas; before that on 22nd October, "
+      "689dad5")
 
 wrong = 0
 for cid, ok, detail in results:

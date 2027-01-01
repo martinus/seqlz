@@ -99,15 +99,15 @@ bytes raw_block(bytes const& literals, bytes const& b) {
 }
 
 // A block with coded literals as docs/format.md lays it out: the n stored literals in 8 streams, coded with
-// code, which is literal table code_number, 0 to 7, or 8 with the block's own table desc; with dt 1 to 3
-// the literals are deltas (e = 1), with dt 0 not. edit may change the streams before they go in, and the
+// code, which is literal table code_number, 0 to 7, or 8 with the block's own table desc; deltas is
+// the header's e, whether the literals are deltas. edit may change the streams before they go in, and the
 // sizes take w bits, at least min_w.
 bytes coded_block(seqlz_ref const& r,
                   bytes const& stored,
                   unsigned int code_number,
                   seqlz_ref_code const& code,
                   bytes const& desc,
-                  int dt,
+                  bool deltas,
                   std::function<void(std::array<bytes, 8>&)> const& edit = {},
                   unsigned int min_w = 5) {
     auto const n = static_cast<unsigned int>(stored.size());
@@ -128,10 +128,7 @@ bytes coded_block(seqlz_ref const& r,
     }
     auto c = bytes{static_cast<unsigned char>(n),
                    static_cast<unsigned char>(0x80 | n >> 8),
-                   static_cast<unsigned char>(code_number | (w - 5U) << 4 | (dt ? 0x80U : 0U))};
-    if (dt) {
-        c.push_back(static_cast<unsigned char>(dt));
-    }
+                   static_cast<unsigned char>(code_number | (w - 5U) << 4 | (deltas ? 0x80U : 0U))};
     // the sizes, one little endian number of 8 * w bits, s[0] in its lowest bits
     auto S = bytes(w);
     for (unsigned int j = 0; j < 8; ++j) {
@@ -152,14 +149,14 @@ bytes coded_block(seqlz_ref const& r,
 
 bytes coded_block(seqlz_ref const& r,
                   bytes const& stored,
-                  int dt = 0,
+                  bool deltas = false,
                   std::function<void(std::array<bytes, 8>&)> const& edit = {}) {
-    return coded_block(r, stored, 0, r.lit[0], {}, dt, edit);
+    return coded_block(r, stored, 0, r.lit[0], {}, deltas, edit);
 }
 
-// the bytes of the header up to the sizes' end: 3 + w + e
+// the bytes of the header up to the sizes' end: 3 + w
 std::size_t header_size(bytes const& c) {
-    return 3U + 5U + ((c[2] >> 4) & 7U) + (c[2] >> 7);
+    return 3U + 5U + ((c[2] >> 4) & 7U);
 }
 
 bytes cut(bytes const& c, std::size_t len) {
@@ -309,7 +306,7 @@ TEST_CASE("format rules: V1, a token escaped although it has a code") {
     CHECK(valid(*r, raw_block({7}, w.bytes), &page));
 }
 
-TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, V14") {
+TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V5, V13, V14") {
     auto const r = make_ref();
     auto const literals = bytes(100, 'a');
     auto const page = repeat_last(literals);
@@ -321,20 +318,11 @@ TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, 
     SUBCASE("R5 the sizes cut off") {
         CHECK_FALSE(valid(*r, cut(good, header_size(good) - 1)));
     }
-    SUBCASE("R6 dt not 1, 2 or 3") {
-        // stored as deltas to the byte 4 back: the first 4 as they are, then 0
+    SUBCASE("deltas, a rule of 1st January 2027: the block's first 16 literals as they are") {
+        // stored as deltas to the byte 8 back, as last is 1 before the first match: 0 after the first 16
         auto stored = literals;
-        std::fill(stored.begin() + 4, stored.end(), 0);
-        CHECK(valid(*r, coded_block(*r, stored, 1), &page));
-        CHECK(valid(*r, coded_block(*r, stored, 3), &page)); // last is 1 before the first match: 4 back
-        for (int dt : {4, 0x7f}) {
-            CAPTURE(dt);
-            CHECK_FALSE(valid(*r, coded_block(*r, stored, dt)));
-        }
-        // dt = 0 with e = 1
-        auto zero = coded_block(*r, stored, 1);
-        zero[3] = 0;
-        CHECK_FALSE(valid(*r, zero));
+        std::fill(stored.begin() + 16, stored.end(), 0);
+        CHECK(valid(*r, coded_block(*r, stored, true), &page));
     }
     SUBCASE("R7 code 9 to 15") {
         for (unsigned int code : {9U, 15U}) {
@@ -349,7 +337,7 @@ TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, 
         CHECK_FALSE(valid(*r, cut(only, only.size() - 1)));
     }
     SUBCASE("R19 a stream one byte longer than its codes") {
-        CHECK_FALSE(valid(*r, coded_block(*r, literals, 0, [](std::array<bytes, 8>& s) {
+        CHECK_FALSE(valid(*r, coded_block(*r, literals, false, [](std::array<bytes, 8>& s) {
             s[0].push_back(0);
         })));
     }
@@ -367,7 +355,7 @@ TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, 
             auto const lits = bytes(n, 'a');
             auto const p = repeat_last(lits);
             CHECK(valid(*r, coded_block(*r, lits), &p));
-            CHECK_FALSE(valid(*r, coded_block(*r, lits, 0, [](std::array<bytes, 8>& s) {
+            CHECK_FALSE(valid(*r, coded_block(*r, lits, false, [](std::array<bytes, 8>& s) {
                 s[0].back() = static_cast<unsigned char>(s[0].back() | 1U);
             })));
         }
@@ -379,7 +367,7 @@ TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, 
             auto const lits = bytes(n, 'a');
             auto const p = repeat_last(lits);
             CHECK(valid(*r, coded_block(*r, lits), &p));
-            CHECK_FALSE(valid(*r, coded_block(*r, lits, 0, [](std::array<bytes, 8>& s) {
+            CHECK_FALSE(valid(*r, coded_block(*r, lits, false, [](std::array<bytes, 8>& s) {
                 s[7].push_back(0);
             })));
         }
@@ -389,7 +377,7 @@ TEST_CASE("format rules: coded literals, R4 to R7, R9, R19 to R21, and V5, V13, 
         REQUIRE(header_size(good) == 8);
         for (unsigned int w : {6U, 11U, 12U}) {
             CAPTURE(w);
-            auto const wide = coded_block(*r, literals, 0, r->lit[0], {}, 0, {}, w);
+            auto const wide = coded_block(*r, literals, 0, r->lit[0], {}, false, {}, w);
             REQUIRE(header_size(wide) == 3 + w);
             CHECK(valid(*r, wide, &page));
         }
@@ -412,24 +400,25 @@ TEST_CASE("format rules: a block's own literal table, R8a to R8e and R7 from 8 t
         auto const page = repeat_last(lits);
         auto padding = 0U;
         auto const desc = make_own_table(*r, x, y, own_damage::none, &padding);
-        auto const good = coded_block(*r, lits, 8, code, desc, 0);
+        auto const good = coded_block(*r, lits, 8, code, desc, false);
         REQUIRE(valid(*r, good, &page));
         auto unused = 0U;
         SUBCASE("R8a the code space overfull") {
-            CHECK_FALSE(valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::overfull, &unused), 0)));
+            CHECK_FALSE(
+                valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::overfull, &unused), false)));
         }
         SUBCASE("R8b a code for byte value 256") {
             CHECK_FALSE(
-                valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::above_255, &unused), 0)));
+                valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::above_255, &unused), false)));
         }
         SUBCASE("R8c a run past 255") {
             CHECK_FALSE(
-                valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::run_past_255, &unused), 0)));
+                valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::run_past_255, &unused), false)));
         }
         SUBCASE("R8d a bit after the table's last symbol that is not 0") {
             if (padding > 0) {
-                CHECK_FALSE(
-                    valid(*r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::padding_bit, &unused), 0)));
+                CHECK_FALSE(valid(
+                    *r, coded_block(*r, lits, 8, code, make_own_table(*r, x, y, own_damage::padding_bit, &unused), false)));
             }
         }
         SUBCASE("R8e the block ends in the table") {
@@ -447,9 +436,9 @@ TEST_CASE("seqlz: a block that takes more literals than it has gets none of an e
     // memory's old bytes may get into it.
     auto const r = make_ref();
     auto const literals = bytes(100, 'e');
-    for (int dt : {0, 1, 2, 3}) {
-        CAPTURE(dt);
-        auto const good = coded_block(*r, literals, dt);
+    for (bool deltas : {false, true}) {
+        CAPTURE(deltas);
+        auto const good = coded_block(*r, literals, deltas);
         auto c = cut(good, good.size() - rest_of_block(*r, 100).size());
         auto seq = bit_writer{};
         // 14 literals and a match of 4 at the last offset, all on the fast path, which does not count

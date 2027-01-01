@@ -20,14 +20,14 @@
  */
 #if SEQLZ_LEVELS >= 2
 /*
- * level 2: the literals are Huffman coded, with one of 8 fixed tables, where
- * that saves enough
+ * level 2: the literals or their deltas are Huffman coded, with one of 8 fixed
+ * tables, where that saves enough
  */
 #define SEQLZ_LEVEL_CODED 2U
 static_assert(SEQLZ_LEVEL_CODED <= SEQLZ_LEVEL_MAX);
 #endif
 #if SEQLZ_LEVELS >= 3
-/* level 3: the literals as deltas, and a literal table of the block's own */
+/* level 3: also with a literal table of the block's own */
 #define SEQLZ_LEVEL_OWN 3U
 static_assert(SEQLZ_LEVEL_OWN == SEQLZ_LEVEL_MAX);
 #endif
@@ -94,18 +94,17 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last)
 /*
  * The matcher's hash table, one per CPU, cleared for each block. Once the
  * matcher is done it holds what the coder of the literals needs: the slots of
- * the coded streams, or the literals' deltas while they are coded, and at
- * SEQLZ_LEVEL_OWN, at its end, what the encoder needs for a table of the
- * block's own; see code_slots() and seqlz_code_own(). The raw literals stay in
- * the block at dst.
+ * the coded streams, and at SEQLZ_LEVEL_OWN, at its end, what the encoder needs
+ * for a table of the block's own; see code_slots() and seqlz_code_own(). The
+ * literals stay in the block at dst, and what their deltas are to as well.
  */
 struct seqlz_state {
 	union {
 		/* the matcher's hash table, seqlz_match.h */
 		u16 table[1U << SEQLZ_HASH_BITS];
 #if SEQLZ_LEVELS >= 2
-		/* the literals' deltas, or the coded streams' slots */
-		u8 literals[SEQLZ_BLOCK_SIZE];
+		/* the coded streams' slots, see LIT_SLOT() */
+		u8 slots[sizeof(u16) << SEQLZ_HASH_BITS];
 #endif
 #if SEQLZ_LEVELS >= 3
 		/* the own table's work, see state_own_work() */
@@ -156,6 +155,11 @@ static_assert(sizeof_field(struct seqlz_tables, decode) % PREFETCH_STEP == 0,
  */
 #define SEQLZ_LIT_CODED_MIN 35U
 /*
+ * The bytes that the literals' deltas have to save, by the encoder's sample:
+ * they pay for the time to undo them.
+ */
+#define SEQLZ_DELTA_SAVES 12U
+/*
  * The buffer the decoder decodes coded literals into, one per CPU, with
  * SEQLZ_LIT_ROOM bytes more than a block. The last step of
  * seqlz_decode_literals() also writes up to 8 decoded bytes past the last
@@ -189,33 +193,20 @@ static_assert(sizeof_field(struct lit_table, decode) % PREFETCH_STEP == 0,
 	      "the literal tables");
 
 /* the coded literals, see seqlz_compress_literals.c */
-unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots);
+u8 *seqlz_code_literals(u8 *d, unsigned int n_literals, u8 *refs, u8 *slots);
+u8 *seqlz_code_page(u8 *d, const u8 *src, u8 *slots);
 
 /* the coded literals, see seqlz_decompress_literals.c */
 const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
-				unsigned int n_lit, u8 *scratch,
-				unsigned int *delta);
+				unsigned int n_lit, u8 *scratch);
 #endif /* SEQLZ_LEVELS >= 2 */
 
 #if SEQLZ_LEVELS >= 3
 /* SEQLZ_LIT_CODED_MIN at SEQLZ_LEVEL_OWN, which trades more time for bytes */
 #define SEQLZ_LIT_CODED_MIN_OWN 19U
-/*
- * At SEQLZ_LEVEL_OWN the encoder writes a record of LIT_REC bytes for each
- * sequence with literals: where they start in the block, how many there are
- * and the offset of the sequence before, a u16 each, little endian. Once the
- * block is matched, seqlz_delta_literals() picks the literals' delta from
- * them, see SEQLZ_LIT_DELTA_AT. They are in the part of dst that the block
- * does not use, see ENC_REC_AT: a block that does not fit with them is matched
- * again without them, without deltas.
- */
-#define LIT_REC 6U
-
 /* level 3's literals, see seqlz_compress_literals.c */
-unsigned int seqlz_delta_literals(const u8 *recs, const u8 *recs_end,
-				  const u8 *block, u8 *deltas);
-unsigned int seqlz_code_own(u8 *d, unsigned int len, unsigned int dst_cap,
-			    struct seqlz_state *st, unsigned int delta);
+u8 *seqlz_code_own(u8 *d, unsigned int n_literals, u8 *refs,
+		   struct seqlz_state *st);
 #endif /* SEQLZ_LEVELS >= 3 */
 
 #endif

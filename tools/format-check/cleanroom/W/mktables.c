@@ -54,8 +54,8 @@ static const struct tab tabs[] = {
     {"TOK", "TOK.bin", "d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289", 3073, 1},
     {"LL",  "LL.bin",  "ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16", 24, 1},
     {"ML",  "ML.bin",  "7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1", 24, 1},
-    {"LIT", "LIT.bin", "3ce6049c8aeaabb14c1c3367cfdea5ebcc7205d10543d926f65ebfd227904abc", 2048, 8},
-    {"OWN", "OWN.bin", "aa8047c4dd477237393dae05266f7d365040c2fa1831a19bbdd80d37e3b9103e", 19, 1},
+    {"LIT", "LIT.bin", "fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29", 2048, 8},
+    {"OWN", "OWN.bin", "13954dba48432099ee6eeefd396197467982818509ea44e362494aa733a0e47c", 19, 1},
 };
 
 int main(int argc, char **argv) {

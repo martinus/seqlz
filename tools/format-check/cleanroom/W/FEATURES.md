@@ -18,7 +18,7 @@ pick it in `cr_write()` (cr.c), and the name under which `cr-gen` counts it.
 The writer simulates the decoder while it writes, so each choice is taken only among the values that
 keep the block valid: it never needs to undo one, and any choice bytes give a valid block.
 
-Order of the choices: layout, code, `e`, `dt`; a block's own table; three per-block choices that
+Order of the choices: layout, code, `e`; a block's own table; three per-block choices that
 shape the sequences (below); then for each sequence: whether it is the last one, `ll`, each literal,
 class, offset, `ml`, escape; the literals of the last sequence; `w`.
 
@@ -30,7 +30,6 @@ class, offset, `ml`, escape; the literals of the last sequence; `w`.
 | coded literals | `pick(2) = 1` | `layout.coded` |
 | `code` 0 to 8: fixed literal table 0 to 7, or a block's own table | `pick(9)` | `code.0` .. `code.8` |
 | `e = 0` or `e = 1`, literals as they are or as deltas (*Literals as deltas*) | `pick(2)` | `e.0`, `e.1` |
-| `dt` 1, 2, 3 | `1 + pick(3)` | `dt.1` .. `dt.3` |
 | `w` 5 to 12, any from the smallest that holds every `s[j]` (at least 5) up to 12 | `wmin + pick(13 - wmin)`, picked last, when the stream sizes are known | `w.5` .. `w.12`, `w.above-smallest` |
 | `n`, the number of literals, 1 to 4092 or 4096 | follows from the sequences: the sum of their `ll` and the last sequence's literals | |
 | streams with no literals (`n < 8`), `s[j] = 0` | follows from `n` | `coded.empty-streams` |
@@ -98,8 +97,8 @@ The token itself follows from `ll`, `ml` and the class. All 3072 tokens are reac
 | --- | --- | --- |
 | each raw literal, 0 to 255 | `pick(256)` | |
 | each coded literal: its symbol in the table, any of the 256 of a fixed table or any byte value with a code of a block's own table | `pick(256)`, or `pick(m)` among the `m` byte values with a code | `literal-code-length.1` .. `.10` (the length of its code) |
-| with `e = 1`: the stored symbol is picked, the block's byte follows | as above | `delta.before-x-as-is` (`p < x`), `delta.added` |
-| `dt = 3`: `x` = 4 (`last` 1 or 2), 6 (`last = 3`), `last` | follows from the offsets | `dt3-x.4`, `dt3-x.6`, `dt3-x.last` |
+| with `e = 1`: the stored symbol is picked, the block's byte follows | as above | `delta.start-as-is` (the first 16 of a sequence that starts before byte 8), `delta.undone` |
+| with `e = 1`: `x` is `last`, a multiple of 8, or 8 | follows from the offsets | `x.last`, `x.8` |
 
 ## A block's own literal table (*A block's own literal table*)
 

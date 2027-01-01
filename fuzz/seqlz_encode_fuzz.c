@@ -7,7 +7,7 @@
  *
  * Byte 0: bit 0 lets the last sequence's literals fill the page, bits 1 and 2 pick the level, 1 plus
  * their value mod SEQLZ_LEVEL_MAX, bit 3 gives seqlz_encode() the page, where the sequences make one,
- * for level 3's deltas, and bit 4 makes the literals grow by one every 4, which deltas code well. Then
+ * for the deltas of levels 2 and 3, and bit 4 makes the literals grow by one every 4, which deltas code well. Then
  * 4 bytes per sequence: the literals, the match, and two bytes for the offset, each taken as it is.
  */
 #include <stdint.h>

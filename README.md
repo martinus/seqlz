@@ -148,11 +148,9 @@ What the levels do:
 - **`seqlz-1`**: a greedy matcher, the literals as they are.
 - **`seqlz-2`**: the same, and the literals coded with the best of 8 fixed literal tables for the
   page, in 8 streams that the decoder decodes side by side ([coding the
-  literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)).
-- **`seqlz-3`**: the same matcher, a page gets a literal table of its own where that saves 32 bytes,
-  and the literals are stored as deltas to the byte 4 or 8 before, or to the byte at the last
-  match's offset, where that codes them in fewer bits ([the
-  deltas](https://martin.ankerl.com/seqlz/#ch-header--deltas)).
+  literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)). Where that takes fewer bits, their
+  deltas are coded instead, the exclusive or with the byte 8 before or at the last match's offset.
+- **`seqlz-3`**: the same, and a page gets a literal table of its own where that saves 32 bytes.
 
 Why each choice, with what it was measured at: the book's chapter [Why seqlz is shaped this
 way](https://martin.ankerl.com/seqlz/#ch-decisions).

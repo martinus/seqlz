@@ -1,12 +1,12 @@
-lib/seqlz: add level 3, literals as deltas and a table of the block's own
+lib/seqlz: add level 3, a literal table of the block's own
 
 CHANGELOG: Martin writes it. Problem, change, measured result; short.
 Facts for it, 22 December 2026:
 
 - Problem: zstd level 3 still stores less than level 2.
-- Change: the literals can be stored as the difference to the byte 4 or 8
-  before or at the last offset, and coded with a Huffman table of the block's
-  own, where that saves more.
+- Change: the literals or their deltas can be coded with a Huffman table of the
+  block's own, where that saves more.
+- The result below is from before level 2 had the deltas, measure it again.
 - Result, same VM and pages: 25.0% of the page and 11.50 us per page written,
   zstd level 3 25.3% and 20.09. On the two desktop dumps alone zstd takes 0.3%
   and 2.3% less memory than level 3.

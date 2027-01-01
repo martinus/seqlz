@@ -18,8 +18,8 @@
  * literals go to the front of dst, after the u16 of the header. The bitstream
  * goes to the back of dst and grows down toward the literals: how many literals
  * there are is known only at the end. encoder_finish() copies the bitstream,
- * the right way round, to right after the literals. A block that does not fit
- * is an error, and encoder_finish() returns 0.
+ * the right way round, to right after the literals. Whether the block fits,
+ * encoder_failed() says before that.
  */
 struct seqlz_encoder {
 	u64 acc; /* the bits not yet written, the newest in the low bits */
@@ -28,12 +28,6 @@ struct seqlz_encoder {
 	u8 *lit; /* where the next literal goes */
 	const u8 *src_end; /* copies of 16 literals may read up to here */
 	unsigned int last; /* the offset of the sequence before, class 0 */
-#if SEQLZ_LEVELS >= 3
-	/* at SEQLZ_LEVEL_OWN: the records of the literals, see LIT_REC */
-	bool rec; /* whether this block has records */
-	unsigned int pos; /* where the next sequence starts, for the records */
-	u8 *recs; /* where the next record goes */
-#endif
 };
 
 /*
@@ -44,7 +38,7 @@ struct seqlz_encoder {
  * accumulator below), the second writes 8 bytes below that. 16 + 15 bytes fit
  * into ENC_ROOM. Before each sequence, encode_seq() checks that its literals
  * and ENC_ROOM bytes more are free between the literals and the bitstream. A
- * block that does not fit stops writing there, and encoder_finish() returns 0.
+ * block that does not fit stops writing there, see encoder_failed().
  */
 #define ENC_ROOM 32U
 
@@ -69,7 +63,7 @@ static_assert(16U + (7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS) / 8U + 8U <=
  * and offset take at most SEQLZ_SEQ_BITS, 31 bits, also with an escaped token.
  * One with length values covers 19 bytes or more, for ll >= 15 or ml >= 35,
  * and 4 * 31 bits are more than its token, offset and two length values take.
- * The last sequence has no bits. So a block without records never fails with
+ * The last sequence has no bits. So a block never fails with
  * two pages of dst: its literals and bitstream leave more than ENC_ROOM bytes.
  */
 /* the largest bitstream: SEQLZ_SEQ_BITS for every 4 bytes of the block */
@@ -157,50 +151,56 @@ static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
 static const u16 enc_class[8] = { ENC_CLASS(0), ENC_CLASS(1), ENC_CLASS(2),
 				  ENC_CLASS(3), ENC_CLASS(4), ENC_CLASS(5) };
 
+#if SEQLZ_LEVELS >= 2
+/*
+ * The bytes that the literals' deltas are to, see seqlz_delta_dist(), go this
+ * far behind the literals in dst. More than ENC_REF_MAX literals go over them,
+ * see seqlz_code_page() for what such a block gets instead.
+ */
+#define ENC_REF_AT (SEQLZ_BLOCK_SIZE - 256U)
+#define ENC_REF_MAX (ENC_REF_AT - 16U)
+/*
+ * They stay below the bitstream without a check. A token and its offset have at
+ * most SEQLZ_SEQ_BITS, fewer than the 4 bytes of the shortest match, and a long
+ * match has more bytes than the bits of its length value. Only the length value
+ * of SEQLZ_LL_CAP or more literals can make a sequence's bits more than its
+ * match: by at most 7 in 19 bytes of the block, or 7 and 4 extra bits in 35,
+ * and so on. So the literals and the bitstream have at most ENC_EXCESS bytes
+ * more than the block.
+ */
+#define ENC_EXCESS (SEQLZ_BLOCK_SIZE / 19U * 7U / 8U + 1U)
+static_assert(SEQLZ_SEQ_BITS < 8U * SEQLZ_MIN_MATCH && SEQLZ_LL_CAP == 15U &&
+		      SEQLZ_MAX_BITS <= 8U,
+	      "ENC_EXCESS counts with these");
+static_assert(SEQLZ_HEADER + ENC_REF_AT + SEQLZ_BLOCK_SIZE + ENC_EXCESS + 16U <=
+		      SEQLZ_COMPRESS_BOUND,
+	      "the references stay below the bitstream");
+#endif
+
 /*
  * Writes one sequence: its literals from in, then its token, offset and length
  * values. ml is 0 for the last sequence, which has only its literals. With
- * with_rec, the sequence gets the record of its literals if e->rec is set, see
- * LIT_REC. The levels below SEQLZ_LEVEL_OWN pass a constant false.
+ * with_deltas, the bytes that the deltas of its literals are to, too. Level 1
+ * passes a constant false.
  */
 static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 				       unsigned int ll, unsigned int ml,
-				       unsigned int off, bool with_rec)
+				       unsigned int off, bool with_deltas)
 {
 	unsigned int k = 0, tlen, raw_bits, cls, class_bits;
-	/* what must stay below the bitstream, and the bytes it gets */
-	const u8 *top = e->lit;
-	unsigned int need = ll;
 	u32 code;
-#if SEQLZ_LEVELS >= 3
-	unsigned int n_rec = 0;
-
-	if (with_rec && e->rec) {
-		n_rec = ll ? LIT_REC : 0;
-		top = e->recs;
-		need = n_rec;
-	}
+#if SEQLZ_LEVELS >= 2
+	const u8 *ref = with_deltas ? in - seqlz_delta_dist(e->last) : NULL;
 #endif
 
 	/*
 	 * The block does not fit: no more writes. With p at lit, every later
-	 * sequence ends here too, and encoder_finish() sees it. Signed: lit is
-	 * below the records.
+	 * sequence ends here too, and encoder_failed() sees it.
 	 */
-	if (e->p - top < (long)(need + ENC_ROOM)) {
+	if ((unsigned long)(e->p - e->lit) < ll + ENC_ROOM) {
 		e->p = e->lit;
 		return;
 	}
-#if SEQLZ_LEVELS >= 3
-	if (n_rec) {
-		put_unaligned_le16((u16)e->pos, e->recs);
-		put_unaligned_le16((u16)ll, e->recs + 2);
-		put_unaligned_le16((u16)e->last, e->recs + 4);
-		e->recs += LIT_REC;
-	}
-	if (with_rec)
-		e->pos += ll + ml;
-#endif
 	/*
 	 * The literals, 16 bytes at a time as long as the input has 16 bytes
 	 * more; dst has room for what goes past ll. Few sequences have more
@@ -208,14 +208,33 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 	 */
 	if (e->src_end - in >= 16) {
 		__builtin_memcpy(e->lit, in, 16);
+#if SEQLZ_LEVELS >= 2
+		if (with_deltas) {
+			if (e->src_end - in <= SEQLZ_BLOCK_SIZE - 8)
+				__builtin_memcpy(e->lit + ENC_REF_AT, ref, 16);
+			else
+				memset(e->lit + ENC_REF_AT, 0, 16);
+		}
+#endif
 		k = 16;
 	}
 	if (k < ll) {
 		for (; k < ll && (unsigned int)(e->src_end - in) >= k + 16U;
-		     k += 16)
+		     k += 16) {
 			__builtin_memcpy(e->lit + k, in + k, 16);
-		for (; k < ll; k++)
+#if SEQLZ_LEVELS >= 2
+			if (with_deltas)
+				__builtin_memcpy(e->lit + ENC_REF_AT + k,
+						 ref + k, 16);
+#endif
+		}
+		for (; k < ll; k++) {
 			e->lit[k] = in[k];
+#if SEQLZ_LEVELS >= 2
+			if (with_deltas)
+				e->lit[ENC_REF_AT + k] = ref[k];
+#endif
+		}
 	}
 	e->lit += ll;
 
@@ -244,18 +263,6 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 	e->last = off;
 }
 
-#if SEQLZ_LEVELS >= 3
-/*
- * At SEQLZ_LEVEL_OWN each sequence with literals also has a record, see
- * LIT_REC. The records start at ENC_REC_AT in dst, behind the most literals a
- * block has and the 16 bytes a copy writes past them. They grow up toward the
- * bitstream, which comes down toward them; encode_seq() checks that the record
- * and ENC_ROOM bytes more are free below the bitstream. Where they do not both
- * fit, or dst ends before ENC_REC_AT, compress_own() writes no records.
- */
-#define ENC_REC_AT (SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + 16U)
-#endif
-
 static __always_inline void encoder_init(struct seqlz_encoder *e, u8 *d,
 					 unsigned int dst_cap,
 					 const u8 *src_end)
@@ -266,22 +273,24 @@ static __always_inline void encoder_init(struct seqlz_encoder *e, u8 *d,
 				     .last = 1 };
 }
 
+/* whether the block did not fit, see encode_seq() */
+static __always_inline bool encoder_failed(const struct seqlz_encoder *e)
+{
+	return e->p == e->lit;
+}
+
 /*
- * Writes the u16, and copies the bitstream from the back of dst to right after
- * the literals, the right way round. Returns the length of the block, or 0 if
- * it did not fit into the dst_cap bytes at d.
+ * Copies the bitstream from the back of dst, dst_cap bytes at d, to out, the end
+ * of the block's literals, the right way round. Returns the length of the block.
  */
 static unsigned int encoder_finish(struct seqlz_encoder *e, u8 *d,
-				   unsigned int dst_cap)
+				   unsigned int dst_cap, u8 *out)
 {
-	u8 *end = d + dst_cap, *out = e->lit;
+	u8 *end = d + dst_cap;
 	const u8 *in;
-	unsigned int n_lit = (unsigned int)(e->lit - (d + SEQLZ_HEADER));
 	unsigned int k = 0;
 	unsigned int bytes;
 
-	if (e->p == e->lit)
-		return 0;
 	/*
 	 * Every sequence with a match ends with enc_flush(), which already
 	 * wrote the bits left over on top of the byte below p, zeros below
@@ -291,7 +300,6 @@ static unsigned int encoder_finish(struct seqlz_encoder *e, u8 *d,
 		e->p--;
 	in = e->p;
 	bytes = (unsigned int)(end - in);
-	put_unaligned_le16((u16)n_lit, d);
 	/*
 	 * Byte k of the bitstream is at end - 1 - k. 8 bytes at a time while
 	 * the copy does not overlap them, else in place: only a block that
@@ -314,7 +322,57 @@ static unsigned int encoder_finish(struct seqlz_encoder *e, u8 *d,
 		}
 		memmove(out, in, bytes);
 	}
-	return SEQLZ_HEADER + n_lit + bytes;
+	return (unsigned int)(out - d) + bytes;
 }
+
+/* writes the u16 of a block with the raw literals up to lit, and returns lit */
+static __always_inline u8 *raw_literals(u8 *d, u8 *lit)
+{
+	put_unaligned_le16((u16)(lit - (d + SEQLZ_HEADER)), d);
+	return lit;
+}
+
+#if SEQLZ_LEVELS >= 2
+/*
+ * The raw literals in d up to lit, coded as the level says where that pays. refs
+ * has the bytes that their deltas are to, or is NULL. Returns their end.
+ */
+static noinline u8 *code_literals(u8 *d, u8 *lit, u8 *refs,
+				  struct seqlz_state *st, unsigned int level)
+{
+	const unsigned int n = (unsigned int)(lit - (d + SEQLZ_HEADER));
+	u8 *out;
+
+#if SEQLZ_LEVELS >= 3
+	if (level >= SEQLZ_LEVEL_OWN)
+		out = seqlz_code_own(d, n, refs, st);
+	else
+#endif
+		out = seqlz_code_literals(d, n, refs, st->slots);
+	return out ? out : raw_literals(d, lit);
+}
+
+/*
+ * Codes the literals of the block src, whose encoder wrote the bytes that the
+ * deltas are to, and finishes it in d, SEQLZ_COMPRESS_BOUND bytes. Returns its
+ * length.
+ */
+static __always_inline unsigned int encoder_finish_refs(struct seqlz_encoder *e,
+							const u8 *src, u8 *d,
+							struct seqlz_state *st,
+							unsigned int level)
+{
+	u8 *refs = d + SEQLZ_HEADER + ENC_REF_AT, *out;
+
+	if (e->lit > d + SEQLZ_HEADER + ENC_REF_MAX) {
+		out = seqlz_code_page(d, src, st->slots);
+		if (out)
+			return (unsigned int)(out - d);
+		refs = NULL;
+	}
+	out = code_literals(d, e->lit, refs, st, level);
+	return encoder_finish(e, d, SEQLZ_COMPRESS_BOUND, out);
+}
+#endif
 
 #endif

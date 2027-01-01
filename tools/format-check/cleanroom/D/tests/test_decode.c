@@ -153,7 +153,7 @@ static void put_seq(bw *w, const seq *s)
 
 /* The output of a valid block, as "Decoding" and "Literals as deltas" say. stored[] are the n
  * literals as stored (with e = 1: as deltas). Returns -1 if the sequences are not valid. */
-static int simulate(const seq *s, int nseq, const unsigned char *stored, unsigned n, int e, int dt,
+static int simulate(const seq *s, int nseq, const unsigned char *stored, unsigned n, int e,
                     unsigned char *out)
 {
     unsigned used = 0, o = 0, last = 1;
@@ -161,9 +161,9 @@ static int simulate(const seq *s, int nseq, const unsigned char *stored, unsigne
         unsigned ll = i < nseq ? s[i].ll : n - used;
         if (ll > n - used || ll > BLOCK - o)
             return -1;
-        unsigned x = dt == 1 ? 4 : dt == 2 ? 8 : (last * ((4 + last - 1) / last));
+        unsigned x = last % 8 == 0 ? last : 8, as_is = e ? (o < 8 ? o + 16 : 0) : BLOCK;
         for (unsigned k = 0; k < ll; k++, o++, used++)
-            out[o] = (unsigned char)(stored[used] + (e && o >= x ? out[o - x] : 0));
+            out[o] = (unsigned char)(stored[used] ^ (o >= as_is ? out[o - x] : 0));
         if (i == nseq)
             return (o == BLOCK && used == n) ? 0 : -1;
         unsigned off = s[i].cls == 0 ? last : s[i].off;
@@ -180,7 +180,7 @@ static int simulate(const seq *s, int nseq, const unsigned char *stored, unsigne
 typedef struct {
     int coded;
     unsigned code;         /* 0..15 */
-    unsigned e, dt;
+    unsigned e;
     unsigned w;            /* 0: the smallest that holds the sizes, at least 5 */
     const unsigned char *own_lens; /* code 8: the lengths of the own table, 256 bytes */
     const char *own_bits;  /* code 8: if set, the table's description as bits instead */
@@ -283,8 +283,6 @@ static size_t build(const opts *op, const seq *s, int nseq, const unsigned char 
         dst[1] = (unsigned char)((hn >> 8) | 0x80);
         dst[2] = (unsigned char)((op->code & 15) | ((w - 5) << 4) | (op->e << 7));
         len = 3;
-        if (op->e)
-            dst[len++] = (unsigned char)op->dt;
         /* S, little endian, s[j] at bits j*w */
         memset(dst + len, 0, w);
         for (unsigned j = 0; j < 8; j++)
@@ -335,7 +333,7 @@ static void roundtrip(const char *what, const opts *op, const seq *s, int nseq,
                       const unsigned char *stored, unsigned n)
 {
     static unsigned char blk[20000], want[BLOCK];
-    if (simulate(s, nseq, stored, n, (int)op->e, (int)op->dt, want)) {
+    if (simulate(s, nseq, stored, n, (int)op->e, want)) {
         printf("test bug: %s is not valid\n", what);
         exit(2);
     }
@@ -462,17 +460,6 @@ static void test_header(void)
         char name[64];
         snprintf(name, sizeof name, "coded, code %u", code);
         expect_invalid(name, blk, len);
-    }
-
-    /* dt */
-    for (unsigned dt = 0; dt < 256; dt++) {
-        o = coded(1);
-        o.e = 1;
-        o.dt = dt;
-        len = build(&o, NULL, 0, lits, BLOCK, blk);
-        unsigned char out2[BLOCK];
-        int r = decode(blk, len, out2);
-        CHECK((r == 0) == (dt >= 1 && dt <= 3), "dt %u gives %d", dt, r);
     }
 
     /* w: the sizes with a larger w than needed are fine; every w from 5 to 12 */
@@ -629,8 +616,7 @@ static void test_own_table(void)
         roundtrip("own table lengths 1 to 10", &o, NULL, 0, lits, BLOCK);
         /* with deltas */
         o.e = 1;
-        o.dt = 2;
-        roundtrip("own table lengths 1 to 10, dt 2", &o, NULL, 0, lits, BLOCK);
+        roundtrip("own table lengths 1 to 10, deltas", &o, NULL, 0, lits, BLOCK);
     }
     o = coded(8);
     for (int i = 0; i < BLOCK; i++)
@@ -947,71 +933,49 @@ static void test_tokens(void)
 static void test_deltas(void)
 {
     static unsigned char stored[BLOCK], want[BLOCK];
-
-    /* dt 1: x = 4, all stored 1: out[p] = 1 + p div 4 (mod 256) */
-    memset(stored, 1, BLOCK);
-    for (int p = 0; p < BLOCK; p++)
-        want[p] = (unsigned char)(1 + p / 4);
     static unsigned char blk[20000];
     opts o = coded(0);
-    o.e = 1;
-    o.dt = 1;
-    size_t len = build(&o, NULL, 0, stored, BLOCK, blk);
-    expect_valid("deltas dt 1", blk, len, want);
 
-    /* dt 2: x = 8 */
+    /* no match, last is 1: x = 8, all stored 1, the first 16 are as they are */
+    memset(stored, 1, BLOCK);
     for (int p = 0; p < BLOCK; p++)
-        want[p] = (unsigned char)(1 + p / 8);
-    o.dt = 2;
-    len = build(&o, NULL, 0, stored, BLOCK, blk);
-    expect_valid("deltas dt 2", blk, len, want);
+        want[p] = p < 16 || (p / 8) % 2;
+    o.e = 1;
+    size_t len = build(&o, NULL, 0, stored, BLOCK, blk);
+    expect_valid("deltas without a match", blk, len, want);
 
-    /* dt 3: x from `last`, worked out by hand */
+    /* x from `last`, worked out by hand */
     {
         unsigned char st[BLOCK];
         memset(st, 0, sizeof st);
-        unsigned char a[] = {10, 20, 30, 40, 1, 1, 1, 1, 5, 5};
+        unsigned char a[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 32, 32, 32, 5, 5};
         memcpy(st, a, sizeof a);
-        seq s[] = {{8, 4, 3, 2, 0, 0}, {2, 4, 2, 1, 0, 0}};
-        unsigned char w[18] = {10, 20, 30, 40, 11, 21, 31, 41, /* x = 4 (last 1) */
-                               21, 31, 41, 21,                 /* match off 3 */
-                               36, 46,                         /* x = 6 (last 3): 5+31, 5+41 */
-                               36, 46, 36, 46};                /* match off 2 */
-        memcpy(want, w, 18);
-        for (int p = 18; p < BLOCK; p++)
-            want[p] = want[p - 4]; /* last sequence: x = 4 (last 2), stored 0 */
+        seq s[] = {{20, 4, 16, 2, 0, 0}, {2, 4, 3, 2, 0, 0}};
+        unsigned char w[30] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                               41, 42, 43, 44, /* x = 8 (last 1): 32^9, 32^10, 32^11, 32^12 */
+                               5, 6, 7, 8,     /* match off 16 */
+                               12, 15,         /* x = 16 (last 16): 5^9, 5^10 */
+                               8, 12, 15, 8};  /* match off 3 */
+        memcpy(want, w, 30);
+        for (int p = 30; p < BLOCK; p++)
+            want[p] = want[p - 8]; /* last sequence: x = 8 (last 3), stored 0 */
         o = coded(0);
         o.e = 1;
-        o.dt = 3;
         len = build(&o, s, 2, st, BLOCK - 8, blk);
-        expect_valid("deltas dt 3 by hand", blk, len, want);
+        expect_valid("deltas by hand", blk, len, want);
         unsigned char got[BLOCK];
-        CHECK(simulate(s, 2, st, BLOCK - 8, 1, 3, got) == 0 && memcmp(got, want, BLOCK) == 0,
-              "simulate agrees with dt 3 by hand");
-        /* the same block as dt 1: the second sequence's literals use x = 4 */
-        o.dt = 1;
-        want[12] = 5 + want[8];
-        want[13] = 5 + want[9];
-        len = build(&o, s, 2, st, BLOCK - 8, blk);
-        unsigned char got1[BLOCK];
-        CHECK(decode(blk, len, got1) == 0 && got1[12] == (unsigned char)(5 + 21) &&
-                  got1[13] == (unsigned char)(5 + 31),
-              "dt 1 with the same sequences");
+        CHECK(simulate(s, 2, st, BLOCK - 8, 1, got) == 0 && memcmp(got, want, BLOCK) == 0,
+              "simulate agrees with the deltas by hand");
     }
-    /* dt 3 with last 5 (x = 5) and last 300 (x = 300: literals before byte 300 as they are) */
+    /* last 5, 8 and 296, from a sequence that starts before byte 8 on */
     {
         unsigned char st[BLOCK];
         for (int i = 0; i < BLOCK; i++)
             st[i] = (unsigned char)(i % 7);
-        seq s[] = {{10, 4, 5, 2, 0, 0}, {6, 300, 4, 2, 0, 0}, {3, 4, 300, 3, 0, 0}, {7, 9, 0, 0, 0, 0}};
+        seq s[] = {{10, 4, 5, 2, 0, 0}, {6, 300, 8, 2, 0, 0}, {3, 4, 296, 3, 0, 0}, {7, 9, 0, 0, 0, 0}};
         o = coded(1);
         o.e = 1;
-        o.dt = 3;
-        roundtrip("deltas dt 3, last 5, 4, 300", &o, s, 4, st, BLOCK - 317);
-        o.dt = 1;
-        roundtrip("deltas dt 1, same sequences", &o, s, 4, st, BLOCK - 317);
-        o.dt = 2;
-        roundtrip("deltas dt 2, same sequences", &o, s, 4, st, BLOCK - 317);
+        roundtrip("deltas, last 5, 8, 296", &o, s, 4, st, BLOCK - 317);
     }
     /* raw literals have no deltas: the same bytes as raw give the bytes as they are */
     {
@@ -1070,10 +1034,8 @@ static void random_lens(unsigned char *lens)
 static unsigned make_random(seq *s, int *nseq, unsigned char *stored, opts *o, unsigned char *lens)
 {
     *o = rnd(3) ? coded(rnd(9)) : raw();
-    if (o->coded && rnd(2)) {
+    if (o->coded && rnd(2))
         o->e = 1;
-        o->dt = 1 + rnd(3);
-    }
     if (o->coded && o->code == 8) {
         random_lens(lens);
         o->own_lens = lens;
@@ -1174,7 +1136,7 @@ static void test_random(int count, double *blocks_per_sec)
         int ns;
         opts o;
         unsigned n = make_random(s, &ns, stored, &o, lens);
-        if (simulate(s, ns, stored, n, (int)o.e, (int)o.dt, want)) {
+        if (simulate(s, ns, stored, n, (int)o.e, want)) {
             printf("test bug: random block not valid\n");
             exit(2);
         }
@@ -1182,8 +1144,8 @@ static void test_random(int count, double *blocks_per_sec)
         int r = decode(blk, len, got);
         if (r != 0 || memcmp(got, want, BLOCK)) {
             if (bad++ < 5)
-                printf("FAIL random block %d: r=%d coded=%d code=%u e=%u dt=%u n=%u ns=%d\n", it, r,
-                       o.coded, o.code, o.e, o.dt, n, ns);
+                printf("FAIL random block %d: r=%d coded=%d code=%u e=%u n=%u ns=%d\n", it, r,
+                       o.coded, o.code, o.e, n, ns);
         }
         if (nkeep < 64) {
             memcpy(keep[nkeep], blk, len);

@@ -144,19 +144,15 @@ def decode(block, tables):
         raise Invalid
     h = block[0] | block[1] << 8
     n = h & 0x7FFF
-    dt = 0
+    e = 0
     if h & 0x8000:
         t = block[2] if len(block) > 2 else 0
         w, code, e = 5 + (t >> 4 & 7), t & 15, t >> 7
-        if len(block) < 3 + w + e or code > 8 or n > size:
+        if len(block) < 3 + w or code > 8 or n > size:
             raise Invalid
-        if e:
-            dt = block[3]
-            if dt not in (1, 2, 3):
-                raise Invalid
-        codes, d = own_table(block, 3 + w + e, own_codes) if code == 8 else (lit_codes[code], 0)
-        sizes = int.from_bytes(block[3 + e : 3 + e + w], "little")
-        start = [3 + w + e + d]
+        codes, d = own_table(block, 3 + w, own_codes) if code == 8 else (lit_codes[code], 0)
+        sizes = int.from_bytes(block[3 : 3 + w], "little")
+        start = [3 + w + d]
         for j in range(8):
             start.append(start[-1] + (sizes >> (j * w) & ((1 << w) - 1)))
         if start[8] > len(block):
@@ -185,15 +181,14 @@ def decode(block, tables):
     out, used, last = bytearray(), 0, 1
 
     def copy(k):
-        """the next k literals to out, deltas added back as "Literals as deltas" says"""
+        """the next k literals to out, deltas undone as "Literals as deltas" says"""
         nonlocal used
+        q = len(out)
+        x = last if last % 8 == 0 else 8
         for i in range(k):
             b, p = lits[used + i], len(out)
-            x = {1: 4, 2: 8, 3: last}.get(dt, 0)
-            while 0 < x < 4:  # the smallest multiple of last that is 4 or more
-                x += last
-            if dt and p >= x:
-                b = (b + out[p - x]) & 255
+            if e and not (q < 8 and p < q + 16):
+                b ^= out[p - x]
             out.append(b)
         used += k
 

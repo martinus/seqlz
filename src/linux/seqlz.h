@@ -51,9 +51,9 @@
 
 /*
  * The levels of seqlz_compress(), from the fastest to the smallest blocks: 1
- * keeps the literals as they are, 2 Huffman codes them where that saves
- * enough, 3 can also store the literals as their difference to an earlier byte
- * and codes them with a table of the block's own where that saves more.
+ * keeps the literals as they are, 2 Huffman codes them, or their exclusive or
+ * with an earlier byte, where that saves enough, 3 also with a table of the
+ * block's own where that saves more.
  */
 #define SEQLZ_LEVEL_MIN 1
 #if SEQLZ_LEVELS >= 2
@@ -98,9 +98,9 @@ int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
  * but none of an earlier block that @wrkmem still has.
  *
  * @dst may be a page that others write to at the same time, e.g. the buffer of
- * a read with O_DIRECT: the decoder reads back from it only the bytes that a
- * match or a delta copies. They can then be wrong, but the return value and
- * the memory it reads and writes stay the same. @src may be such a page too, as
+ * a read with O_DIRECT: the decoder reads back from it only literals and the
+ * bytes that a match or a delta copies. They can then be wrong, but the return
+ * value and the memory it reads and writes stay the same. @src may be such a page too, as
  * for a page that zram has written back compressed: then the block and the
  * return value can be wrong.
  *

@@ -168,13 +168,13 @@ struct seqlz_lengths {
 static_assert(SEQLZ_LIT_STREAMS == 8U,
 	      "the literal coder is written out for 8 streams");
 /*
- * The header of a block with coded literals, 3 + w bytes, one more with deltas:
- * the u16 of every block, then byte 2, with the literals' code in bits 0 to 3,
- * w - SEQLZ_SIZE_BITS_MIN in bits 4 to 6 and in bit 7 whether the literals are
- * deltas, then with deltas their byte, see SEQLZ_LIT_DELTA_AT, then the sizes
- * of the 8 streams in bytes, w bits each, lowest bit first. The code is one of
- * the SEQLZ_LIT_SETS fixed tables, or SEQLZ_LIT_OWN; codes above it are
- * invalid. The decoder needs the sizes to know where each stream starts.
+ * The header of a block with coded literals, 3 + w bytes: the u16 of every
+ * block, then byte 2, with the literals' code in bits 0 to 3, w -
+ * SEQLZ_SIZE_BITS_MIN in bits 4 to 6 and in bit 7 whether the literals are
+ * deltas, see seqlz_delta_dist(), then the sizes of the 8 streams in bytes, w
+ * bits each, lowest bit first. The code is one of the SEQLZ_LIT_SETS fixed
+ * tables, or SEQLZ_LIT_OWN; codes above it are invalid. The decoder needs the
+ * sizes to know where each stream starts.
  *
  * w is the fewest bits that hold the largest size, but at least 5. A stream
  * holds every 8th literal of at most 10 bits, at most 640 bytes in a 4 KiB
@@ -193,33 +193,28 @@ static_assert((SEQLZ_LIT_SETS == 8U && SEQLZ_LIT_CODE_MASK == 15U &&
 static_assert((SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN == 7U &&
 	       SEQLZ_LIT_DELTA_AT - SEQLZ_LIT_WIDTH_AT == 3),
 	      "byte 2 has 3 bits for the width");
-#if SEQLZ_LEVELS >= 3
 /*
- * With bit 7 of byte 2 set, each literal was coded as its delta to the byte x
- * before it in the block, the literal minus that byte, modulo 256; literals
- * fewer than x bytes from the block's start are as they are. Byte 3, before the
- * stream sizes, says which x:
- *   SEQLZ_DELTA_4:    4
- *   SEQLZ_DELTA_8:    8
- *   SEQLZ_DELTA_LAST: the offset of the sequence before, 1 for the first, or
- *                     the smallest multiple of it that is 4 or more
- * Other values are invalid. Fields of 4 or 8 bytes differ little from the field
- * before, and a literal after a match little from the byte the match would have
- * copied. With x 4 or more, the decoder can add 4 bytes at a time.
+ * With bit 7 of byte 2 set, each literal was coded as its delta, the exclusive
+ * or with the byte seqlz_delta_dist() before it in the block. Where a
+ * sequence's literals start in the block's first 8 bytes, the first 16 of them
+ * are coded as they are.
+ *
+ * The distance is the offset of the sequence before, if that is a multiple of
+ * 8, else 8: a literal after a match differs little from the byte the match
+ * would have copied, if that is at the same place of a field, and a field of 8
+ * bytes differs little from the one before. It is at least 8, so 8 deltas are
+ * made and undone at a time. An offset is never 0: last is 1 at the block's
+ * start, and the decoder refuses a match with offset 0.
  */
-#define SEQLZ_DELTA_4 1U
-#define SEQLZ_DELTA_8 2U
-#define SEQLZ_DELTA_LAST 3U
-/*
- * How far before a literal the byte is that SEQLZ_DELTA_LAST takes its delta
- * to, for the offset last of the sequence before: the smallest multiple of last
- * that is 4 or more
- */
-static inline unsigned int seqlz_delta_last(unsigned int last)
+static inline unsigned int seqlz_delta_dist(unsigned int last)
 {
-	return last < 4U ? (last == 3U ? 6U : 4U) : last;
+	/* a mask, not ?:, which gcc makes a branch: it is hard to predict */
+	const unsigned int far = !(last & 7U);
+
+	return 8U + ((last - 8U) & (0U - far));
 }
 
+#if SEQLZ_LEVELS >= 3
 /*
  * The literals' code SEQLZ_LIT_OWN: a table of the block's own, which follows
  * the stream sizes, before the streams. It is the code length of every byte

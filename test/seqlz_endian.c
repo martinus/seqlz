@@ -103,8 +103,8 @@ static void make_page(unsigned char* p, unsigned int k) {
 
 /*
  * A build with fewer than 3 levels takes the blocks of the levels it lacks for invalid: with
- * SEQLZ_LEVELS=1 coded literals, the top bit of the u16; with 2 a block's own table, literal code 8,
- * and deltas, bit 7 of byte 2. Each such change of a block it wrote must fail to decode.
+ * SEQLZ_LEVELS=1 coded literals, the top bit of the u16; with 2 a block's own table, literal code 8.
+ * Each such change of a block it wrote must fail to decode.
  */
 static unsigned int count_accepted(unsigned char* dst, unsigned int n, unsigned char* out, void* scratch) {
     unsigned int accepted = 0;
@@ -119,15 +119,6 @@ static unsigned int count_accepted(unsigned char* dst, unsigned int n, unsigned 
 
         dst[2] = (unsigned char)((b2 & ~SEQLZ_LIT_CODE_MASK) | SEQLZ_LIT_SETS);
         accepted += seqlz_decompress(dst, n, out, scratch) == 0;
-        /*
-         * deltas as level 3 writes them, the delta's byte after byte 2: the rest of the block is as it
-         * was, and it would decode, to literals that are not the page's
-         */
-        memmove(dst + 4, dst + 3, n - 3);
-        dst[3] = 1; /* SEQLZ_DELTA_4 */
-        dst[2] = (unsigned char)(b2 | 1U << SEQLZ_LIT_DELTA_AT);
-        accepted += seqlz_decompress(dst, n + 1, out, scratch) == 0;
-        memmove(dst + 3, dst + 4, n - 3);
         dst[2] = b2;
     }
 #endif
