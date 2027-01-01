@@ -237,7 +237,7 @@ static int parse_own_table(const unsigned char *src, size_t len, size_t off0,
     /* d = number of bytes the description occupies; trailing bits are 0 */
     d = (b.pos + 7) >> 3;
     if (off0 + d > len)
-        return -1; /* 3 + w + e + d > len; also catches reads past len */
+        return -1; /* 3 + w + d > len; also catches reads past len */
 
     /* bits after the last symbol in its byte must be 0 */
     for (k = b.pos; k < d * 8; k++) {

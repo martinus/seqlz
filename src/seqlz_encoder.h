@@ -284,8 +284,9 @@ static __always_inline bool encoder_failed(const struct seqlz_encoder *e)
 }
 
 /*
- * Copies the bitstream from the back of dst, dst_cap bytes at d, to out, the end
- * of the block's literals, the right way round. Returns the length of the block.
+ * Copies the bitstream from the back of dst, dst_cap bytes at d, to out, the
+ * end of the block's literals, the right way round. Returns the length of the
+ * block.
  */
 static unsigned int encoder_finish(struct seqlz_encoder *e, u8 *d,
 				   unsigned int dst_cap, u8 *out)
@@ -338,8 +339,8 @@ static __always_inline u8 *raw_literals(u8 *d, u8 *lit)
 
 #if SEQLZ_LEVELS >= 2
 /*
- * The raw literals in d up to lit, coded as the level says where that pays. refs
- * has the bytes that their deltas are to, or is NULL. Returns their end.
+ * The raw literals in d up to lit, coded as the level says where that pays.
+ * refs has the bytes that their deltas are to, or is NULL. Returns their end.
  */
 static noinline u8 *code_literals(u8 *d, u8 *lit, u8 *refs,
 				  struct seqlz_state *st, unsigned int level)
@@ -380,8 +381,8 @@ static __always_inline unsigned int encoder_finish_refs(struct seqlz_encoder *e,
 #endif
 
 /*
- * Finishes the block in d, dst_cap bytes, without deltas. Returns its length, or
- * 0 if it did not fit.
+ * Finishes the block in d, dst_cap bytes, without deltas. Returns its length,
+ * or 0 if it did not fit.
  */
 static __always_inline unsigned int
 encoder_finish_block(struct seqlz_encoder *e, u8 *d, unsigned int dst_cap,

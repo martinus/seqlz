@@ -61,7 +61,7 @@ MUTANTS = [
     ("fast path: no delta for 16 literals from byte 8 on", "deltas", D, "\tif (at < SEQLZ_DELTA_FROM) {", "\tif (at <= SEQLZ_DELTA_FROM) {"),
     ("fast path: a delta from byte 7 on", "deltas", D, "\tif (at < SEQLZ_DELTA_FROM) {", "\tif (at < 7U) {"),
     ("a last offset of 4 taken as the distance", "deltas", F, "far = !(last & 7U);", "far = !(last & 3U);"),
-    ("a delta's distance always 8", "deltas", F, "far = !(last & 7U);", "far = !(last | 1U);"),
+    ("a delta's distance always 8", "deltas", F, "far = !(last & 7U);", "far = 0U & last;"),
     ("8 deltas added, not exclusive or", "deltas", D,
      "get_unaligned_le64(src) ^ get_unaligned_le64(p - dist)", "get_unaligned_le64(src) + get_unaligned_le64(p - dist)"),
     ("a run to 257 accepted", "R8c", L,

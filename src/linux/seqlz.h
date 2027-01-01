@@ -101,9 +101,9 @@ int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
  * @dst may be a page that others write to at the same time, e.g. the buffer of
  * a read with O_DIRECT: the decoder reads back from it only literals and the
  * bytes that a match or a delta copies. They can then be wrong, but the return
- * value and the memory it reads and writes stay the same. @src may be such a page too, as
- * for a page that zram has written back compressed: then the block and the
- * return value can be wrong.
+ * value and the memory it reads and writes stay the same. @src may be such a
+ * page too, as for a page that zram has written back compressed: then the block
+ * and the return value can be wrong.
  *
  * Context: Any context. It does not sleep and allocates nothing.
  *

@@ -119,7 +119,7 @@ padding, `d`.
 `cr_write()` returns 0 without writing to `dst` if the block does not fit `cap`. Every block it writes
 fits `CR_MAX_BLOCK` = 5407 bytes:
 
-- header with coded literals: `3 + e + w <= 16` bytes;
+- header with coded literals: `3 + w <= 15` bytes, 16 in the sum below, as it was with the byte for the deltas;
 - a block's own table: at most 256 byte values are described, and each costs at most 8 bits (a length
   symbol has at most 8 bits; a run symbol `k` covers at least `2^(k-1)` byte values for
   `OWN[9 + k] + k - 1` bits, at most 8 per byte value), so `d <= 256`;

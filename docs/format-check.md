@@ -765,7 +765,9 @@ bytes made valid for `seqlz_decompress()` alone; 4 survived, and each is equival
 the literals, which the caller checked; a run to byte value 257 (R8c) fails at the table's end, `b > 256`;
 the own table one byte past `len` (R8e) is read as zeros and fails R9. The miss of the escaped token 3072
 showed a gap of step 6, whose R13 pair now has 3072 too. On 1st January 2027 again, for the decoder of that day,
-without `--fuzz` and with a 32nd mutant, an offset of 0 in the fast path: the same 11 left.
+with 36 mutants, 7 of them on the new rule for the deltas and one with an offset of 0 in the fast path, and
+`--fuzz 60`: 32 found, all those on the deltas by the tests. Left are `n = BLOCK + 1`, the second check of `n > BLOCK`, the run
+to 257, and the escaped token of 3072, for which one minute was too short.
 
 Step 7, `fuzz/afl.sh` at `b308a99`, AFL++ 5.03c with `afl-clang-lto`, 24 instances on a Ryzen 9 7950X,
 6 on each target: a main one, 2 with ASan and UBSan, 2 with CMPLOG and a plain one. From 09:18 to 18:22

@@ -438,7 +438,7 @@ static void test_header(void)
         unsigned char b[8] = {0x00, 0x90, 0x00, 0, 0, 0, 0, 0};
         expect_invalid("coded, len < 3 + w", b, 7);
         unsigned char b2[9] = {0x00, 0x90, 0x80, 1, 0, 0, 0, 0, 0};
-        expect_invalid("coded, len < 3 + w + e", b2, 8);
+        expect_invalid("coded, len < 3 + w", b2, 8);
     }
 
     /* coded, literals only, each fixed table, and n > BLOCK */

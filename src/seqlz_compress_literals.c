@@ -266,7 +266,7 @@ static __always_inline unsigned int
 pick_table(const u8 *literals, const u8 *refs, unsigned int n_literals,
 	   unsigned int step, struct lit_code *c)
 {
-	/* the sampled bits of the literals and of their deltas, see lit_best_set() */
+	/* the sampled bits of the literals and of their deltas */
 	u64 even = 0, odd = 0, deven = 0, dodd = 0;
 	unsigned int k, j, set, bits, coded, delta_coded;
 
@@ -374,9 +374,9 @@ static noinline u8 *code_slots(u8 *d, const u8 *literals, u8 *slots,
  * fixed table, or their deltas, where that saves more than 1/16 of them plus
  * SEQLZ_LIT_CODED_MIN bytes, not counting the header of the coded literals, 8
  * to 15 bytes. Decoding coded literals costs time per byte, so they are coded
- * only where that saves enough. refs has the bytes that the deltas are to, or is
- * NULL, and is overwritten. The slots are in the matcher's state, so a block is
- * coded in any dst it fits into raw. Returns what code_slots() does.
+ * only where that saves enough. refs has the bytes that the deltas are to, or
+ * is NULL, and is overwritten. The slots are in the matcher's state, so a block
+ * is coded in any dst it fits into raw. Returns what code_slots() does.
  */
 u8 *seqlz_code_literals(u8 *d, unsigned int n_literals, u8 *refs, u8 *slots)
 {

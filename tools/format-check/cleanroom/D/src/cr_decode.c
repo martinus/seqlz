@@ -161,7 +161,7 @@ static int read_own_table(const unsigned char *src, size_t len, size_t at, entry
     }
     size_t used = (b.pos + 7) / 8;
     if (used > b.n)
-        return -1;                  /* 3 + w + e + d > len */
+        return -1;                  /* 3 + w + d > len */
     unsigned rest = (unsigned)(8 * used - b.pos);
     if (rest && (src[at + used - 1] & ((1u << rest) - 1)))
         return -1;                  /* bits after the last symbol in its byte are not 0 */
