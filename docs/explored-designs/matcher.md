@@ -740,7 +740,7 @@ the test for a match, one per sequence, and 24% were in `seqlz_match_len()`, whi
 branch: 267 misses, and a write in the kernel VM about 3% faster than without it. On the Mi 9T no difference. Kept, with two smaller changes of the compressor.
 The blocks are the same. The result of all changes together: [the decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept).*
 
-Code: `seqlz_match_len()`, `seqlz_match_block()` in `src/seqlz_match.h`, `encode_seq()`, `enc_class[]`, `copy_more_literals()` in `src/seqlz_encoder.h`.
+Code: `seqlz_match_len()`, `seqlz_match_block()` in `src/seqlz_match.h`, `encode_seq()`, `enc_class[]` in `src/seqlz_encoder.h`.
 
 **The parts**, swap cost of level 2 against `main` `e54659c` in the kernel VM, gcc 16.2.1, Ryzen 9 7950X at 3.6 GHz, p3, p5, zram0-2026-09-24 and
 zram0-2026-10-22, 2 or 3 boots, minus is better. They are from two runs, whose second builds of `main` were within 0.10%:
@@ -748,7 +748,7 @@ zram0-2026-10-22, 2 or 3 boots, minus is better. They are from two runs, whose s
 | | swap cost |
 | --- | ---: |
 | positions as `size_t` in the matcher's loop | -0.29% |
-| the encoder: bits and shift of an offset class in one load, `cnt` as wide as a register, long literal runs in a function of their own | -0.55% |
+| the encoder: bits and shift of an offset class in one load, `cnt` as wide as a register, the loops for more than 16 literals behind one branch | -0.55% |
 | both, and the decoder's changes | -1.18% |
 | and the match length without a branch | -2.94% |
 
@@ -770,5 +770,7 @@ predicted branch runs ahead of them.
 **26 ideas tried by AI agents**, scored with instruction counts and compressed bytes only, as a factor of the estimated swap cost, below 1 is better: a lazy step
 1.012, the longer of both candidates 1.023, one byte back before a match 1.010, no matches of 4 bytes from far away 1.056, short matches priced 1.020, tag bits of the hash in the
 table's entry 1.087, a second candidate 1.015, a hash of 6 bytes 0.8% more bytes, larger steps without a match 1.0003. Only the positions as `size_t`, 0.992, went in.
+
+**`pos < limit` tested once after a match, not twice**, in two forms of the loop: the phone's compiler takes 1.6% and 2.3% more instructions for a write, gcc on x86-64 the same number and 1% more cycles. Not kept.
 
 Not measured: the Pixel 9a.

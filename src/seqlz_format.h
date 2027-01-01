@@ -62,8 +62,7 @@
 #define SEQLZ_BLOCK_BITS 12U
 /*
  * The longest code of a length value: its decode table has 256 entries, 512
- * bytes.
- * A larger table is slower to read cold.
+ * bytes. A larger table is slower to read cold.
  */
 #define SEQLZ_MAX_BITS 8U
 /*
