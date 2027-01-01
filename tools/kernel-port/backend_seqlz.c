@@ -20,7 +20,7 @@ static_assert(PAGE_SIZE == SEQLZ_BLOCK_SIZE);
 /* kmalloc() from its caches, larger would take pages of a higher order */
 static_assert(SEQLZ_MEM_COMPRESS <= KMALLOC_MAX_CACHE_SIZE);
 static_assert(SEQLZ_MEM_DECOMPRESS <= KMALLOC_MAX_CACHE_SIZE);
-/* zcomp_compress() gives two pages at dst, so a block never gets -E2BIG */
+/* zcomp_compress() gives two pages at dst */
 static_assert(SEQLZ_COMPRESS_BOUND <= 2 * PAGE_SIZE);
 
 static void seqlz_release_params(struct zcomp_params *params)
@@ -33,12 +33,9 @@ static int seqlz_setup_params(struct zcomp_params *params)
 		pr_err("dictionary is not supported\n");
 		return -EOPNOTSUPP;
 	}
-	if (params->level == ZCOMP_PARAM_NOT_SET)
-		params->level = SEQLZ_LEVEL_DEFAULT;
-	if (params->level < SEQLZ_LEVEL_MIN ||
-	    params->level > SEQLZ_LEVEL_MAX) {
-		pr_err("invalid compression level %d\n", params->level);
-		return -EINVAL;
+	if (params->level != ZCOMP_PARAM_NOT_SET) {
+		pr_err("compression level is not supported\n");
+		return -EOPNOTSUPP;
 	}
 	return 0;
 }
@@ -51,12 +48,9 @@ static int seqlz_create_cctx(struct zcomp_params *params,
 	return ctx->context ? 0 : -ENOMEM;
 }
 
-/* level 1 decompresses without work memory, its pages have no coded literals */
 static int seqlz_create_dctx(struct zcomp_params *params,
 			     struct zcomp_ctx *ctx)
 {
-	if (params->level == SEQLZ_LEVEL_MIN)
-		return 0;
 	ctx->context = kzalloc(SEQLZ_MEM_DECOMPRESS, GFP_KERNEL);
 	return ctx->context ? 0 : -ENOMEM;
 }
@@ -83,16 +77,10 @@ static void seqlz_destroy(struct zcomp_ctx *ctx)
 static int seqlz_zcomp_compress(struct zcomp_params *params,
 				struct zcomp_ctx *ctx, struct zcomp_req *req)
 {
-	int ret;
-
 	/* seqlz compresses one block of a page, see the static_assert above */
-	if (req->src_len != PAGE_SIZE)
+	if (req->src_len != PAGE_SIZE || req->dst_len < SEQLZ_COMPRESS_BOUND)
 		return -EINVAL;
-	ret = seqlz_compress(req->src, req->dst, req->dst_len, ctx->context,
-			     params->level);
-	if (ret < 0)
-		return ret;
-	req->dst_len = ret;
+	req->dst_len = seqlz_compress(req->src, req->dst, ctx->context);
 	return 0;
 }
 

@@ -5,20 +5,20 @@
 # of docs/plan.md Phase 5. port.py into a copy of the tree's HEAD, built with KASAN, lockdep
 # (PROVE_LOCKING), DEBUG_ATOMIC_SLEEP, UBSan's bounds and shift checks, PREEMPT_DYNAMIC and the KUnit
 # tests of seqlz, which run at boot. Then boots it in a VM, 4 CPUs and 2 GiB, once per entry of RUNS,
-# with stress.c as /init: phase 0 checks that the backend refuses level 0 and 4 and a dictionary, with
-# the errors it returns; phase 1 writes every page of the corpus to new zram devices, lz4 and seqlz at
-# every level, prints mm_stat and reads them back, also into a page that another process writes to
-# meanwhile; phase 2 swaps to zram with seqlz under memory pressure for MINUTES, comparing every page
-# with what it should hold; phase 3 runs the kernel's zram selftests with seqlz. The VM sees the host's
-# root read-only, for the corpus and the selftests' tools.
+# with stress.c as /init: phase 0 checks that the backend refuses a level and a dictionary, with the
+# error it returns; phase 1 writes every page of the corpus to new zram devices, lz4 and seqlz, prints
+# mm_stat and reads them back, also into a page that another process writes to meanwhile; phase 2 swaps
+# to zram with seqlz under memory pressure for MINUTES, comparing every page with what it should hold;
+# phase 3 runs the kernel's zram selftests with seqlz. The VM sees the host's root read-only, for the
+# corpus and the selftests' tools.
 #
-#   RUNS     preempt:level per boot, default "full:3 lazy:2 full:1"; phase 1 runs in the first boot only.
-#            The VMs run at the same time. x86-64 has no preempt=none any more, its choices are full and lazy
+#   RUNS     the preempt= of each boot, default "full lazy"; phase 1 runs in the first boot only. The VMs
+#            run at the same time. x86-64 has no preempt=none any more, its choices are full and lazy
 #   MINUTES  of phase 2 per boot, default 10; 0 for none
 #   BUILD    a build of this repository: then the zsmalloc memory the userspace model predicts for the
 #            corpus is printed next to phase 1's mm_stat
 #
-# Writes <out dir>/boot-<preempt>-<level>.log, the console of each boot, and fails on any splat in them
+# Writes <out dir>/boot-<preempt>.log, the console of each boot, and fails on any splat in them
 # (BUG, WARNING, a lockdep or UBSan report, an oops), a RESULT FAIL line, a missing end, KUnit or
 # selftest result. The logs hold no page contents. KASAN does not see a read past an object inside
 # zsmalloc's pages, only past a kmalloc() buffer: the KUnit tests, with buffers of the exact size, are
@@ -30,7 +30,7 @@ corpus=$(realpath "$2.pages")
 out=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
-runs=${RUNS:-full:3 lazy:2 full:1}
+runs=${RUNS:-full lazy}
 # each boot has its own log
 [[ -z $(tr ' ' '\n' <<<"$runs" | sort | uniq -d) ]] || { echo "RUNS has a boot twice: $runs" >&2; exit 2; }
 work=$(mktemp -d)
@@ -65,16 +65,15 @@ gcc -static -O2 -Wall -o "$work/root/init" "$here/stress.c"
 
 first=1
 logs=()
-for run in $runs; do
-    preempt=${run%%:*} level=${run#*:}
-    log="$out/boot-$preempt-$level.log"
+for preempt in $runs; do
+    log="$out/boot-$preempt.log"
     logs+=("$log")
-    echo "== boot preempt=$preempt, seqlz level $level for the swap"
+    echo "== boot preempt=$preempt"
     qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 2G -kernel "$work/build/arch/x86/boot/bzImage" \
         -initrd "$work/initramfs.cpio" \
         -virtfs local,path=/,mount_tag=host,security_model=none,readonly=on \
         -append "console=ttyS0 panic=-1 preempt=$preempt zswap.enabled=0 zram.num_devices=5 \
-seqlz.corpus=$corpus seqlz.mmstat=$first seqlz.level=$level seqlz.minutes=${MINUTES:-10} \
+seqlz.corpus=$corpus seqlz.mmstat=$first seqlz.minutes=${MINUTES:-10} \
 seqlz.selftests=1" \
         -nographic -no-reboot >"$log" 2>&1 </dev/null &
     first=0
@@ -86,8 +85,7 @@ for log in "${logs[@]}"; do
     grep -a '^RESULT\|# seqlz: \|selftest: .*\(PASS\|FAIL\)' "$log" || true
     bad=$(grep -a -c -E 'BUG:|WARNING:|UBSAN:|Oops|general protection|possible (circular|recursive) locking|inconsistent lock state|sleeping function called from invalid context|Kernel panic|RESULT FAIL' "$log" || true)
     for need in 'RESULT done' '# seqlz: pass:[1-9][0-9]* fail:0 skip:0' 'zram01 : \[PASS\]' 'zram02 : \[PASS\]' \
-        'RESULT ok disksize after "algo=seqlz level=0"' 'RESULT ok disksize after "algo=seqlz level=4"' \
-        'RESULT ok disksize after "algo=seqlz dict=/init"'; do
+        'RESULT ok disksize after "algo=seqlz level=1"' 'RESULT ok disksize after "algo=seqlz dict=/init"'; do
         grep -a -q "$need" "$log" || { echo "missing: $need" >&2; bad=$((bad + 1)); }
     done
     if [[ $bad -ne 0 ]]; then
@@ -100,7 +98,7 @@ done
 
 if [[ -n ${BUILD:-} ]]; then
     echo "== zsmalloc memory of phase 1: mm_stat's mem_used_total against the userspace model"
-    "$BUILD/seqlz-bench-interleaved" --codecs lz4,seqlz-1,seqlz-2,seqlz-3 --corpus "${corpus%.pages}" \
+    "$BUILD/seqlz-bench-interleaved" --codecs lz4,seqlz --corpus "${corpus%.pages}" \
         --no-timing >"$work/model.txt"
     python3 - "$work/model.txt" "$out"/boot-*.log <<'PY'
 import re, sys
@@ -112,14 +110,13 @@ for line in open(sys.argv[1]):
     m = re.match(r"zsmalloc (cost|new device) +(\d+) bytes", line)
     if m:
         model.setdefault(codec, {})[m[1]] = int(m[2])
-names = {"lz4": "lz4", "seqlz:1": "seqlz-1", "seqlz:2": "seqlz-2", "seqlz:3": "seqlz-3"}
 print(f"{'zram':10s} {'mem_used_total':>15s} {'model, new device':>18s} {'Σ zsmalloc cost':>16s}")
 for log in sys.argv[2:]:
     for line in open(log, errors="replace"):
         m = re.match(r"RESULT mm_stat (\S+) .*: (.*)", line)
         if m:
             used = int(m[2].split()[2])
-            mod = model[names[m[1]]]
+            mod = model[m[1]]
             print(f"{m[1]:10s} {used:15d} {mod['new device']:18d} {mod['cost']:16d}  "
                   f"{100.0 * (used - mod['new device']) / mod['new device']:+.2f}%, "
                   f"{100.0 * (used - mod['cost']) / mod['cost']:+.2f}%")

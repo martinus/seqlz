@@ -3,8 +3,7 @@ Documentation/staging/seqlz.rst leaves these reasons out, docs/format.md has
 them as its *Why:* sentences, explored-designs.md the measurements.
 
 - Fixed tables, part of the format: a 4 KiB block is too small to carry
-  tables for its sequences. Only level 3 gives a block's literals a table of
-  their own, 40 to 100 bytes on most blocks that have one.
+  tables of its own.
 - One token for ll, ml and the offset's class: frequent combinations share a
   short code. 2048 codes of 11 bits for 3072 tokens, so rare tokens are sent
   escaped. A shortest match of 3 bytes instead of 4 would make blocks about
@@ -14,8 +13,8 @@ them as its *Why:* sentences, explored-designs.md the measurements.
 - No token for the last sequence: the decoder knows the literal count and the
   block size, the token would cost about 1.2 bytes per block.
 - Literals in 8 streams: each stream is a chain of table lookups, 8 chains
-  run side by side. Stream sizes in 5 to 12 bits: the largest stream of most
-  blocks is below 128 bytes, 2 bytes per size would cost about 9 bytes.
+  run side by side. The bits of a stream's size follow from the number of
+  literals, 2 bytes per size would cost about 9 bytes.
 - Bits read most significant first: a code's entries in the decode table are
   one range, so a block touches fewer of the table's cache lines.
 - Literals as deltas to the byte 8 before, or at the last offset if that is a

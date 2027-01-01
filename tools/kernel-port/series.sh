@@ -5,15 +5,13 @@
 # into <out dir>, with a cover letter to fill in. One commit per patch, in a clone of the tree that shares
 # its objects, so that --base names the tree's real HEAD:
 #   1  x86-prefetcht0.patch, with its own changelog, unless the base has it already
-#   2  the library with level 1: lib/seqlz/ without its tests, include/linux/seqlz.h, the Kconfig and
-#      Makefile lines, scripts/gen-seqlz-lengths.py, Documentation/staging/seqlz.rst, which specifies the
-#      format of all three levels, and MAINTAINERS; series/2-level1.txt
-#   3  level 2 in lib/seqlz/, the header and the script; series/3-level2.txt
-#   4  level 3 there; series/4-level3.txt
-#   5  the KUnit tests: lib/seqlz/tests/, .kunitconfig, their lines in lib/seqlz/Makefile and
-#      lib/Kconfig.debug, and the library in kunit.py's all_tests.config; series/5-kunit.txt
-#   6  zram's backend: drivers/block/zram/, zram.rst and its line in the MAINTAINERS entry;
-#      series/6-zram.txt
+#   2  the library: lib/seqlz/ without its tests, include/linux/seqlz.h, the Kconfig and Makefile lines,
+#      scripts/gen-seqlz-lengths.py, Documentation/staging/seqlz.rst, which specifies the format, and
+#      MAINTAINERS; series/2-library.txt
+#   3  the KUnit tests: lib/seqlz/tests/, .kunitconfig, their lines in lib/seqlz/Makefile and
+#      lib/Kconfig.debug, and the library in kunit.py's all_tests.config; series/3-kunit.txt
+#   4  zram's backend: drivers/block/zram/, zram.rst and its line in the MAINTAINERS entry;
+#      series/4-zram.txt
 # A changelog file is the subject line, a blank line and the body; Signed-off-by comes from git config.
 # Every commit is built by itself with W=1, x86-64 defconfig with zram, the backend, the library and the
 # KUnit tests as modules, and each C file the commit adds has to give an object; its patch is checked with
@@ -79,32 +77,15 @@ PY
 restore() { cp "$work/${1//\//_}" "$src/$1"; }
 without MAINTAINERS "$backend_line"
 without lib/seqlz/Makefile "$kunit_line"
-# The library's files with the first levels only, one copy per level, over those of all three: a file that
-# a level brings is not there before its patch. The copy with all three has to be what is there already.
-library=(include/linux/seqlz.h lib/seqlz scripts/gen-seqlz-lengths.py)
-pids=()
-for n in 1 2 3; do
-    mkdir "$work/level$n"
-    python3 "$here/port.py" --levels $n "$work/level$n" >/dev/null &
-    pids+=($!)
-done
-for p in "${pids[@]}"; do wait "$p"; done
-for f in $(cd "$work/level3" && find "${library[@]}" -type f); do
-    cmp "$work/level3/$f" "$src/$f"
-    rm "$src/$f"
-done
-for n in 1 2 3; do
-    cp -r "$work/level$n/." "$src/"
-    git -C "$src" add -A
-    git -C "$src" reset -q -- "${zram[@]}" "${kunit[@]}"
-    commit $((n + 1))-level$n.txt
-done
+git -C "$src" add -A
+git -C "$src" reset -q -- "${zram[@]}" "${kunit[@]}"
+commit 2-library.txt
 restore lib/seqlz/Makefile
 git -C "$src" add -A -- "${kunit[@]}" lib/seqlz/Makefile
-commit 5-kunit.txt
+commit 3-kunit.txt
 restore MAINTAINERS
 git -C "$src" add -A -- "${zram[@]}" MAINTAINERS
-commit 6-zram.txt
+commit 4-zram.txt
 [[ -z $(git -C "$src" status --porcelain) ]] || { echo "port.py wrote files outside the patches:" >&2; git -C "$src" status --short >&2; exit 1; }
 
 # each commit by itself: built, then its patch checked

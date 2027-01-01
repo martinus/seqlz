@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""port.py [--levels N] <linux tree>: seqlz as the kernel would have it, written into a Linux source tree.
+"""port.py <linux tree>: seqlz as the kernel would have it, written into a Linux source tree.
 
 src/ stays the one source of the codec. This writes from it:
   include/linux/seqlz.h                 the interface, src/linux/seqlz.h: compress, decompress
@@ -24,7 +24,7 @@ src/ stays the one source of the codec. This writes from it:
                                         backend in the form of the tree's zcomp, with one context per
                                         CPU or with separate ones for compression and decompression
   MAINTAINERS                           the entry of seqlz, with the project's page
-  Documentation/admin-guide/blockdev/zram.rst: the backend, its page size and its levels
+  Documentation/admin-guide/blockdev/zram.rst: the backend and its page size
   arch/x86/include/asm/processor.h      x86-prefetcht0.patch, prefetch() as prefetcht0 on x86-64, which
                                         clang drops otherwise; not if the tree has it already
 On the way: no references to this repository in the comments (its documents, tools and build) and no
@@ -35,10 +35,6 @@ naming it; the one URL it keeps is PROJECT_URL.
                                         interface's kernel-doc, in the
                                         index of Documentation/staging/
 Writes only into the tree; run it on a copy or a branch, tools/kernel-port/check.sh does.
-
---levels N, 1 to 3: only the library's own files, include/linux/seqlz.h, lib/seqlz/ without the tests and
-scripts/gen-seqlz-lengths.py, with the first N levels, into any directory. series.sh makes one patch per
-level of them.
 """
 import argparse
 import pathlib
@@ -53,9 +49,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SRC = REPO / "src"
 WIDTH = 80
-
-# the levels the copy has, see SEQLZ_LEVELS in src/linux/seqlz.h; --levels makes it fewer
-LEVELS = 3
 
 # what only the harness and the tests of src/ use, left out of the kernel's copy
 HARNESS_ONLY = re.compile(r"\bseqlz_find\b|\bseqlz_encode\b|\bseqlz_sequence\b|\bSEQLZ_MAX_SEQUENCES\b")
@@ -104,29 +97,19 @@ F:	scripts/gen-seqlz-lengths.py
 # the backend in zram's documentation, after what it says about levels; the facts are backend_seqlz.c's
 ZRAM_RST = "Documentation/admin-guide/blockdev/zram.rst"
 ZRAM_DOC = """seqlz (CONFIG_ZRAM_BACKEND_SEQLZ) is for 4 KiB pages only. It supports
-`level` 1 to 3, but no dictionary. Level 1 stores the literals as they are,
-level 2, the default, Huffman codes them, or their exclusive or with an earlier
-byte, and level 3 can also do that with a table of the page's own. Each level
-stores pages in less memory than the one before and takes more time::
-
-	echo "algo=seqlz level=1" > /sys/block/zram0/algorithm_params
+neither `level` nor a dictionary.
 
 """
 # a measurement's heading in parentheses, with a number of an item or a remark after it
 HEADING = re.compile(r" ?\(\"[^\"]+\"(?:,? [^)]*)?\)")
 
-# the comment of the counts in the kernel's copy, instead of the one of bench/, and the level each
-# sentence is for
-COUNTS_HEAD = [
-    (1, "The symbol counts of seqlz's tables for blocks of 4 KiB, which scripts/gen-seqlz-lengths.py turns "
-        "into lib/seqlz/seqlz_lengths.h. Counted on 1 091 983 memory pages of a desktop and a phone, with "
-        "seqlz's matcher."),
-    (2, "The literal tables by k-means over the 963 723 pages with more than 64 literals."),
-    (1, "token, ll and ml: how often each symbol occurred, by number."),
-    (2, "lit: the pages of a literal table, then how often each byte occurred as a literal on "
-        "them, or as a literal's delta on the pages coded with deltas."),
-    (3, "own: how often each symbol occurred in the pages' own literal tables at level 3."),
-]
+# the comment of the counts in the kernel's copy, instead of the one of bench/
+COUNTS_HEAD = (
+    "The symbol counts of seqlz's tables for blocks of 4 KiB, which scripts/gen-seqlz-lengths.py turns into "
+    "lib/seqlz/seqlz_lengths.h. Counted on 1 091 983 memory pages of a desktop and a phone, with seqlz's "
+    "matcher. The literal tables by k-means over the 981 337 pages with more than 64 literals. token and value: "
+    "how often each symbol occurred, by number. lit: the pages of a literal table, then how often each byte "
+    "occurred as a literal on them, or as a literal's delta on the pages coded with deltas.")
 
 
 def visual(s):
@@ -282,74 +265,25 @@ def make_static(text, name):
     return text[:m.start()] + signature(head, m.group(2), "\n{") + text[m.end():]
 
 
-def put_doc(text, name, doc):
-    """doc above the definition of name"""
-    m = re.search(r"^static [^\n]*\b" + name + r"\(", text, re.M)
-    assert m, name
-    return text[:m.start()] + doc + text[m.start():]
-
-
-def resolve_levels(text):
-    """the #if SEQLZ_LEVELS >= n parts kept for a copy of LEVELS levels and the others gone, with their #if,
-    #else and #endif; also the default and the range check of SEQLZ_LEVELS in src/linux/seqlz.h, which the
-    copy does not need; other #if, #ifdef and #ifndef as they are, also nested; SEQLZ_LEVELS itself the
-    number"""
-    out, stack = [], []  # per open #if: whether it is one of SEQLZ_LEVELS, and whether its part is kept
-    comment = r"(?:\s*/\*.*\*/)?"
-    for line in text.split("\n"):
-        m = re.fullmatch(r"#if SEQLZ_LEVELS >= ([1-9])" + comment, line)
-        if m:
-            stack.append((True, LEVELS >= int(m.group(1))))
-            continue
-        if line in ("#ifndef SEQLZ_LEVELS", "#if SEQLZ_LEVELS < 1 || SEQLZ_LEVELS > 3"):
-            stack.append((True, False))
-            continue
-        if re.match(r"#if", line):
-            stack.append((False, True))
-        elif re.fullmatch("#else" + comment, line) and stack[-1][0]:
-            stack[-1] = (True, not stack[-1][1])
-            continue
-        elif re.match(r"#endif\b", line):
-            if stack.pop()[0]:
-                continue
-        assert not (line.startswith("#elif") and stack and stack[-1][0]), "#elif after #if SEQLZ_LEVELS"
-        if all(keep for _, keep in stack):
-            out.append(line)
-    assert not stack, "#if without #endif"
-    # a condition on SEQLZ_LEVELS that the patterns above did not take, e.g. #if SEQLZ_LEVELS > 1
-    left = [line for line in out if re.match(r"#\s*(if|elif)", line) and "SEQLZ_LEVELS" in line]
-    assert not left, left
-    return "\n".join(out).replace("SEQLZ_LEVELS", str(LEVELS))
-
-
-def read_src(path):
-    """a file of src/ or tools/gen-tables/ with its levels resolved"""
-    # a part that went can leave the blank lines of both sides
-    return re.sub(r"\n{3,}", "\n\n", resolve_levels(path.read_text()))
-
-
 def port_interface():
     """include/linux/seqlz.h: src/linux/seqlz.h"""
-    return read_src(SRC / "linux" / "seqlz.h")
+    return (SRC / "linux" / "seqlz.h").read_text()
 
 
 def port_format():
     """lib/seqlz/seqlz_format.h: the format's numbers; with seqlz_tables.h it builds for the host too, for
     gen_seqlz_tables, so only headers that tools/include has"""
-    t = read_src(SRC / "seqlz_format.h")
-    # for SEQLZ_LEVELS only, which the copy has resolved; tools/include does not have it
-    t = must(t, "#include <linux/seqlz.h>\n", "")
-    return fix_comments(t)
+    return fix_comments((SRC / "seqlz_format.h").read_text())
 
 
 def port_tables_h():
     """lib/seqlz/seqlz_tables.h: the tables' layout, and the tables themselves, generated"""
-    return fix_comments(read_src(SRC / "seqlz_tables.h"))
+    return fix_comments((SRC / "seqlz_tables.h").read_text())
 
 
 def port_internal():
     """lib/seqlz/seqlz_internal.h: what the codec's files share"""
-    t = read_src(SRC / "seqlz_internal.h")
+    t = (SRC / "seqlz_internal.h").read_text()
     # the cast is for C++, which src/ is compiled as too
     t = must(t, "\tconst u8 *q = (const u8 *)p; /* a cast for the C++ of the harness */\n", "\tconst u8 *q = p;\n")
     return fix_comments(t)
@@ -357,13 +291,13 @@ def port_internal():
 
 def port_c(name):
     """lib/seqlz/seqlz_<name>.c from src/"""
-    return read_src(SRC / f"seqlz_{name}.c")
+    return fix_comments((SRC / f"seqlz_{name}.c").read_text())
 
 
 def header_body(name, into):
     """src/<name> without its head and its include guard, what follows its last include, for the file into;
     fails if the header includes a kernel header that into does not"""
-    h = read_src(SRC / name)
+    h = (SRC / name).read_text()
     missing = set(re.findall(r"^#include <.*>$", h, re.M)) - set(re.findall(r"^#include <.*>$", into, re.M))
     assert not missing, (name, missing)
     last = list(re.finditer(r"^#include .*\n", h, re.M))[-1]
@@ -371,28 +305,20 @@ def header_body(name, into):
 
 
 def port_compress():
-    t = port_c("compress")
-    # the encoder of seqlz_encoder.h and the matcher of seqlz_match.h in place, right before the
-    # functions that call them: the headers are there for seqlz_find() and seqlz_encode() of
-    # seqlz_harness.c, which only the harness uses
-    t = must(t, '#include "seqlz.h"\n#include "seqlz_encoder.h"\n#include "seqlz_match.h"\n',
-             '#include "seqlz_internal.h"\n')
-    t = must(t, "static unsigned int compress_block(",
+    t = (SRC / "seqlz_compress.c").read_text()
+    # the encoder of seqlz_encoder.h and the matcher of seqlz_match.h in place: the headers are there for
+    # seqlz_find() and seqlz_encode() of seqlz_harness.c, which only the harness uses
+    t = must(t, '#include "seqlz_encoder.h"\n#include "seqlz_match.h"\n\n',
+             '#include "seqlz_internal.h"\n\n'
              "/* ---- encoder ---- */\n\n" + header_body("seqlz_encoder.h", t) + "\n\n"
-             "/* ---- the matcher ---- */\n\n" + header_body("seqlz_match.h", t) + "\n\n"
-             "static unsigned int compress_block(")
-    # static: the interface's seqlz_compress() below is its one caller, checks the level, and has the
-    # kernel-doc, in include/linux/seqlz.h
-    t = make_static(t, "seqlz_compress_block")
-    t = put_doc(t, "seqlz_compress_block", "/* one block, for the interface below, which checked the level */\n")
-    t = must(t, "\tif (level < 1 || level > SEQLZ_LEVEL_MAX)\n\t\treturn 0;\n", "")
+             "/* ---- the matcher ---- */\n\n" + header_body("seqlz_match.h", t) + "\n\n")
     return fix_comments(t)
 
 
 def port_gen():
     """lib/seqlz/gen_seqlz_tables.c: src/seqlz_codes.c as a program for the build host, which writes the
     codes and decode tables as C, with the program of tools/gen-tables/gen_seqlz_tables.c"""
-    t = read_src(SRC / "seqlz_codes.c")
+    t = (SRC / "seqlz_codes.c").read_text()
     t = must(t, "/*\n * The codes and decode tables, built from the code lengths:\n * seqlz_tables_build(). A program "
                 "for the build host prints them as C, see\n * tools/gen-tables/, and every build of seqlz compiles "
                 'that.\n */\n#include <linux/errno.h>\n#include <linux/string.h>\n\n#include "seqlz.h"\n',
@@ -403,7 +329,7 @@ def port_gen():
              '#include "seqlz_tables.h"\n#include "seqlz_lengths.h"\n')
     # its one caller is main(), below
     t = make_static(t, "seqlz_tables_build")
-    gen = read_src(REPO / "tools" / "gen-tables" / "gen_seqlz_tables.c")
+    gen = (REPO / "tools" / "gen-tables" / "gen_seqlz_tables.c").read_text()
     t = t.rstrip("\n") + "\n\n" + gen[gen.index("/* ---- the tables as C"):]
     # the KUnit test, a module of its own, checks the codes in the tables
     t = must(t, '"#include \\"seqlz_tables.h\\"\\n\\n"',
@@ -421,7 +347,8 @@ MAKEFILE = """# SPDX-License-Identifier: GPL-2.0-only OR MIT
 ccflags-$(CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE) += -O3
 
 obj-$(CONFIG_SEQLZ) += seqlz.o
-@OBJECTS@
+seqlz-y := seqlz_compress.o seqlz_compress_literals.o seqlz_decompress.o \\
+	   seqlz_decompress_literals.o seqlz_tables.o
 
 # the codes and decode tables, built from the code lengths of seqlz_lengths.h
 hostprogs := gen_seqlz_tables
@@ -437,23 +364,10 @@ $(obj)/seqlz_tables.c: $(obj)/gen_seqlz_tables FORCE
 MAKEFILE_KUNIT = "\nobj-$(CONFIG_SEQLZ_KUNIT_TEST) += tests/seqlz_kunit.o\n"
 
 
-def port_makefile():
-    """lib/seqlz/Makefile; level 1 has no coded literals, whose files would be empty"""
-    objects = "seqlz-y := seqlz_compress.o seqlz_decompress.o seqlz_tables.o"
-    if LEVELS >= 2:
-        objects = ("seqlz-y := seqlz_compress.o seqlz_compress_literals.o seqlz_decompress.o \\\n"
-                   "\t   seqlz_decompress_literals.o seqlz_tables.o")
-    return must(MAKEFILE, "@OBJECTS@", objects)
-
-
 def port_lengths_script():
     """scripts/gen-seqlz-lengths.py without what only the repository's userspace build uses"""
     t = (HERE / "gen-seqlz-lengths.py").read_text()
-    t = cut(t, r"#\n# --extern writes the tables .*? port\.py resolves them\.\n")
-    t = resolve_levels(t)
-    # the kernel's copy of the tables has no #if for a level, the script gives those it has
-    t = cut(t, r"def at_level\(n, text\):\n.*?\n\n\n")
-    t = re.sub(r"at_level\([23], (\w+\(tables, storage\))\)", r"\1", t)
+    t = cut(t, r"#\n# --extern writes the tables without static, for the repository's src/\.\n")
     t = must(t, " [--extern]", "", 2)
     t = must(t, '    if args[:1] == ["--extern"]:\n        storage = ""\n        args.pop(0)\n', "")
     t = must(t, '    storage = "static "\n', "")
@@ -462,24 +376,18 @@ def port_lengths_script():
 
 
 def port_counts():
-    """bench/seqlz_counts.txt with the comment of the kernel's copy, at most 80 columns and the tables of
-    the copy's levels"""
+    """bench/seqlz_counts.txt with the comment of the kernel's copy and at most 80 columns"""
     words = [w for line in (REPO / "bench" / "seqlz_counts.txt").read_text().split("\n")
              if not line.startswith("#") for w in line.split()]
-    if LEVELS < 3:
-        words = words[:words.index("own" if LEVELS == 2 else "lit")]
     out, line = [], ""
     for w in words:
-        if w in ("token", "ll", "ml", "lit", "own") and line:
-            out.append(line)
-            line = ""
-        if line and len(line) + 1 + len(w) > WIDTH:
+        if line and (w in ("token", "value", "lit") or len(line) + 1 + len(w) > WIDTH):
             out.append(line)
             line = ""
         line = f"{line} {w}" if line else w
     out.append(line)
-    head = wrap(" ".join(text for level, text in COUNTS_HEAD if level <= LEVELS), WIDTH - 2)
-    return "\n".join(["# SPDX-License-Identifier: GPL-2.0-only OR MIT", *(f"# {t}" for t in head), *out]) + "\n"
+    head = [f"# {line}" for line in wrap(COUNTS_HEAD, WIDTH - 2)]
+    return "\n".join(["# SPDX-License-Identifier: GPL-2.0-only OR MIT", *head, *out]) + "\n"
 
 
 def port_kunit():
@@ -549,25 +457,23 @@ def apply_patch(tree, path):
 
 
 def library():
-    """the library's own files, all that depends on LEVELS, but for the code lengths, see write()"""
-    out = {
+    """the library's own files, but for the code lengths, see write()"""
+    return {
         "include/linux/seqlz.h": port_interface(),
         "lib/seqlz/seqlz_format.h": port_format(),
         "lib/seqlz/seqlz_tables.h": port_tables_h(),
         "lib/seqlz/seqlz_internal.h": port_internal(),
         "lib/seqlz/seqlz_compress.c": port_compress(),
-        "lib/seqlz/seqlz_decompress.c": fix_comments(port_c("decompress")),
+        "lib/seqlz/seqlz_compress_literals.c": port_c("compress_literals"),
+        "lib/seqlz/seqlz_decompress.c": port_c("decompress"),
+        "lib/seqlz/seqlz_decompress_literals.c": port_c("decompress_literals"),
         "lib/seqlz/gen_seqlz_tables.c": port_gen(),
         "lib/seqlz/seqlz_counts.txt": port_counts(),
-        "lib/seqlz/Makefile": port_makefile(),
+        "lib/seqlz/Makefile": MAKEFILE,
         # what the build generates, as lib/crc/.gitignore
         "lib/seqlz/.gitignore": "# SPDX-License-Identifier: GPL-2.0-only\n/gen_seqlz_tables\n/seqlz_tables.c\n",
         "scripts/gen-seqlz-lengths.py": port_lengths_script(),
     }
-    if LEVELS >= 2:
-        out["lib/seqlz/seqlz_compress_literals.c"] = fix_comments(port_c("compress_literals"))
-        out["lib/seqlz/seqlz_decompress_literals.c"] = fix_comments(port_c("decompress_literals"))
-    return out
 
 
 def check_references(files):
@@ -603,18 +509,9 @@ def write(tree, out):
 
 
 def main():
-    global LEVELS
     args = argparse.ArgumentParser(usage=__doc__, add_help=False)
-    args.add_argument("--levels", type=int, choices=(1, 2, 3))
     args.add_argument("tree", type=pathlib.Path)
-    opt = args.parse_args()
-    tree = opt.tree
-    if opt.levels:
-        LEVELS = opt.levels
-        out = library()
-        check_references(out)
-        print("\n".join(write(tree, out)))
-        return
+    tree = args.parse_args().tree
     if not (tree / "drivers/block/zram/zcomp.c").exists():
         sys.exit(f"{tree} is not a Linux tree with zram")
     out = library()
@@ -678,8 +575,7 @@ def main():
               "\t  seqlz is an LZ codec for zram whose sequences and literals\n"
               "\t  are Huffman coded with tables compiled in. It stores pages in\n"
               "\t  less memory than lz4 and takes more time. It supports 4 KiB\n"
-              "\t  pages only and has three levels, see\n"
-              "\t  Documentation/admin-guide/blockdev/zram.rst.\n\n")
+              "\t  pages only.\n\n")
     kc = must(kc, "\t\t!ZRAM_BACKEND_842\n", "\t\t!ZRAM_BACKEND_842 && !ZRAM_BACKEND_SEQLZ\n")
     # without help, as the other ZRAM_DEF_COMP_* entries: checkpatch's CONFIG_DESCRIPTION stays
     kc = must(kc, "config ZRAM_DEF_COMP_842\n\tbool \"842\"\n\tdepends on ZRAM_BACKEND_842\n\n",
