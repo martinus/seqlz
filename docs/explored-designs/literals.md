@@ -1501,8 +1501,8 @@ and a byte-wise subtraction. Built here: one delta, the exclusive or with the by
 8 before. Level 2 stores 4.5% to 6.4% fewer bytes on phone pages and 1.1% to 1.5% fewer on a PC's. It takes more time: 3% to 4% more for a write in the VM and about 14% on the Mi 9T's small cores. By the swap cost it is 3.1% better in the VM over two phone and two PC sets, and 3.2% to 5.9% better on the Mi 9T. The PC's pages alone get 0.6% to 0.7% worse, about the noise. Kept, as the phone counts most and the PC stays about equal. Level 3 takes the same deltas and gets 0.1% to 2.7% larger, as it had a choice of three. It is a change of the format.*
 Code: `seqlz_delta_dist()` in `src/seqlz_format.h`; `encode_seq()` with `with_deltas`, `encoder_finish_refs()` in
 `src/seqlz_encoder.h`; `pick_table()`, `write_deltas()`, `seqlz_code_page()` in `src/seqlz_compress_literals.c`;
-`undelta_literals()`, `copy_undelta_fast()` in `src/seqlz_decompress.c`; branch `xor-deltas`. With three levels the codec has 142 lines of code less than before, without
-comments, as level 3's records are gone. With levels 1 and 2 alone it has 128 more, 1323 instead of 1195.
+`undelta_literals()`, `copy_undelta_fast()` in `src/seqlz_decompress.c`; branch `xor-deltas`. With three levels the codec has 141 lines of code less than before, without
+comments, as level 3's records are gone. With levels 1 and 2 alone it has 133 more, 1328 instead of 1195.
 
 **How the encoder does it.** While it copies a sequence's literals it also copies the 16 bytes that their deltas are to, to a fixed
 distance behind them in `dst`. That is one more load and store per sequence and no branch. The choice of the table prices the literals
@@ -1578,8 +1578,21 @@ found worse tables than the prototype's: the best of 32 starts was 0.1% to 0.7% 
 
 **Instructions per page**, level 2: arm64, clang 9, on phone pages 38041 → 41496 to compress and 13597 → 15499 to decompress; x86-64, gcc 16, 48407 → 53989 to compress on phone pages and 59981 → 65462 on a PC's.
 
+**After the measurements above, the same blocks.** With deltas the encoder does not check the room in `dst` before each sequence any more: two
+blocks are always enough, as the static asserts in `seqlz_encoder.h` show, and nobody read the result. Level 2 compresses with 40283 instructions on arm64 and with 53412 and 64849 on x86-64, phone and PC pages. On the
+Mi 9T, 3 rounds, against the version above:
+
+| set | A55 write | A76 write | read + write | swap cost |
+| --- | --- | --- | ---: | ---: |
+| p3 | 33.7 → 31.9 | 11.7 → 11.2 | -1.8% | -1.8% |
+| phone-mi9t-2026-10-04 | 31.5 → 30.0 | 11.0 → 10.6 | -1.1% | -1.1% |
+
+Tried with it and not kept, read + write in the same runs: the bytes of the literals and of their deltas loaded before either is stored, 3% fewer instructions to compress on x86-64, -1.3% and -2.3%, but slower A55 writes than
+without; the slow path's deltas undone 16 at a time and the test for byte 8 in `fast_room()`, 6% fewer branch misses on phone pages, -2.9% and -2.0%. Both differ from the kept one by about the noise, 0.3 to 0.9 points, and need more code.
+By instructions alone: one function that copies the literals and the references, 5% more to compress; `write_deltas()` 16 bytes at a time, 0.2% fewer.
+
 **Checks.** Two reviews of the finished change, one on the code and one on tests and texts. The first decoded about 1.6 million made-up and damaged blocks with guard pages around every buffer, against `seqlz_ref.c`, without a difference.
-It found that a block with more than 3824 literals can get larger where the sample is wrong. On 220 000 real pages that is 10 pages and 197 bytes at level 2, for 1.37 MB saved. The second planted errors that no test found, e.g. a delta from
+It found that a block with more than 3824 literals can get larger where the sample is wrong. On 220 000 real pages that is 10 pages and 197 bytes at level 2, for 1.37 MB saved. At level 3, where such a block could also have a table of its own, 313 pages get larger by 55 KB, for 684 KB saved. The second planted errors that no test found, e.g. a delta from
 byte 7 of the block on; the tests find them now.
 
 Not measured: app switching on the phone with this version, other architectures than x86-64 and arm64, 16 KiB blocks.
