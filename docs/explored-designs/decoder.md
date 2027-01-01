@@ -1291,6 +1291,17 @@ page. The last column is the swap cost with writes on the A76, two thirds of the
 
 The two builds of `main` are 0.4%, 1.2% and 1.0% apart, and the standard error of a mean is 0.4% to 1.2%.
 
+**After a cleanup** of the same code (one struct for the encoder's tables, one helper for the room check, no line prefetched twice in a round), measured again in the same runs as the
+version above. Swap cost against `main`, minus is better:
+
+| | before the cleanup | after |
+| --- | ---: | ---: |
+| VM, p3, phone-mi9t-2026-10-04, zram0-2026-09-24, zram0-2026-10-22, 3 boots | -2.16% | -2.62% |
+| Mi 9T, p3, 6 rounds | -4.6% | -2.9% |
+| Mi 9T, p5, 8 rounds | -5.0% | -5.7% |
+
+So the two are the same within the noise, and a single run on the Mi 9T can be off by more than 1%.
+
 **Where the code lies moves the numbers.** In the VM the write of the same compressor is 0.7% to 1.3% faster or slower when other code of the
 module changes: in a run of four sets, 3 boots, the new version is at -2.94%, and with functions aligned to 64 bytes at -2.34%. On the A55 a cold read differs by up
 to 1 µs between two loads of the same module, so runs with the modules loaded once show too small an error.
