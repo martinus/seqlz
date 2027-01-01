@@ -76,12 +76,10 @@ static inline unsigned int seqlz_len_symbol(unsigned int v,
 }
 
 /*
- * The class of an offset, and how many of its bits follow the token. last is
- * the offset of the sequence before. Without a branch: the classes come in no
- * order a branch predictor could learn.
+ * The class of an offset. last is the offset of the sequence before. Without a
+ * branch: the classes come in no order a branch predictor could learn.
  */
-static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
-					   unsigned int *raw_bits)
+static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last)
 {
 	unsigned int is_new = (off == last) - 1U;
 	unsigned int aligned = ((off & 7U) == 0) &
@@ -90,11 +88,7 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
 	 * 2 for offsets below 256, else 3; offset 2 moves to 1, a multiple of
 	 * 8 that class 5 holds to 4 or 5; the same offset as before is class 0
 	 */
-	unsigned int cls = (3U - (off < 256U) - (off == 2U) + 2U * aligned) &
-			   is_new;
-
-	*raw_bits = SEQLZ_RAW_BITS(cls);
-	return cls;
+	return (3U - (off < 256U) - (off == 2U) + 2U * aligned) & is_new;
 }
 
 /*
@@ -131,7 +125,7 @@ struct seqlz_state {
  * fewer instructions than its prefetches.
  *
  * A table need not start a cache line: struct seqlz_tables is aligned to 8
- * bytes, and the literal and length tables are not at a multiple of 64 in it.
+ * bytes, and the literal tables are not at a multiple of 64 in it.
  * Then the loop misses the line of the table's last bytes, and the prefetch of
  * end - 1 asks for it. Where p starts a line, the loop asked for it already.
  */
@@ -150,10 +144,8 @@ static inline void seqlz_prefetch_lines(const void *p, unsigned long size)
 }
 
 /* seqlz_prefetch_lines() takes multiples of PREFETCH_STEP */
-static_assert(sizeof_field(struct token_table, decode) % PREFETCH_STEP == 0,
-	      "the token table");
-static_assert(sizeof_field(struct value_table, decode) % PREFETCH_STEP == 0,
-	      "the length values' tables");
+static_assert(sizeof_field(struct seqlz_tables, decode) % PREFETCH_STEP == 0,
+	      "the sequences' tables");
 
 #if SEQLZ_LEVELS >= 2
 /*

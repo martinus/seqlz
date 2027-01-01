@@ -163,30 +163,29 @@ TEST_CASE("seqlz: the token holds ll and ml - 4 up to their caps and the offset 
           SEQLZ_LL_CAP - 1 + ((SEQLZ_ML_CAP - 1) << ml_shift) + (2U << cls_shift));
     CHECK(seqlz_token(SEQLZ_LL_CAP, SEQLZ_ML_CAP + 4, 0) == SEQLZ_LL_CAP + (SEQLZ_ML_CAP << ml_shift));
     CHECK(seqlz_token(4000, 3000, 2) == SEQLZ_LL_CAP + (SEQLZ_ML_CAP << ml_shift) + (2U << cls_shift));
-    auto bits = 0U;
-    CHECK(seqlz_off_class(9, 9, &bits) == 0);
-    CHECK(bits == 0);
+    CHECK(seqlz_off_class(9, 9) == 0);
+    CHECK(SEQLZ_RAW_BITS(0) == 0);
     // offset 2 in 1 raw bit, the offset divided by 2
-    CHECK(seqlz_off_class(2, 9, &bits) == 1);
-    CHECK(bits == 1);
-    CHECK(seqlz_off_class(1, 9, &bits) == 2);
-    CHECK(bits == 8);
-    CHECK(seqlz_off_class(3, 9, &bits) == 2);
-    CHECK(seqlz_off_class(255, 9, &bits) == 2);
-    CHECK(seqlz_off_class(257, 9, &bits) == 3);
-    CHECK(bits == SEQLZ_BLOCK_BITS);
-    CHECK(seqlz_off_class(4095, 9, &bits) == 3);
+    CHECK(seqlz_off_class(2, 9) == 1);
+    CHECK(SEQLZ_RAW_BITS(1) == 1);
+    CHECK(seqlz_off_class(1, 9) == 2);
+    CHECK(SEQLZ_RAW_BITS(2) == 8);
+    CHECK(seqlz_off_class(3, 9) == 2);
+    CHECK(seqlz_off_class(255, 9) == 2);
+    CHECK(seqlz_off_class(257, 9) == 3);
+    CHECK(SEQLZ_RAW_BITS(3) == SEQLZ_BLOCK_BITS);
+    CHECK(seqlz_off_class(4095, 9) == 3);
     // the multiples of 8 below 2048, divided by 8
-    CHECK(seqlz_off_class(8, 9, &bits) == 4);
-    CHECK(bits == 5);
-    CHECK(seqlz_off_class(248, 9, &bits) == 4);
-    CHECK(seqlz_off_class(256, 9, &bits) == 5);
-    CHECK(bits == 8);
-    CHECK(seqlz_off_class(2040, 9, &bits) == 5);
-    CHECK(seqlz_off_class(2048, 9, &bits) == 3);
-    CHECK(seqlz_off_class(4088, 9, &bits) == 3);
-    CHECK(seqlz_off_class(2, 2, &bits) == 0);
-    CHECK(seqlz_off_class(4088, 4088, &bits) == 0);
+    CHECK(seqlz_off_class(8, 9) == 4);
+    CHECK(SEQLZ_RAW_BITS(4) == 5);
+    CHECK(seqlz_off_class(248, 9) == 4);
+    CHECK(seqlz_off_class(256, 9) == 5);
+    CHECK(SEQLZ_RAW_BITS(5) == 8);
+    CHECK(seqlz_off_class(2040, 9) == 5);
+    CHECK(seqlz_off_class(2048, 9) == 3);
+    CHECK(seqlz_off_class(4088, 9) == 3);
+    CHECK(seqlz_off_class(2, 2) == 0);
+    CHECK(seqlz_off_class(4088, 4088) == 0);
 }
 
 TEST_CASE("seqlz: a sequence with long lengths and a large offset needs more bits than one refill") {

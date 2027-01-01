@@ -1236,3 +1236,103 @@ of fast or slow copy 20%, about 29, the first loop's test for a length value 8%,
 
 Not measured: the phones, and batches with the copies' decision stored as a bit by the first loop,
 which still needs a branch on it in the second.
+
+## The decoder checks its room for two sequences at once and prefetches in steps: the swap cost 2.3% lower in the VM and 5.3% to 5.7% on the Mi 9T, the same format, kept
+
+Status: kept, 2027-01-01. Now: current.
+
+*Can the same blocks be written and read in less time? The decoder got four changes, the compressor [two](matcher.md#the-match-length-without-a-branch-in-its-first-16-bytes-14-fewer-branch-misses-in-a-write-on-x86-64-the-same-blocks-kept).
+The swap cost in the kernel VM is 2.14% lower at level 1, 2.32% at level 2 and 2.44% at level 3, better in each of nine sets of pages
+and in each boot (a second build of `main`: +0.02% and -0.09%). On the Mi 9T it is 5.3% to 5.7% lower at level 2, mostly from cold reads on the
+A55. The format, the blocks and the verdict on a damaged block are the same. Kept.*
+
+Code: `decode_block()` in `src/seqlz_decompress.c`, `seqlz_decode_literals()` in `src/seqlz_decompress_literals.c`, `struct seqlz_tables` in
+`src/seqlz_tables.h`, `tools/gen-tables/`.
+
+**The changes.**
+
+* The fast path checked the room in the block, in the literals and in the input for every sequence. Now one check and one
+  refill do for two sequences, and near the end a check for one remains. An offset of 0 is refused only where the offset is below 8 anyway.
+* The literals: how many rounds of 40 can load 8 bytes of every stream is known before the loop, so the loop has no check per stream. 7 of
+  8 literals are stored as the 2 bytes of their table entry, the last stream first, which saves the shift.
+* The tables of the sequences are one piece at the start of `struct seqlz_tables`, and an entry of a length value has 2 bytes
+  instead of 4: 9 KiB to prefetch instead of 10.
+* In a block with coded literals these 9 KiB are prefetched while the literals are decoded, 512 bytes per round of 40 literals. An in-order core has
+  room for a few misses only and waits at the next prefetch.
+
+Level 2 on 10 000 pages of the phone and 10 000 of the desktop: arm64, clang `-O3`, 17.9% fewer instructions per page to decompress and 4.9% to
+compress; x86-64, gcc, 8.7% and 4.7%.
+
+**Kernel VM**, `MODE=swap`, x86-64, Ryzen 9 7950X at 3.6 GHz, gcc 16.2.1, Linux 4405c18c95d2, 4 boots, 20 000 pages per set, against `main` `e54659c`. Times of
+`seqlz-2` in µs per page, minus is better:
+
+| | read, `main` | read, new | write, `main` | write, new | swap cost, level 1 | level 2 | level 3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| p3 | 4.43 | 4.37 | 7.59 | 7.41 | -2.1% | -1.9% | -2.0% |
+| p5 | 4.43 | 4.37 | 7.65 | 7.40 | -2.5% | -2.5% | -2.2% |
+| phone-mi9t-2026-10-04 | 4.30 | 4.22 | 7.32 | 7.14 | -2.1% | -2.1% | -2.1% |
+| zram0 | 4.59 | 4.51 | 8.17 | 7.99 | -1.9% | -2.0% | -2.5% |
+| zram0-2026-09-24 | 4.88 | 4.79 | 9.02 | 8.73 | -2.3% | -2.7% | -2.6% |
+| zram0-2026-10-22 | 4.96 | 4.86 | 9.07 | 8.81 | -2.4% | -2.6% | -3.0% |
+| tabs | 4.56 | 4.47 | 7.84 | 7.68 | -1.9% | -2.0% | -2.1% |
+| search | 5.43 | 5.30 | 9.83 | 9.48 | -2.3% | -3.1% | -3.1% |
+| make | 4.24 | 4.17 | 7.11 | 6.97 | -1.7% | -1.8% | -2.3% |
+
+With a kernel built by clang, the version before the prefetch in steps, four sets, 2 boots: -2.85% (read -3.9%, write -2.3%), control -0.11%.
+
+**Mi 9T**, zram in its own kernel 4.14, clang 9 `-O3`, `BUS=1`, A76 at 2.21 GHz, A55 at 1.80 GHz, 8 rounds, the modules loaded again in every round, level 2, µs per
+page. The last column is the swap cost with writes on the A76, two thirds of the cold reads on the A55 and one on the A76, against the mean of the two builds of `main`:
+
+| `main`, built again, new | write, A76 | cold read, A55 | cold read, A76 | swap cost |
+| --- | ---: | ---: | ---: | ---: |
+| p3 | 10.86, 10.87, 10.72 | 33.48, 33.72, 31.30 | 8.53, 8.46, 7.84 | -5.3% |
+| p5 | 10.87, 10.86, 10.76 | 34.12, 33.45, 31.34 | 8.67, 8.66, 8.08 | -5.3% |
+| phone-mi9t-2026-10-04 | 10.29, 10.23, 10.12 | 32.70, 32.11, 29.97 | 8.15, 8.47, 7.70 | -5.7% |
+
+The two builds of `main` are 0.4%, 1.2% and 1.0% apart, and the standard error of a mean is 0.4% to 1.2%.
+
+**After a cleanup** of the same code (one struct for the encoder's tables, one helper for the room check, no line prefetched twice in a round), measured again in the same runs as the
+version above. Swap cost against `main`, minus is better:
+
+| | before the cleanup | after |
+| --- | ---: | ---: |
+| VM, p3, phone-mi9t-2026-10-04, zram0-2026-09-24, zram0-2026-10-22, 3 boots | -2.16% | -2.62% |
+| Mi 9T, p3, 6 rounds | -4.6% | -2.9% |
+| Mi 9T, p5, 8 rounds | -5.0% | -5.7% |
+
+So the two are the same within the noise, and a single run on the Mi 9T can be off by more than 1%.
+
+**Where the code lies moves the numbers.** In the VM the write of the same compressor is 0.7% to 1.3% faster or slower when other code of the
+module changes: in a run of four sets, 3 boots, the new version is at -2.94%, and with functions aligned to 64 bytes at -2.34%. On the A55 a cold read differs by up
+to 1 µs between two loads of the same module, so runs with the modules loaded once show too small an error.
+
+**The prefetch in steps**, the same code with and without it. Mi 9T: -1.1% on p5, -0.3% and -1.1% on phone-mi9t-2026-10-04, -1.4% and -2.1% on p3, each ±0.9%. VM: 0.0% to +0.4%, and
+-0.11% and +0.68% in the run with the two alignments, so nothing that can be told apart.
+
+**Where a cold read of the A55 goes**, profiled in zram with the cycle counter on p5, before the prefetch in steps: 17.5 µs of it are in the decoder, for `lzo` 12.2 µs. The
+prefetch of the tables blocks for 2.7 µs, 16 ns per line, the misses of the code itself take about 3 µs, the stores to the page 1.2 µs.
+
+**Not kept:**
+
+* The decoder's code prefetched like its tables, again after [6th October](phones.md#the-a55-again-the-write-as-on-4-october-the-decoders-code-prefetched-for-cold-reads-not-kept).
+  With the modules loaded again in every round, p3, 6 rounds: 0.3% better, ±0.9%. Two runs with the modules loaded once had 3.2% (p3) and 1.0% (p5). In the VM +0.14%. No other
+  codec in the kernel prefetches its code.
+* The tables prefetched to the second-level cache only: -2.8% against -3.6% on p3.
+* The token table in two levels, 928 entries instead of 2048: about 1% better on the phone, 1.2% worse in the VM.
+* Literals coded where that saves 1/32 of them instead of 1/16, `LIT_SAVES_SHIFT`: 0.66% fewer bytes. VM, six sets: -0.65%, -0.59% and -0.52%, control up to 0.17%. Mi 9T: +0.9% on
+  phone-mi9t-2026-10-04 and +0.1% on p3, as the reads take longer. Other values in the VM: 1/64 -0.27%, 1/32 with 27 bytes instead of 35 +0.17%, with 43 bytes -0.59%.
+* Every 11th literal in the sample instead of every 7th: +0.22% in the VM.
+
+**Counted, not built:** token codes of up to 12 bits instead of 11, 1.3 bytes per page. Four token tables per level, the table of a block chosen by its first 32
+sequences: 5.7 to 6.2 bytes per page less on three sets of the phone, 18 and 21 on two of the desktop, for three times 20 KiB of tables more. It is a change of the format, worth
+about 1.2% of the swap cost on the phone and 2.5% on the desktop before the time it costs.
+
+**Checked:** old and new codec side by side on 1.5 billion whole and damaged blocks of levels 1 to 3, and on 265 million with ASan and UBSan: the same blocks, verdicts
+and pages. 159 million blocks built token by token, before the prefetch in steps, also in
+32-bit, and 60 895 on s390x, ppc32 and ARMv5 under qemu: the same. `tools/format-check/mutants.py`, whose texts no longer matched the code,
+repaired: the bugs it plants are found or missed as on 2nd November.
+
+Not measured: levels 1 and 3 on the phone; the Pixel 9a; the charts of the README.
+
+Commands: `VARIANTS="base=<main> same=<main> fin=." ALGOS=base-1,same-1,fin-1,base-2,same-2,fin-2,base-3,fin-3 BOOTS=4 MODE=swap
+tools/zram-vm/run.sh <linux> <pages>...`; `ROUNDS=1 BUS=1 WCOLD=2097152 CODECS=... tools/zram-phone/run.sh`, once per round with another codec first.

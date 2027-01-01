@@ -23,7 +23,7 @@
  */
 struct seqlz_encoder {
 	u64 acc; /* the bits not yet written, the newest in the low bits */
-	unsigned int cnt; /* how many bits of acc count */
+	unsigned long cnt; /* how many bits of acc count */
 	u8 *p; /* the next byte of the bitstream goes right below p */
 	u8 *lit; /* where the next literal goes */
 	const u8 *src_end; /* copies of 16 literals may read up to here */
@@ -129,26 +129,33 @@ static __always_inline void enc_flush(struct seqlz_encoder *e)
 
 /* a length value: its symbol's code and its extra bits */
 static __always_inline void put_len_value(struct seqlz_encoder *e,
-					  const struct value_table *t,
-					  unsigned int v)
+					  const u32 *enc, unsigned int v)
 {
 	unsigned int n_extra,
 		s = seqlz_len_symbol(v, &n_extra) & (ENC_LEN_SYMBOLS - 1U);
 
-	enc_put_code(e, t->enc[s], v, n_extra);
+	enc_put_code(e, enc[s], v, n_extra);
 }
 
 /*
- * The code of a token and its length. For a token without a code, enc[] holds
+ * The code of a token and its length. For a token without a code, the table has
  * the escape's code followed by the token in SEQLZ_ESCAPE_BITS bits.
  */
 static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
 {
-	u32 te = seqlz_tables.token.enc[tok];
+	u32 te = seqlz_tables.enc.token[tok];
 
 	*len = te >> TOK_ENC_LEN_AT;
 	return te & TOK_ENC_CODE_MASK;
 }
+
+/*
+ * An offset class's SEQLZ_RAW_BITS() | ENC_SHIFT() << 8, both in one load. 8
+ * entries for the 6 classes, for the mask of the index.
+ */
+#define ENC_CLASS(cls) (SEQLZ_RAW_BITS(cls) | ENC_SHIFT(cls) << 8)
+static const u16 enc_class[8] = { ENC_CLASS(0), ENC_CLASS(1), ENC_CLASS(2),
+				  ENC_CLASS(3), ENC_CLASS(4), ENC_CLASS(5) };
 
 /*
  * Writes one sequence: its literals from in, then its token, offset and length
@@ -160,7 +167,7 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 				       unsigned int ll, unsigned int ml,
 				       unsigned int off, bool with_rec)
 {
-	unsigned int k = 0, tlen, raw_bits, cls;
+	unsigned int k = 0, tlen, raw_bits, cls, class_bits;
 	/* what must stay below the bitstream, and the bytes it gets */
 	const u8 *top = e->lit;
 	unsigned int need = ll;
@@ -196,36 +203,42 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 #endif
 	/*
 	 * The literals, 16 bytes at a time as long as the input has 16 bytes
-	 * more; dst has room for what goes past ll.
+	 * more; dst has room for what goes past ll. Few sequences have more
+	 * than 16, one branch for the others.
 	 */
-	if ((unsigned int)(e->src_end - in) >= 16U) {
+	if (e->src_end - in >= 16) {
 		__builtin_memcpy(e->lit, in, 16);
 		k = 16;
 	}
-	for (; k < ll && (unsigned int)(e->src_end - in) >= k + 16U; k += 16)
-		__builtin_memcpy(e->lit + k, in + k, 16);
-	for (; k < ll; k++)
-		e->lit[k] = in[k];
+	if (k < ll) {
+		for (; k < ll && (unsigned int)(e->src_end - in) >= k + 16U;
+		     k += 16)
+			__builtin_memcpy(e->lit + k, in + k, 16);
+		for (; k < ll; k++)
+			e->lit[k] = in[k];
+	}
 	e->lit += ll;
 
 	/* The last sequence has no token: its literals fill the block. */
 	if (ml == 0)
 		return;
-	cls = seqlz_off_class(off, e->last, &raw_bits);
+	cls = seqlz_off_class(off, e->last);
+	class_bits = enc_class[cls & 7U];
+	raw_bits = class_bits & 63U;
 	code = token_code(seqlz_token(ll, ml, cls), &tlen);
 	/*
 	 * Token and offset in one put: classes 1 to 5 send off >>
 	 * SEQLZ_OFF_SHIFT(cls), below 1 << raw_bits, in raw_bits bits. Class 0
 	 * sends none, ENC_SHIFT() shifts its offset to 0.
 	 */
-	enc_put(e, (u64)code << raw_bits | off >> ENC_SHIFT(cls),
+	enc_put(e, (u64)code << raw_bits | off >> (class_bits >> 8 & 31U),
 		tlen + raw_bits);
 	if (ll >= SEQLZ_LL_CAP) {
-		put_len_value(e, &seqlz_tables.ll, ll - SEQLZ_LL_CAP);
+		put_len_value(e, seqlz_tables.enc.ll, ll - SEQLZ_LL_CAP);
 		enc_flush(e);
 	}
 	if (ml - SEQLZ_MIN_MATCH >= SEQLZ_ML_CAP)
-		put_len_value(e, &seqlz_tables.ml,
+		put_len_value(e, seqlz_tables.enc.ml,
 			      ml - SEQLZ_MIN_MATCH - SEQLZ_ML_CAP);
 	enc_flush(e);
 	e->last = off;
