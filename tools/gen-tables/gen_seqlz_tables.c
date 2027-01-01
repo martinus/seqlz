@@ -57,9 +57,12 @@ int main(void)
 	       " */\n"
 	       "#include \"seqlz_tables.h\"\n\n"
 	       "const struct seqlz_tables seqlz_tables = {\n");
-	print_array(".token.decode", tables.token.decode,
-		    sizeof(tables.token.decode),
-		    sizeof(tables.token.decode[0]));
+	print_array(".decode.token", tables.decode.token,
+		    sizeof(tables.decode.token), sizeof(tables.decode.token[0]));
+	print_array(".decode.ll", tables.decode.ll,
+		    sizeof(tables.decode.ll), sizeof(tables.decode.ll[0]));
+	print_array(".decode.ml", tables.decode.ml,
+		    sizeof(tables.decode.ml), sizeof(tables.decode.ml[0]));
 	print_array(".token.enc", tables.token.enc, sizeof(tables.token.enc),
 		    sizeof(tables.token.enc[0]));
 #if SEQLZ_LEVELS >= 2
@@ -83,12 +86,8 @@ int main(void)
 	print_array(".own.quad", tables.own.quad, sizeof(tables.own.quad),
 		    sizeof(tables.own.quad[0]));
 #endif
-	print_array(".ll.decode", tables.ll.decode, sizeof(tables.ll.decode),
-		    sizeof(tables.ll.decode[0]));
 	print_array(".ll.enc", tables.ll.enc, sizeof(tables.ll.enc),
 		    sizeof(tables.ll.enc[0]));
-	print_array(".ml.decode", tables.ml.decode, sizeof(tables.ml.decode),
-		    sizeof(tables.ml.decode[0]));
 	print_array(".ml.enc", tables.ml.enc, sizeof(tables.ml.enc),
 		    sizeof(tables.ml.enc[0]));
 	printf("};\n");

@@ -14,9 +14,9 @@
  * its bits, so one lookup finds the code, whatever bits come after it.
  *
  * An entry of a table of length values has the code's length in bits 0..3, the
- * number of extra bits in bits 4..7 and the base value in bits 8..23. The value
- * is the base plus the extra bits. The token table's entries are described at
- * token_entry().
+ * number x of extra bits in bits 4..7, and in bits 8..15 the value where x is
+ * 0, else 1: the value is then 1 << x plus the extra bits. The token table's
+ * entries are described at token_entry().
  *
  * The encoder's shift counts are masked, e.g. with & 63U, and so is its index
  * into the length values' enc[], which has a power of 2 entries for that, so
@@ -32,13 +32,10 @@ static_assert(SEQLZ_TOKEN_BITS < CODE_LENGTHS, "a token's code length");
 static_assert(SEQLZ_MAX_BITS < CODE_LENGTHS, "a length value's code length");
 
 struct value_table {
-	/* code length | extra bits << 4 | base << 8, see length_entry() */
-	u32 decode[1U << SEQLZ_MAX_BITS];
 	u32 enc[ENC_LEN_SYMBOLS]; /* the encoder's code | length << 16 */
 };
 
 struct token_table {
-	u32 decode[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
 	/*
 	 * The encoder's code | length << TOK_ENC_LEN_AT, 4 bytes per token,
 	 * 12 KiB. A token without a code has the escape's code followed by the
@@ -155,6 +152,11 @@ struct own_table {
 #endif /* SEQLZ_LEVELS >= 3 */
 
 struct seqlz_tables {
+	struct {
+		u32 token[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
+		/* the length values' entries, see above */
+		u16 ll[1U << SEQLZ_MAX_BITS], ml[1U << SEQLZ_MAX_BITS];
+	} decode; /* of the sequences, all of it read at once */
 	struct token_table token;
 #if SEQLZ_LEVELS >= 2
 	struct lit_table lit[SEQLZ_LIT_SETS];

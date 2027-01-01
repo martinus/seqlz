@@ -10,15 +10,14 @@
 #include "seqlz.h"
 
 /*
- * The decode entry of length value symbol s: its base value and how many extra
- * bits follow its code. build_values() adds the code's length.
+ * The decode entry of length value symbol s, see seqlz_tables.h.
+ * build_values() adds the code's length.
  */
-static u32 length_entry(unsigned int s)
+static u16 length_entry(unsigned int s)
 {
 	if (s < SEQLZ_LEN_DIRECT)
-		return s << 8;
-	return ((1U << (s - SEQLZ_LEN_LOG_BASE)) << 8) |
-	       ((s - SEQLZ_LEN_LOG_BASE) << 4);
+		return (u16)(s << 8);
+	return (u16)(1U << 8 | (s - SEQLZ_LEN_LOG_BASE) << 4);
 }
 
 /*
@@ -60,7 +59,7 @@ static int first_codes(const u8 *len, unsigned int n, unsigned int bits,
  * the top l bits of the index, so its entries are one range of indices, all
  * with the same token_entry().
  */
-static int build_token(const u8 *len, struct token_table *t)
+static int build_token(const u8 *len, struct token_table *t, u32 *decode)
 {
 	unsigned int next[CODE_LENGTHS], s, k, esc, esc_len;
 
@@ -75,7 +74,7 @@ static int build_token(const u8 *len, struct token_table *t)
 		t->enc[s] = c | l << TOK_ENC_LEN_AT;
 		for (k = c << (SEQLZ_TOKEN_BITS - l);
 		     k < (c + 1U) << (SEQLZ_TOKEN_BITS - l); k++)
-			t->decode[k] = token_entry(s, l);
+			decode[k] = token_entry(s, l);
 	}
 	/* a token without a code: the escape's code, then the token */
 	esc_len = len[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS;
@@ -88,7 +87,7 @@ static int build_token(const u8 *len, struct token_table *t)
 }
 
 /* the same for the length values, with length_entry() */
-static int build_values(const u8 *len, struct value_table *t)
+static int build_values(const u8 *len, struct value_table *t, u16 *decode)
 {
 	unsigned int next[CODE_LENGTHS], s, k;
 
@@ -103,7 +102,7 @@ static int build_values(const u8 *len, struct value_table *t)
 		t->enc[s] = c | l << 16;
 		for (k = c << (SEQLZ_MAX_BITS - l);
 		     k < (c + 1U) << (SEQLZ_MAX_BITS - l); k++)
-			t->decode[k] = length_entry(s) | l;
+			decode[k] = (u16)(length_entry(s) | l);
 	}
 	return 0;
 }
@@ -260,9 +259,10 @@ int seqlz_tables_build(struct seqlz_tables *t,
 	 * entries of the encoder's tables behind the last symbol
 	 */
 	memset(t, 0, sizeof(*t));
-	if (build_token(lengths->token, &t->token) ||
-	    build_values(lengths->ll, &t->ll) ||
-	    build_values(lengths->ml, &t->ml) || !has_all_symbols(lengths))
+	if (build_token(lengths->token, &t->token, t->decode.token) ||
+	    build_values(lengths->ll, &t->ll, t->decode.ll) ||
+	    build_values(lengths->ml, &t->ml, t->decode.ml) ||
+	    !has_all_symbols(lengths))
 		return -EINVAL;
 #if SEQLZ_LEVELS >= 2
 	if (build_lit_sets(t))

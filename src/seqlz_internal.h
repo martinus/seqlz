@@ -128,10 +128,12 @@ struct seqlz_state {
  * PREFETCH_STEP. In a swap-in the decoder's tables are often no longer in
  * the cache: asking for all of their lines at once lets the misses overlap.
  * PREFETCH_STEP is 8 lines where they have 64 bytes, so that the loop takes
- * fewer instructions than its prefetches.
+ * fewer instructions than its prefetches. seqlz_decode_literals() asks for the
+ * sequences' tables step by step, while it decodes: an in-order core has room
+ * for a few misses only, and waits at the next prefetch.
  *
  * A table need not start a cache line: struct seqlz_tables is aligned to 8
- * bytes, and the literal and length tables are not at a multiple of 64 in it.
+ * bytes, and the literal tables are not at a multiple of 64 in it.
  * Then the loop misses the line of the table's last bytes, and the prefetch of
  * end - 1 asks for it. Where p starts a line, the loop asked for it already.
  */
@@ -150,10 +152,8 @@ static inline void seqlz_prefetch_lines(const void *p, unsigned long size)
 }
 
 /* seqlz_prefetch_lines() takes multiples of PREFETCH_STEP */
-static_assert(sizeof_field(struct token_table, decode) % PREFETCH_STEP == 0,
-	      "the token table");
-static_assert(sizeof_field(struct value_table, decode) % PREFETCH_STEP == 0,
-	      "the length values' tables");
+static_assert(sizeof_field(struct seqlz_tables, decode) % PREFETCH_STEP == 0,
+	      "the sequences' tables");
 
 #if SEQLZ_LEVELS >= 2
 /*

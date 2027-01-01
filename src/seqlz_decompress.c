@@ -76,7 +76,7 @@ static const u8 repeat_step[8] = { 0, 8, 8, 6, 8, 5, 6, 7 };
  * a 1 in every byte at a multiple of off, so the multiply puts a copy of the
  * off bytes there. The same 8 bytes fit again every repeat_step[off] bytes.
  */
-static __always_inline u64 repeat_pattern(const u8 *d, unsigned int off)
+static __always_inline u64 repeat_pattern(const u8 *d, unsigned long off)
 {
 	static const u64 repeat[8] = { 0,
 				       0x0101010101010101ULL,
@@ -93,9 +93,9 @@ static __always_inline u64 repeat_pattern(const u8 *d, unsigned int off)
 
 /*
  * Copies a match of len bytes that starts off bytes before d; the caller has
- * checked that it fits and that off points into the block. Like the literals, 8
- * bytes at a time as long as 8 bytes fit in the block, also past len; only the
- * last 7 bytes of a block are copied one by one.
+ * checked that it fits and that off points into the block. Like the literals,
+ * 16 bytes at a time as long as 16 bytes fit in the block, also past len; only
+ * the last 15 bytes of a block are copied one by one.
  *
  * An offset below 8 overlaps the bytes it writes: off = 1 repeats one byte,
  * off = 2 two bytes, and so on. Then the off bytes before d are repeated to 8
@@ -103,47 +103,34 @@ static __always_inline u64 repeat_pattern(const u8 *d, unsigned int off)
  * again every step bytes, a multiple of off, so the rest are stores of that
  * register only. Byte by byte, each load would wait for the store before it.
  */
-static __always_inline void copy_match(u8 *d, const u8 *d_end, unsigned int off,
+static __always_inline void copy_match(u8 *d, u8 *d_end, unsigned long off,
 				       unsigned int len)
 {
-	unsigned int k = 0;
+	u8 *const end = d + len;
+	u8 *const room = d_end - 15; /* below it, 16 bytes fit */
+	u8 *const stop = end < room ? end : room;
 
-	if (off < 8) {
-		/* with less than 8 bytes left, byte by byte below */
-		if ((unsigned int)(d_end - d) >= 8U) {
-			unsigned int step = repeat_step[off];
-			/*
-			 * reads d - off up to d - off + 7, which is below
-			 * d + 8 <= d_end: inside the block
-			 */
-			u64 pat = repeat_pattern(d, off);
-
-			put_unaligned_le64(pat, d);
-			/* the same 8 bytes every step bytes, stores only */
-			for (k = step;
-			     k < len && (unsigned int)(d_end - d) >= k + 8U;
-			     k += step)
-				put_unaligned_le64(pat, d + k);
-		}
-	} else {
-		if ((unsigned int)(d_end - d) >= 16U) {
-			/*
-			 * Most matches are at most 16 bytes, so 16 bytes are
-			 * copied without a loop. The second copy reads bytes
-			 * the first one wrote or that were there before, so the
-			 * order is right.
-			 */
+	if (off >= 8) {
+		/*
+		 * With off < 16 a load reads what the store before it wrote,
+		 * as an overlapping match needs.
+		 */
+		for (; d < stop; d += 16) {
 			copy8(d, d - off);
 			copy8(d + 8, d + 8 - off);
-			k = 16;
 		}
-		while (k < len && (unsigned int)(d_end - d) >= k + 8U) {
-			copy8(d + k, d + k - off);
-			k += 8;
-		}
+	} else if (d < stop) {
+		const unsigned long step = repeat_step[off];
+		const u64 pat = repeat_pattern(d, off);
+
+		do {
+			put_unaligned_le64(pat, d);
+			put_unaligned_le64(pat, d + step);
+			d += 2 * step;
+		} while (d < stop);
 	}
-	for (; k < len; k++)
-		d[k] = *(d + k - off);
+	for (; d < end; d++)
+		*d = *(d - off);
 }
 
 /*
@@ -172,7 +159,7 @@ struct seqlz_bit_reader {
 static __always_inline void seqlz_br_refill_8(struct seqlz_bit_reader *r)
 {
 	r->bits |= get_unaligned_be64(r->p) >> r->count;
-	r->p += (63 - r->count) >> 3;
+	r->p += (63UL - (unsigned long)r->count) >> 3;
 	r->count |= 56;
 }
 
@@ -196,24 +183,24 @@ static inline void seqlz_br_drop(struct seqlz_bit_reader *r, unsigned int n)
 }
 
 /*
- * Reads one length value. The entry of its code has the base value and the
- * number of extra bits, which follow the code. Takes up to
+ * Reads one length value with its decode table t, whose entries seqlz_tables.h
+ * describes: its code and the x extra bits after it. Takes up to
  * SEQLZ_MAX_BITS + SEQLZ_BLOCK_BITS bits, 20; the caller refills before.
  */
 static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r,
-					  const struct value_table *t)
+					  const u16 *t)
 {
-	u32 e = t->decode[r->bits >> (64U - SEQLZ_MAX_BITS)];
-	unsigned int n = e & 15U, x = (e >> 4) & 15U;
+	const u32 e = t[r->bits >> (64U - SEQLZ_MAX_BITS)];
+	const unsigned int n = e & 15U, x = (e >> 4) & 15U;
 	/*
-	 * the x extra bits after the code; two shifts, because a shift by 64 -
-	 * x is undefined for x = 0
+	 * 1 << x plus the extra bits: a 1 on top of them, then all of it
+	 * shifted down. That is 1 for x = 0, so both kinds of values are
+	 * v + (e >> 8) - 1.
 	 */
-	unsigned int v = ((e >> 8) & 0xffffU) +
-			 (unsigned int)(((r->bits << n) >> 1) >> (63U - x));
+	const u64 v = (1ULL << 63 | (r->bits << n) >> 1) >> (63U - x);
 
 	seqlz_br_drop(r, n + x);
-	return v;
+	return (unsigned int)v + (e >> 8) - 1U;
 }
 
 #if SEQLZ_LEVELS >= 3
@@ -244,9 +231,9 @@ static __always_inline void add8(u8 *p, const u8 *src, unsigned int dist)
  * from last, the offset of the sequence before
  */
 static __always_inline unsigned int delta_dist(unsigned int delta_fixed,
-					       unsigned int last)
+					       unsigned long last)
 {
-	return delta_fixed ? delta_fixed : seqlz_delta_last(last);
+	return delta_fixed ? delta_fixed : seqlz_delta_last((unsigned int)last);
 }
 
 /*
@@ -283,7 +270,8 @@ static __always_inline void undelta16(u8 *p, const u8 *src, unsigned int dist)
  */
 static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
 					     const u8 *dst, const u8 *d_end,
-					     unsigned int nl, unsigned int last)
+					     unsigned int nl,
+					     unsigned long last)
 {
 	const unsigned int at = (unsigned int)(d - dst);
 	const unsigned int dist = delta_dist(delta_fixed, last);
@@ -307,7 +295,7 @@ static __always_inline void undelta_literals(unsigned int delta_fixed, u8 *d,
 static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
 					      const u8 *lit, const u8 *dst,
 					      const u8 *d_end, unsigned int nl,
-					      unsigned int last)
+					      unsigned long last)
 {
 	const unsigned int dist = delta_dist(delta_fixed, last);
 
@@ -323,9 +311,10 @@ static __always_inline void copy_undelta_fast(unsigned int delta_fixed, u8 *d,
 /*
  * The fast path's match of len bytes, at most 34, off bytes before d: with room
  * for 40 bytes at d, see FAST_BLOCK_ROOM. Without loops for all but long
- * matches with an offset below 8.
+ * matches with an offset below 8. Returns false for an offset of 0, which no
+ * valid block has: checked here, where off < 8 is known.
  */
-static __always_inline void copy_match_fast(u8 *d, unsigned int off,
+static __always_inline bool copy_match_fast(u8 *d, unsigned long off,
 					    unsigned int len)
 {
 	if (off >= 8U) {
@@ -350,8 +339,11 @@ static __always_inline void copy_match_fast(u8 *d, unsigned int off,
 		 * bytes, the loop the longer matches
 		 */
 		unsigned int step = repeat_step[off], k;
-		u64 pat = repeat_pattern(d, off);
+		u64 pat;
 
+		if (!off)
+			return false;
+		pat = repeat_pattern(d, off);
 		put_unaligned_le64(pat, d);
 		put_unaligned_le64(pat, d + step);
 		put_unaligned_le64(pat, d + 2U * step);
@@ -360,50 +352,13 @@ static __always_inline void copy_match_fast(u8 *d, unsigned int off,
 		for (k = 5U * step; k < len; k += step)
 			put_unaligned_le64(pat, d + k);
 	}
+	return true;
 }
 
-/*
- * The next token's entry. A refill only when token and offset might not fit,
- * 11 + 12 bits: then the token's lookup does not wait for the refill's load,
- * and a refill leaves 56 bits for two or three sequences. The escape and the
- * length values refill before they read. The token's entry knows the offset's
- * class, so the offset's bits are known without a second lookup.
- */
-static __always_inline u32 next_token(struct seqlz_bit_reader *br)
+/* the entry of the token whose code is next, see token_entry() */
+static __always_inline u32 token_at(const struct seqlz_bit_reader *br)
 {
-	if (br->count < (int)(SEQLZ_TOKEN_BITS + SEQLZ_BLOCK_BITS))
-		seqlz_br_refill(br);
-	return seqlz_tables.token.decode[br->bits >> (64U - SEQLZ_TOKEN_BITS)];
-}
-
-/*
- * The next token in the fast path, read before the sequence's copies: its entry
- * takes a while to load, and on an in-order core the copies fill that time. No
- * length value follows, so the next token's code comes right after the offset.
- *
- * The refill: every second fast sequence, without checking the bits left, as
- * a branch on them would not be predicted for a block decoded once. After a
- * slow sequence it always refills, *skip is 0 then. 8 bytes of input are
- * there, in_fast.
- *
- * count is at least 0 at that refill, as seqlz_br_refill_8() needs, with 8
- * bytes in. A sequence takes at most 23 bits, 11 for its token's code and 12
- * for its offset. When *skip is 0, either the sequence before was slow or the
- * first, and next_token() left count at 23 or more, so this sequence leaves
- * 0 or more; or the last refill left 56 or more and two sequences took at most
- * 46, so 10 or more are left. Any token is read with 23 or more bits left, so
- * an escape's code of 11 bits leaves 12 or more, and the escape refills before
- * it reads on: with 8 bytes in, that is seqlz_br_refill_8() again, which leaves
- * 56 or more. With fewer than 8 bytes in, seqlz_br_refill() reads byte
- * by byte, p never moves back, and in_fast fails for the rest of the block.
- */
-static __always_inline u32 next_token_fast(struct seqlz_bit_reader *br,
-					   unsigned int *skip)
-{
-	if (!*skip)
-		seqlz_br_refill_8(br);
-	*skip ^= 1U;
-	return seqlz_tables.token.decode[br->bits >> (64U - SEQLZ_TOKEN_BITS)];
+	return seqlz_tables.decode.token[br->bits >> (64U - SEQLZ_TOKEN_BITS)];
 }
 
 /*
@@ -435,10 +390,48 @@ static __always_inline bool tok_has_value(u32 tok)
  */
 #define FAST_LL_MAX (SEQLZ_LL_CAP - 1U)
 #define FAST_ML_MAX (ML_VALUE_FOLLOWS - 1U)
+#define FAST_SEQ_MAX (FAST_LL_MAX + FAST_ML_MAX)
 static_assert((FAST_LL_MAX + 40U <= FAST_BLOCK_ROOM &&
-	       FAST_LL_MAX + FAST_ML_MAX + 7U <= FAST_BLOCK_ROOM &&
-	       FAST_ML_MAX <= 40U),
+	       FAST_SEQ_MAX + 7U <= FAST_BLOCK_ROOM && FAST_ML_MAX <= 40U),
 	      "the fast path's literals and match fit FAST_BLOCK_ROOM");
+
+/* the last position in the block where the fast path has its room */
+#define FAST_AT_MAX (SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM)
+
+/*
+ * The most bits of the next token's code and its offset. The fast path refills
+ * only every second sequence: that leaves 56 bits or more, count, and two
+ * sequences take 46 at most. A slow sequence, and the first, leave at least
+ * these 23 for the next one, see next_token(). So
+ *
+ * - count is at least 0 at every refill of the fast path, as
+ *   seqlz_br_refill_8() needs.
+ * - An escape has its whole code there. It refills before it reads on, and
+ *   takes 24 bits then, so 32 are left for the sequence after it. With fewer
+ *   than 8 bytes of input, its refill reads byte by byte, and as p never moves
+ *   back, in_fast fails at the next refill of the fast path.
+ * - The fast path never has the block's last match, after which fewer than 8
+ *   bits are left: at a refill 8 bytes of input are there, and the sequence
+ *   after it takes at most 35 of their bits, with an escape.
+ */
+#define FAST_BITS (SEQLZ_TOKEN_BITS + SEQLZ_BLOCK_BITS)
+static_assert(2U * FAST_BITS <= 56U, "two sequences fit a refill");
+static_assert(SEQLZ_ESCAPE_BITS + SEQLZ_BLOCK_BITS + FAST_BITS <= 56U,
+	      "an escape and the sequence after it fit a refill");
+
+/*
+ * The next token's entry. A refill only when token and offset might not fit,
+ * 11 + 12 bits: then the token's lookup does not wait for the refill's load,
+ * and a refill leaves 56 bits for two or three sequences. The escape and the
+ * length values refill before they read. The token's entry knows the offset's
+ * class, so the offset's bits are known without a second lookup.
+ */
+static __always_inline u32 next_token(struct seqlz_bit_reader *br)
+{
+	if (br->count < (int)FAST_BITS)
+		seqlz_br_refill(br);
+	return token_at(br);
+}
 
 /*
  * The block must end where its bits end: every byte read, fewer than 8 bits
@@ -468,10 +461,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	u8 *d = dst;
 	u8 *const d_end = d + SEQLZ_BLOCK_SIZE;
 	const u8 *lit, *lit_end, *lit_bound;
-	u8 *d_fast;
-	unsigned long lit_fast, in_fast, end_gap;
+	unsigned long lit_fast, in_fast, end_gap, last = 1;
 	struct seqlz_bit_reader br;
-	unsigned int hdr, n_lit, last = 1, tok, skip = 0;
+	unsigned int hdr, n_lit, tok;
+	/* the next sequence has room for the fast path and bits enough */
+	bool checked = false;
 #if SEQLZ_LEVELS >= 2
 	unsigned int delta = 0;
 #endif
@@ -481,16 +475,6 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 
 	if (src_len < SEQLZ_HEADER)
 		return -EINVAL;
-	/*
-	 * The decoder's tables first, so that their cache misses overlap. An
-	 * in-order core stops at every miss it did not see coming.
-	 */
-	seqlz_prefetch_lines(seqlz_tables.token.decode,
-			     sizeof(seqlz_tables.token.decode));
-	seqlz_prefetch_lines(seqlz_tables.ll.decode,
-			     sizeof(seqlz_tables.ll.decode));
-	seqlz_prefetch_lines(seqlz_tables.ml.decode,
-			     sizeof(seqlz_tables.ml.decode));
 	hdr = get_unaligned_le16(s);
 	n_lit = hdr & (SEQLZ_LIT_CODED - 1U);
 	/*
@@ -529,7 +513,14 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		return -EINVAL;
 #endif
 	} else {
-		/* raw, right after the u16, the bitstream follows them */
+		/*
+		 * raw, right after the u16, the bitstream follows them. The
+		 * sequences' tables first, so that their cache misses overlap:
+		 * an in-order core stops at every miss it did not see coming.
+		 * seqlz_decode_literals() does it above.
+		 */
+		seqlz_prefetch_lines(&seqlz_tables.decode,
+				     sizeof(seqlz_tables.decode));
 		if ((u64)SEQLZ_HEADER + n_lit > src_len)
 			return -EINVAL;
 		lit = s + SEQLZ_HEADER;
@@ -547,7 +538,6 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	 * before the input's byte SEQLZ_HEADER, and the fast path is not
 	 * taken. With coded literals, lit_fast is lit_end.
 	 */
-	d_fast = d_end - FAST_BLOCK_ROOM;
 	lit_fast = (unsigned long)lit_bound - SEQLZ_LIT_ROOM;
 	in_fast = (unsigned long)s_end - FAST_IN_ROOM;
 
@@ -563,7 +553,8 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		goto last_literals;
 	tok = next_token(&br);
 	for (;;) {
-		unsigned int nl, len, off, back, raw;
+		unsigned int nl, len, back;
+		unsigned long off, raw;
 
 		if (tok >> TOK_ESCAPE_AT) {
 			/* escape: SEQLZ_ESCAPE_BITS bits of the token follow */
@@ -584,25 +575,49 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		 * offset is the one before.
 		 */
 		back = TOK_BACK(tok);
-		raw = (unsigned int)((br.bits << TOK_N(tok)) >> back)
+		raw = (unsigned long)((br.bits << TOK_N(tok)) >> back)
 		      << TOK_SHIFT(tok);
 		seqlz_br_drop(&br, TOK_DROP(tok));
 		off = back ? raw : last;
 		nl = TOK_LL(tok);
 		len = TOK_ML(tok);
 		/*
-		 * The fast path: no length value follows, and there is room,
-		 * see d_fast. Then nl is at most 14 and len at most 34, and the
-		 * copies are 16 literal bytes and 16 to 40 bytes of match,
-		 * without loops but for long matches at an offset below 8, see
-		 * copy_match_fast(). The block's last match never takes it:
-		 * after it fewer than 8 bits are left, and the fast path needs
-		 * 8 bytes of input, so it never misses the end below.
+		 * The fast path: no length value follows, and there is room.
+		 * Then nl is at most 14 and len at most 34, and the copies are
+		 * 16 literal bytes and 16 to 40 bytes of match, without loops
+		 * but for long matches at an offset below 8, see
+		 * copy_match_fast().
+		 *
+		 * The room is checked and the bits are refilled for two
+		 * sequences at once, as both branches cost time in every
+		 * sequence. Where only one more has room, near the end of the
+		 * block or of the literals, for one.
 		 */
-		if (!tok_has_value(tok) && d <= d_fast &&
-		    (unsigned long)lit <= lit_fast &&
-		    (unsigned long)br.p <= in_fast) {
-			tok = next_token_fast(&br, &skip);
+		if (!tok_has_value(tok)) {
+			if (checked) {
+				checked = false;
+			} else {
+				const unsigned long at =
+					(unsigned long)(d - (u8 *)dst);
+
+				if ((unsigned long)br.p > in_fast)
+					goto slow;
+				checked = at <= FAST_AT_MAX - FAST_SEQ_MAX &&
+					  (unsigned long)lit <=
+						  lit_fast - FAST_LL_MAX;
+				if (!checked && (at > FAST_AT_MAX ||
+						 (unsigned long)lit > lit_fast))
+					goto slow;
+				/* count is at least 0, see FAST_BITS */
+				seqlz_br_refill_8(&br);
+			}
+			/*
+			 * The next token before the copies: its entry takes a
+			 * while to load, and on an in-order core the copies
+			 * fill that time. No length value follows, so its code
+			 * comes right after the offset.
+			 */
+			tok = token_at(&br);
 			/*
 			 * No check of nl against the literals left. The 16
 			 * bytes read are inside lit_bound, so lit stays inside
@@ -624,16 +639,18 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			d += nl;
 			lit += nl;
 			last = off;
-			if (off - 1U >= (unsigned int)(d - (u8 *)dst))
+			/* a number, as it can be before the block */
+			if ((unsigned long)d - off < (unsigned long)dst ||
+			    !copy_match_fast(d, off, len))
 				return -EINVAL;
-			copy_match_fast(d, off, len);
 			d += len;
 			continue;
 		}
+slow:
 		/* the slow path: length values, and every check */
 		if (nl == SEQLZ_LL_CAP) {
 			seqlz_br_refill(&br);
-			nl += seqlz_br_value(&br, &seqlz_tables.ll);
+			nl += seqlz_br_value(&br, seqlz_tables.decode.ll);
 		}
 		if (lit > lit_end || nl > (unsigned int)(lit_end - lit) ||
 		    nl > (unsigned int)(d_end - d))
@@ -647,11 +664,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		lit += nl;
 		if (len == ML_VALUE_FOLLOWS) {
 			seqlz_br_refill(&br);
-			len += seqlz_br_value(&br, &seqlz_tables.ml);
+			len += seqlz_br_value(&br, seqlz_tables.decode.ml);
 		}
 		last = off;
 		/* off must point into the block; off - 1 wraps for 0 */
-		if (off - 1U >= (unsigned int)(d - (u8 *)dst) ||
+		if (off - 1U >= (unsigned long)(d - (u8 *)dst) ||
 		    len > (unsigned int)(d_end - d))
 			return -EINVAL;
 		copy_match(d, d_end, off, len);
@@ -664,7 +681,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		if ((unsigned long)d - (unsigned long)lit == end_gap)
 			break;
 		tok = next_token(&br);
-		skip = 0;
+		checked = false;
 	}
 last_literals:
 	/*

@@ -61,7 +61,8 @@
 /* SEQLZ_BLOCK_BITS is the log2 of SEQLZ_BLOCK_SIZE, see linux/seqlz.h */
 #define SEQLZ_BLOCK_BITS 12U
 /*
- * The longest code of a length value: its decode table has 256 entries, 1 KiB.
+ * The longest code of a length value: its decode table has 256 entries, 512
+ * bytes.
  * A larger table is slower to read cold.
  */
 #define SEQLZ_MAX_BITS 8U
