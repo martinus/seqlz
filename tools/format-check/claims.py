@@ -144,7 +144,8 @@ claim("C54", all(p - x >= 0 for q in range(4096) for last in {1, 7, 8, q - q % 8
                  for x in [last if last % 8 == 0 else 8] for p in [q if q >= 8 else q + 16]),
       "out[p - x] is a byte of the block for every literal with a delta")
 claim("C55", "argued", "x >= 8: the 8 bytes x back are written before a word of 8 literals")
-claim("C56", "measured", "31.5% of the literals as deltas are 0, 13.5% would be without; measure_claims.py, 20 000 pages of the 10 samples")
+claim("C56", "measured", "30.4% of the literals as deltas are 0 at level 2, 13.3% would be without; measure_claims.py, 20 000 pages of the "
+      "10 samples, 1st January 2027")
 claim("C57", len(T["OWN"]) == 10 + 9, "OWN: 10 lengths and 9 runs")
 claim("C58", (1 << 0) + 0 == 1, "k = 1: 2^0 + read(0) = 1")
 claim("C59", "argued", "each symbol is for one byte value or more, 256 of them")
