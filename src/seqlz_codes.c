@@ -107,7 +107,6 @@ static int build_values(const u8 *len, u32 *enc, u16 *decode)
 	return 0;
 }
 
-#if SEQLZ_LEVELS >= 2
 /*
  * The same for a literal table. The literals' streams are read most significant
  * bit first, as the sequences' bitstream, so the codes are not bit-reversed.
@@ -148,81 +147,6 @@ static int build_lit_sets(struct seqlz_tables *t)
 					<< (8U * (k / 256));
 	return 0;
 }
-#endif /* SEQLZ_LEVELS >= 2 */
-
-#if SEQLZ_LEVELS >= 3
-/*
- * The fixed code of a block's own literal table, seqlz_own_lengths: its codes,
- * its decode table, and quad[], see struct own_table. For quad[], the symbols
- * at the start of each 8 bits are decoded one after the other, as long as
- * their codes and extra bits end within the 8 bits: at most one run, then a
- * length, twice. A run longer than OWN_QUAD_RUN_MAX ends it, and so does a
- * second run in a row: the encoder never writes one, and the decoder takes
- * such runs one at a time, through decode[].
- */
-static int build_own(struct own_table *t)
-{
-	const unsigned int bits = SEQLZ_OWN_CODE_BITS;
-	unsigned int next[CODE_LENGTHS], s, k;
-
-	if (first_codes(seqlz_own_lengths, SEQLZ_OWN_SYMBOLS, bits, next))
-		return -EINVAL;
-	for (s = 0; s < SEQLZ_OWN_SYMBOLS; s++) {
-		unsigned int l = seqlz_own_lengths[s], c;
-
-		if (l == 0) /* the encoder needs a code for every symbol */
-			return -EINVAL;
-		c = next[l]++;
-		t->enc[s] = (u16)(c | l << 8);
-		for (k = c << (bits - l); k < (c + 1U) << (bits - l); k++)
-			t->decode[k] = (u16)(s | l << 8);
-	}
-	for (k = 0; k < 1U << bits; k++) {
-		unsigned int len[2] = { OWN_QUAD_NONE, OWN_QUAD_NONE };
-		unsigned int before[2] = { 0, 0 };
-		unsigned int pos = 0, got = 0, run = 0;
-		unsigned int end[2];
-
-		while (got < 2) {
-			unsigned int w = k << pos & ((1U << bits) - 1U),
-				     sym = t->decode[w] & 0xffU,
-				     l = t->decode[w] >> 8, nb;
-
-			if (pos + l > bits)
-				break;
-			if (sym < SEQLZ_OWN_RUN + 1U) {
-				before[got] = run;
-				run = 0;
-				len[got] = sym + 1U;
-				pos += l;
-				end[got++] = pos;
-				continue;
-			}
-			nb = sym - SEQLZ_OWN_RUN;
-			if (pos + l + nb - 1U > bits || run)
-				break;
-			/* the top bit, then the nb - 1 bits after the code */
-			run = 1U << (nb - 1U) |
-			      (w << l & ((1U << bits) - 1U)) >>
-				      (bits + 1U - nb);
-			if (run > OWN_QUAD_RUN_MAX)
-				break;
-			pos += l + nb - 1U;
-		}
-		if (got == 0) {
-			t->quad[k] = 1U << OWN_QUAD_ALONE_AT;
-			continue;
-		}
-		if (got == 1)
-			end[1] = end[0];
-		t->quad[k] = len[0] | len[1] << 4 | end[0] << OWN_QUAD_END1_AT |
-			     end[1] << OWN_QUAD_END2_AT |
-			     before[0] << OWN_QUAD_RUN1_AT |
-			     before[1] << OWN_QUAD_RUN2_AT;
-	}
-	return 0;
-}
-#endif /* SEQLZ_LEVELS >= 3 */
 
 /*
  * Whether the encoder can write every block: every token has a code or the
@@ -238,18 +162,16 @@ static bool has_all_symbols(const struct seqlz_lengths *lengths)
 	/* and the escape code fits, see SEQLZ_MAX_ESCAPE_LEN */
 	all &= lengths->token[SEQLZ_ESCAPE] <= SEQLZ_MAX_ESCAPE_LEN;
 	for (k = 0; k < SEQLZ_LEN_SYMBOLS; k++)
-		all &= lengths->ll[k] != 0 && lengths->ml[k] != 0;
-#if SEQLZ_LEVELS >= 2
+		all &= lengths->value[k] != 0;
 	for (k = 0; k < 256 * SEQLZ_LIT_SETS; k++)
 		all &= seqlz_lit_sets[k / 256][k % 256] != 0;
-#endif
 	return all;
 }
 
 /*
- * The codes and decode tables of lengths, seqlz_lit_sets and seqlz_own_lengths
- * in t; -EINVAL if one of them is not a complete prefix code, or if a symbol
- * the encoder may have to write has no code
+ * The codes and decode tables of lengths and seqlz_lit_sets in t; -EINVAL if
+ * one of them is not a complete prefix code, or if a symbol the encoder may have
+ * to write has no code
  */
 int seqlz_tables_build(struct seqlz_tables *t,
 		       const struct seqlz_lengths *lengths)
@@ -260,17 +182,8 @@ int seqlz_tables_build(struct seqlz_tables *t,
 	 */
 	memset(t, 0, sizeof(*t));
 	if (build_token(lengths->token, t->enc.token, t->decode.token) ||
-	    build_values(lengths->ll, t->enc.ll, t->decode.ll) ||
-	    build_values(lengths->ml, t->enc.ml, t->decode.ml) ||
+	    build_values(lengths->value, t->enc.value, t->decode.value) ||
 	    !has_all_symbols(lengths))
 		return -EINVAL;
-#if SEQLZ_LEVELS >= 2
-	if (build_lit_sets(t))
-		return -EINVAL;
-#endif
-#if SEQLZ_LEVELS >= 3
-	if (build_own(&t->own))
-		return -EINVAL;
-#endif
-	return 0;
+	return build_lit_sets(t);
 }

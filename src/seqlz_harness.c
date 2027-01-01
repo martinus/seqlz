@@ -4,8 +4,6 @@
  * sequences the matcher finds, and seqlz_encode(), a block written from given
  * sequences. The kernel has neither.
  */
-#include <linux/minmax.h>
-
 #include "seqlz.h"
 #include "seqlz_encoder.h"
 
@@ -21,10 +19,9 @@ struct find_recorder {
 
 static __always_inline void find_seq(struct find_recorder *f, const u8 *in,
 				     unsigned int ll, unsigned int ml,
-				     unsigned int off, bool with_deltas)
+				     unsigned int off)
 {
 	(void)in;
-	(void)with_deltas;
 	f->seq[f->n].literals = (u16)ll;
 	f->seq[f->n].match = (u16)ml;
 	f->seq[f->n].offset = (u16)off;
@@ -38,24 +35,20 @@ static __always_inline void find_seq(struct find_recorder *f, const u8 *in,
 #undef seqlz_encoder
 
 unsigned int seqlz_find(struct seqlz_state *st, const void *src,
-			struct seqlz_sequence *seq, unsigned int level)
+			struct seqlz_sequence *seq)
 {
 	struct find_recorder f = { .seq = seq };
 
-	if (level < 1 || level > SEQLZ_LEVEL_MAX)
-		return 0;
-	/* every level finds the same sequences */
-	seqlz_match_block(st->table, src, false, &f);
+	seqlz_match_block(st->table, src, &f);
 	return f.n;
 }
 
 /* whether the sequences make a block, checked as the decoder checks them */
-static bool are_a_block(const struct seqlz_sequence *seq, unsigned int n,
-			unsigned int n_literals)
+static bool are_a_block(const struct seqlz_sequence *seq, unsigned int n)
 {
-	unsigned int i, pos = 0, lits = 0;
+	unsigned int i, pos = 0;
 
-	if (n == 0 || n > SEQLZ_MAX_SEQUENCES || n_literals > SEQLZ_BLOCK_SIZE)
+	if (n == 0 || n > SEQLZ_MAX_SEQUENCES)
 		return false;
 	/*
 	 * dst has room only because every match covers at least 4 bytes: a
@@ -63,7 +56,6 @@ static bool are_a_block(const struct seqlz_sequence *seq, unsigned int n,
 	 * than the block could save.
 	 */
 	for (i = 0; i < n; i++) {
-		lits += seq[i].literals;
 		pos += seq[i].literals;
 		if (pos > SEQLZ_BLOCK_SIZE)
 			return false;
@@ -74,57 +66,25 @@ static bool are_a_block(const struct seqlz_sequence *seq, unsigned int n,
 			return false;
 		pos += seq[i].match;
 	}
-	return pos == SEQLZ_BLOCK_SIZE && lits == n_literals;
+	return pos == SEQLZ_BLOCK_SIZE;
 }
 
 unsigned int seqlz_encode(struct seqlz_state *st,
 			  const struct seqlz_sequence *seq, unsigned int n,
-			  const u8 *literals, unsigned int n_literals,
-			  const void *block, void *dst, unsigned int dst_cap,
-			  unsigned int level)
+			  const void *block, void *dst)
 {
 	struct seqlz_encoder e;
-	const u8 *in = literals;
+	const u8 *in = block;
 	unsigned int i;
-#if SEQLZ_LEVELS >= 2
-	/*
-	 * The streams' slots of SEQLZ_LEVEL_CODED without a state, for one
-	 * thread, which the tests and tools are
-	 */
-	static struct seqlz_state no_state;
-	/* with the block, as compress_refs(), else as compress_block() */
-	const bool refs = block && level >= SEQLZ_LEVEL_CODED &&
-			  dst_cap >= SEQLZ_COMPRESS_BOUND;
-#else
-	const bool refs = false;
-#endif
 
-	if (level < 1 || level > SEQLZ_LEVEL_MAX)
+	if (!are_a_block(seq, n))
 		return 0;
-	dst_cap = min(dst_cap, SEQLZ_COMPRESS_BOUND);
-#if SEQLZ_LEVELS >= 3
-	if (level >= SEQLZ_LEVEL_OWN && !st)
-		return 0;
-#endif
-	/* before anything is written */
-	if (dst_cap < SEQLZ_HEADER + ENC_ROOM ||
-	    !are_a_block(seq, n, n_literals))
-		return 0;
-	if (refs)
-		in = block;
-	encoder_init(&e, dst, dst_cap,
-		     in + (refs ? SEQLZ_BLOCK_SIZE : n_literals));
+	encoder_init(&e, block, dst);
 	for (i = 0; i < n; i++) {
 		unsigned int ml = i + 1 == n ? 0U : seq[i].match;
 
-		encode_seq(&e, in, seq[i].literals, ml, seq[i].offset, refs);
-		in += seq[i].literals + (refs ? ml : 0U);
+		encode_seq(&e, in, seq[i].literals, ml, seq[i].offset);
+		in += seq[i].literals + ml;
 	}
-#if SEQLZ_LEVELS >= 2
-	if (!st)
-		st = &no_state;
-	if (refs)
-		return encoder_finish_refs(&e, block, dst, st, level);
-#endif
-	return encoder_finish_block(&e, dst, dst_cap, st, level);
+	return encoder_finish(&e, block, dst, st->slots);
 }

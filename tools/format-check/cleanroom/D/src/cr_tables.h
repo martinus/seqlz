@@ -103,14 +103,9 @@ static const unsigned char cr_len_TOK[3073] = {
     4,
 };
 
-/* LL: SHA-256 ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16 */
-static const unsigned char cr_len_LL[24] = {
-    3,3,4,4,4,5,5,5,5,6,6,6,5,6,6,6,3,3,5,6,8,8,8,8,
-};
-
-/* ML: SHA-256 7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1 */
-static const unsigned char cr_len_ML[24] = {
-    5,5,6,5,4,5,6,6,6,6,6,5,5,5,7,7,2,3,3,4,6,6,7,7,
+/* VAL: SHA-256 40e4138c50dbfd17dfec69ab9d18aba77ebf792bf00427e2a2077ac01cadb83c */
+static const unsigned char cr_len_VAL[24] = {
+    4,4,4,4,4,5,5,5,5,5,6,5,5,5,6,6,3,3,4,5,6,6,7,7,
 };
 
 /* LIT: SHA-256 fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29 */
@@ -179,11 +174,6 @@ static const unsigned char cr_len_LIT[2048] = {
     9,10,10,10,10,10,10,10,9,10,10,10,10,10,10,10,9,10,10,10,10,10,8,9,8,9,9,9,9,9,9,9,
     7,8,8,9,8,9,8,7,8,9,9,10,9,10,9,9,8,9,9,9,10,9,9,10,9,9,10,9,10,10,9,9,
     8,9,9,10,9,9,9,9,6,7,9,8,9,9,9,9,8,9,9,9,9,9,8,8,8,9,8,8,8,8,7,4,
-};
-
-/* OWN: SHA-256 13954dba48432099ee6eeefd396197467982818509ea44e362494aa733a0e47c */
-static const unsigned char cr_len_OWN[19] = {
-    8,8,7,6,5,4,3,3,2,2,4,5,7,8,8,8,8,8,8,
 };
 
 #endif

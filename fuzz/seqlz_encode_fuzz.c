@@ -5,10 +5,9 @@
  * write past the two pages of dst, and a page it accepts must decode to the page its sequences make.
  * The other targets only reach seqlz_encode() with the matcher's sequences, which are always valid.
  *
- * Byte 0: bit 0 lets the last sequence's literals fill the page, bits 1 and 2 pick the level, 1 plus
- * their value mod SEQLZ_LEVEL_MAX, bit 3 gives seqlz_encode() the page, where the sequences make one,
- * for the deltas of levels 2 and 3, and bit 4 makes the literals grow by one every 4, which deltas code well. Then
- * 4 bytes per sequence: the literals, the match, and two bytes for the offset, each taken as it is.
+ * Byte 0: bit 0 lets the last sequence's literals fill the page, bit 1 makes the literals grow by one every
+ * 4, which deltas code well. Then 4 bytes per sequence: the literals, the match, and two bytes for the
+ * offset, each taken as it is.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,27 +16,24 @@
 #include "seqlz.h"
 #include "unwritten.h"
 
-#define DST_CAP (2U * SEQLZ_BLOCK_SIZE)
-
 static int set_up;
-/* the work memory of level 3 */
 static struct seqlz_state state;
 static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-static unsigned char literals[SEQLZ_BLOCK_SIZE], page[SEQLZ_BLOCK_SIZE];
+static unsigned char page[SEQLZ_BLOCK_SIZE];
 /* each an allocation of its own exact size, for ASan */
 static unsigned char *dst, *out, *scratch;
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
-/* the page the n sequences make from literals, if they make one */
-static int make_page(unsigned int n) {
+/* the page the n sequences make from made-up literals, if they make one */
+static int make_page(unsigned int n, int grow) {
     unsigned int k, i, pos = 0, used = 0;
 
     for (k = 0; k < n; k++) {
         if (pos + seq[k].literals > SEQLZ_BLOCK_SIZE)
             return 0;
-        for (i = 0; i < seq[k].literals; i++)
-            page[pos++] = literals[used++];
+        for (i = 0; i < seq[k].literals; i++, used++)
+            page[pos++] = (unsigned char)(grow ? used / 4 : used * 0x9e3779b1U >> 24);
         if (k + 1 == n)
             break;
         if (seq[k].match < 4 || seq[k].offset == 0 || seq[k].offset > pos || pos + seq[k].match > SEQLZ_BLOCK_SIZE)
@@ -49,14 +45,14 @@ static int make_page(unsigned int n) {
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    unsigned int n = 0, k, n_lit = 0, sum = 0, len;
+    unsigned int n = 0, k, sum = 0, len;
     int made;
 
     if (size < 5)
         return 0;
     if (!set_up) {
         set_up = 1;
-        dst = malloc(DST_CAP);
+        dst = malloc(SEQLZ_COMPRESS_BOUND);
         out = malloc(SEQLZ_BLOCK_SIZE);
         scratch = malloc(SEQLZ_MEM_DECOMPRESS);
         if (!dst || !out || !scratch)
@@ -75,32 +71,17 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         seq[n - 1].literals = (unsigned short)(SEQLZ_BLOCK_SIZE - sum);
         sum = SEQLZ_BLOCK_SIZE;
     }
-    for (k = 0; k < n; k++)
-        n_lit += seq[k].literals;
-    if (n_lit > SEQLZ_BLOCK_SIZE)
-        n_lit = SEQLZ_BLOCK_SIZE;
-    for (k = 0; k < n_lit; k++)
-        literals[k] = (unsigned char)(data[0] & 16 ? k / 4 : k * 0x9e3779b1U >> 24);
-    made = make_page(n);
+    made = make_page(n, data[0] & 2);
 
-    unwritten(dst, DST_CAP);
+    unwritten(&state, sizeof(state));
+    unwritten(dst, SEQLZ_COMPRESS_BOUND);
     unwritten(scratch, SEQLZ_MEM_DECOMPRESS);
-    len = seqlz_encode(&state,
-                       seq,
-                       n,
-                       literals,
-                       n_lit,
-                       made && (data[0] & 8) ? page : NULL,
-                       dst,
-                       DST_CAP,
-                       1U + (data[0] >> 1 & 3U) % SEQLZ_LEVEL_MAX);
+    len = seqlz_encode(&state, seq, n, page, dst);
+    /* it accepts the sequences that make a page, and no others */
+    if ((len != 0) != made || len > SEQLZ_COMPRESS_BOUND)
+        abort();
     if (len == 0)
         return 0;
-    if (len > DST_CAP || sum != SEQLZ_BLOCK_SIZE)
-        abort();
-    /* accepted, so the sequences make a page: compare */
-    if (!made)
-        abort();
     memset(out, 0xa5, SEQLZ_BLOCK_SIZE);
     unwritten(out, SEQLZ_BLOCK_SIZE);
     if (seqlz_decompress(dst, len, out, scratch) != 0 || memcmp(out, page, SEQLZ_BLOCK_SIZE) != 0)

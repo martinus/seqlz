@@ -17,10 +17,6 @@ base's file name. --counts takes counts trained before. Then, from the repositor
 - the tables of the clean-room decoders and writer the tests and fuzzers build,
   tools/format-check/cleanroom/, by their own generators.
 
-The counts' own line comes from the pages level 3 gives a table of their own with the tables <build> has
-compiled in, the old ones: after a retrain, count it again with a build of the new tables,
-seqlz-train --corpus <base> --own-counts <counts file>, and run this with --counts.
-
 Prints which tables changed. Not done here: docs/format.md's example, its Status and the pages per literal
 table it names; the example's bytes (tools/seqlz-compress/compress.c makes them) in test/seqlz_ref_test.cpp,
 test/seqlz_rules_test.cpp, tools/format-check/claims.py and the clean-room code's own tests, D/tests/test_decode.c,
@@ -51,20 +47,14 @@ def gen(*args):
 
 
 def numbers(text):
-    """the numbers of C text, without its preprocessor lines, e.g. #if SEQLZ_LEVELS >= 3"""
+    """the numbers of C text, without its preprocessor lines"""
     return [int(x) for x in re.findall(r"\d+", re.sub(r"^#[^\n]*", "", text, flags=re.MULTILINE))]
 
 
 def lit_lengths(text):
     """the 8 literal tables' code lengths of a seqlz_lengths.h"""
-    end = text.index("seqlz_own_lengths[SEQLZ_OWN_SYMBOLS] =")
-    v = numbers(text[text.index("seqlz_lit_sets[SEQLZ_LIT_SETS][256] =") : end].split("=", 1)[1])
+    v = numbers(text[text.index("seqlz_lit_sets[SEQLZ_LIT_SETS][256] =") :].split("=", 1)[1])
     return [v[256 * k : 256 * (k + 1)] for k in range(8)]
-
-
-def own_lengths(text):
-    """the code lengths of OWN, the code of a page's own literal table, of a seqlz_lengths.h"""
-    return numbers(text[text.index("seqlz_own_lengths[SEQLZ_OWN_SYMBOLS] =") :].split("=", 1)[1])
 
 
 def ordered(counts, old_text):
@@ -97,7 +87,7 @@ def table_bytes():
     src = LENGTHS.read_text()
     field = lambda n: numbers(re.search(r"\." + n + r"\s*=\s*\{([^}]*)\}", src).group(1))  # noqa: E731
     lit = sum(lit_lengths(src), [])
-    tables = {"TOK": field("token"), "LL": field("ll"), "ML": field("ml"), "LIT": lit, "OWN": own_lengths(src)}
+    tables = {"TOK": field("token"), "VAL": field("value"), "LIT": lit}
     return {k: bytes(v) for k, v in tables.items()}
 
 

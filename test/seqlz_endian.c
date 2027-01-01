@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * seqlz_endian: generated pages through seqlz_compress_block() and seqlz_decompress(), at every level, and a hash
- * of all the compressed bytes. The format is little endian, so the hash must be the same on every CPU:
+ * seqlz_endian: generated pages through seqlz_compress() and seqlz_decompress(), and a hash of all the
+ * compressed bytes. The format is little endian, so the hash must be the same on every CPU:
  * CI runs this on x86-64 and, under qemu, on big-endian s390x, and compares the two lines. Plain C
  * without the test framework, so that it builds in seconds under qemu.
- * It also prints a hash per level. A build with -DSEQLZ_LEVELS=1 or 2, for the kernel series' first
- * patches, must print the same hashes for the levels it has.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +27,7 @@ static unsigned long long next(void) {
 /* page k: random bytes, a short pattern repeated (offsets 1 to 7 take the decoder's pattern copies),
  * 8-byte numbers counting up, few byte values with long runs, words from a small vocabulary (coded
  * literals and matches), or a page that is half zeros; from PAGES on letters without repeats, the
- * frequent ones more often: so many literals that level 3 gives the page a table of its own */
+ * frequent ones more often: nearly all of the page is literals */
 static void make_page(unsigned char* p, unsigned int k) {
     static const char letters[] = "eeeeettttaaaooiinnsshrdlu       \n";
     unsigned int i, j;
@@ -101,75 +99,26 @@ static void make_page(unsigned char* p, unsigned int k) {
     }
 }
 
-/*
- * A build with fewer than 3 levels takes the blocks of the levels it lacks for invalid: with
- * SEQLZ_LEVELS=1 coded literals, the top bit of the u16; with 2 a block's own table, literal code 8.
- * Each such change of a block it wrote must fail to decode.
- */
-static unsigned int count_accepted(unsigned char* dst, unsigned int n, unsigned char* out, void* scratch) {
-    unsigned int accepted = 0;
-
-#if SEQLZ_LEVELS < 2
-    dst[1] ^= 0x80U;
-    accepted += seqlz_decompress(dst, n, out, scratch) == 0;
-    dst[1] ^= 0x80U;
-#elif SEQLZ_LEVELS < 3
-    if (n > 3 && (dst[1] & 0x80U)) {
-        unsigned char b2 = dst[2];
-
-        dst[2] = (unsigned char)((b2 & ~SEQLZ_LIT_CODE_MASK) | SEQLZ_LIT_SETS);
-        accepted += seqlz_decompress(dst, n, out, scratch) == 0;
-        dst[2] = b2;
-    }
-#endif
-    return accepted;
-}
-
 int main(void) {
-    static unsigned char page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
-#if SEQLZ_LEVELS >= 2
-    static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
-#else
-    /* level 1 decompresses without work memory */
-    unsigned char* const scratch = NULL;
-#endif
-    static struct seqlz_state st;
+    static unsigned char page[SEQLZ_BLOCK_SIZE], dst[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
+    static _Alignas(8) unsigned char cmem[SEQLZ_MEM_COMPRESS], dmem[SEQLZ_MEM_DECOMPRESS];
     unsigned long long hash = 0xcbf29ce484222325ULL;
-    /* the same hash per level, which builds with fewer levels must have too */
-    unsigned long long level_hash[SEQLZ_LEVEL_MAX + 1];
-    unsigned int k, i, coded_pages = 0, own_pages = 0, failed = 0, accepted = 0;
-    unsigned int level;
+    unsigned int k, i, coded = 0, deltas = 0, failed = 0;
 
-    for (level = 1; level <= SEQLZ_LEVEL_MAX; level++)
-        level_hash[level] = 0xcbf29ce484222325ULL;
     for (k = 0; k < PAGES + LETTER_PAGES; k++) {
-        make_page(page, k);
-        for (level = 1; level <= SEQLZ_LEVEL_MAX; level++) {
-            unsigned int n = seqlz_compress_block(&st, page, dst, sizeof dst, level);
+        unsigned int n;
 
-            if (!n || seqlz_decompress(dst, n, out, scratch) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
-                failed++;
-            coded_pages += n > 1 && (dst[1] & 0x80U);
-#if SEQLZ_LEVELS >= 3
-            own_pages += n > 2 && (dst[1] & 0x80U) && (dst[2] & SEQLZ_LIT_CODE_MASK) == SEQLZ_LIT_OWN;
-#endif
-            accepted += count_accepted(dst, n, out, scratch);
-            for (i = 0; i < n; i++) {
-                hash = (hash ^ dst[i]) * 0x100000001b3ULL;
-                level_hash[level] = (level_hash[level] ^ dst[i]) * 0x100000001b3ULL;
-            }
+        make_page(page, k);
+        n = seqlz_compress(page, dst, cmem);
+        if (seqlz_decompress(dst, n, out, dmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
+            failed++;
+        if (dst[1] & 0x80U) {
+            coded++;
+            deltas += (dst[2] & SEQLZ_LIT_DELTA) != 0;
         }
+        for (i = 0; i < n; i++)
+            hash = (hash ^ dst[i]) * 0x100000001b3ULL;
     }
-    printf("pages %u, coded %u, own table %u, failed %u, hash %016llx\n",
-           PAGES + LETTER_PAGES,
-           coded_pages,
-           own_pages,
-           failed,
-           hash);
-    for (level = 1; level <= SEQLZ_LEVEL_MAX; level++)
-        printf("level %u hash %016llx\n", level, level_hash[level]);
-    if (accepted)
-        printf("blocks of a level not built accepted: %u\n", accepted);
-    return failed != 0 || accepted != 0 || (SEQLZ_LEVEL_MAX >= 2 && coded_pages == 0) ||
-           (SEQLZ_LEVEL_MAX >= 3 && own_pages == 0);
+    printf("pages %u, coded %u, deltas %u, failed %u, hash %016llx\n", PAGES + LETTER_PAGES, coded, deltas, failed, hash);
+    return failed != 0 || coded == 0 || deltas == 0;
 }

@@ -37,15 +37,15 @@ static int sym(const dec *d, bits *s) {
     }
     return -1;
 }
-static int value(const dec *d, bits *s) {
-    int v = sym(d, s);
+static dec TOK, VAL, LIT[8];
+
+static int value(bits *s) {
+    int v = sym(&VAL, s);
     if (v < 0) return -1;
     if (v < 16) return v;
     int b = v - 12;
     return (1 << b) + (int)rd(s, b);
 }
-
-static dec TOK, LL, ML, LIT[8], OWN, OWNT;
 
 /* returns NULL if valid (out filled), else why invalid */
 static const char *decode(const unsigned char *z, size_t len, unsigned char *out) {
@@ -60,11 +60,11 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
         memcpy(lits, z + 2, n);
         bstart = 2 + n;
     } else {
-        if (len < 3) return "len < 3";
-        unsigned t = z[2], code = t & 15, w = 5 + ((t >> 4) & 7);
-        e = t >> 7;
-        if (len < 3 + w) return "len < 3 + w";
-        if (code > 8) return "code > 8";
+        if (len < 16) return "len < 16";
+        unsigned t = z[2], m = ((n + 7) / 8 * 10 + 7) / 8, w = 0;
+        if (t > 15) return "t > 15";
+        e = t >> 3;
+        while (1u << w <= m) w++;
         unsigned s[8];
         for (int j = 0; j < 8; j++) {
             unsigned v = 0;
@@ -74,38 +74,8 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
             }
             s[j] = v;
         }
-        size_t d = 0;
-        const dec *lt;
-        if (code == 8) {
-            static unsigned char ol[256];
-            memset(ol, 0, sizeof ol);
-            bits tb = {z, 3 + w, len - (3 + w), 0, 0};
-            unsigned long sum = 0; /* in units of 2^-10 */
-            int v = 0, nsy = 0;
-            while (sum < 1024) {
-                if (++nsy > 256) return "own: 257th symbol";
-                int sy = sym(&OWN, &tb);
-                if (sy < 0) return "own: no code";
-                if (sy <= 9) {
-                    if (v > 255) return "own: byte value above 255";
-                    ol[v++] = (unsigned char)(sy + 1);
-                    sum += 1024u >> (sy + 1);
-                    if (sum > 1024) return "own: sum above 1";
-                } else {
-                    int k = sy - 9;
-                    int run = (1 << (k - 1)) + (int)rd(&tb, k - 1);
-                    v += run;
-                    if (v > 256) return "own: run past 255";
-                }
-            }
-            if (tb.past) return "own: past len";
-            d = (tb.pos + 7) / 8;
-            if (tb.pos % 8 && rd(&tb, 8 - tb.pos % 8)) return "own: bits after end";
-            if (3 + w + d > len) return "own: 3+w+d > len";
-            mkdec(&OWNT, ol, 256);
-            lt = &OWNT;
-        } else lt = &LIT[code];
-        size_t start = 3 + w + d, tot = 0;
+        const dec *lt = &LIT[t & 7];
+        size_t start = 3 + w, tot = 0;
         for (int j = 0; j < 8; j++) tot += s[j];
         if (start + tot > len) return "streams past len";
         for (int j = 0; j < 8; j++) {
@@ -147,11 +117,11 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
         case 4: off = rd(&B, 5) * 8; break;
         case 5: off = rd(&B, 8) * 8; break;
         }
-        if (ll == 15) { int v = value(&LL, &B); if (v < 0) return "LL"; ll = 15 + v; }
+        if (ll == 15) { int v = value(&B); if (v < 0) return "LL"; ll = 15 + v; }
         if (ll > n - used || ll > BLOCK - o) return "ll too large";
         COPY(ll);
         unsigned ml = mlf + 4;
-        if (mlf == 31) { int v = value(&ML, &B); if (v < 0) return "ML"; ml = 35 + v; }
+        if (mlf == 31) { int v = value(&B); if (v < 0) return "ML"; ml = 35 + v; }
         last = off;
         if (off == 0 || off > o || ml > BLOCK - o) return "bad offset or ml";
         for (unsigned q = 0; q < ml; q++, o++) out[o] = out[o - off];
@@ -165,7 +135,7 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
 }
 
 int main(int argc, char **argv) {
-    mkdec(&TOK, TOK_LEN, 3073); mkdec(&LL, LL_LEN, 24); mkdec(&ML, ML_LEN, 24); mkdec(&OWN, OWN_LEN, 19);
+    mkdec(&TOK, TOK_LEN, 3073); mkdec(&VAL, VAL_LEN, 24);
     for (int t = 0; t < 8; t++) mkdec(&LIT[t], LIT_LEN + 256 * t, 256);
     static unsigned char out[BLOCK], want[BLOCK], z[1 << 16];
     if (argc < 3) {

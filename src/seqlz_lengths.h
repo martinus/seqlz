@@ -211,17 +211,12 @@ const struct seqlz_lengths seqlz_default_lengths = {
 		8, 10, 11, 11, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11,
 		4,
 	},
-	.ll = {
-		3, 3, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 5, 6, 6, 6,
-		3, 3, 5, 6, 8, 8, 8, 8,
-	},
-	.ml = {
-		5, 5, 6, 5, 4, 5, 6, 6, 6, 6, 6, 5, 5, 5, 7, 7,
-		2, 3, 3, 4, 6, 6, 7, 7,
+	.value = {
+		4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 5, 5, 5, 6, 6,
+		3, 3, 4, 5, 6, 6, 7, 7,
 	},
 };
 
-#if SEQLZ_LEVELS >= 2
 const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256] = {
 	{
 		8, 10, 10, 10, 10, 10, 10, 10, 10, 6, 6, 10, 10, 10, 10, 10,
@@ -368,13 +363,5 @@ const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256] = {
 		8, 9, 9, 9, 9, 9, 8, 8, 8, 9, 8, 8, 8, 8, 7, 4,
 	},
 };
-#endif
-
-#if SEQLZ_LEVELS >= 3
-const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS] = {
-	8, 8, 7, 6, 5, 4, 3, 3, 2, 2, 4, 5, 7, 8, 8, 8,
-	8, 8, 8,
-};
-#endif
 
 #endif

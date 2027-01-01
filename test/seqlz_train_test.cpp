@@ -34,14 +34,12 @@ TEST_CASE("seqlz_train: the tables compiled in are built from the counts in benc
     auto const t = seqlz_build_tables(committed_counts());
     CHECK(t.token ==
           std::vector<unsigned char>(seqlz_default_lengths.token, seqlz_default_lengths.token + SEQLZ_TOKEN_SYMBOLS + 1));
-    CHECK(t.ll == std::vector<unsigned char>(seqlz_default_lengths.ll, seqlz_default_lengths.ll + SEQLZ_LEN_SYMBOLS));
-    CHECK(t.ml == std::vector<unsigned char>(seqlz_default_lengths.ml, seqlz_default_lengths.ml + SEQLZ_LEN_SYMBOLS));
+    CHECK(t.value == std::vector<unsigned char>(seqlz_default_lengths.value, seqlz_default_lengths.value + SEQLZ_LEN_SYMBOLS));
     REQUIRE(t.lit.size() == SEQLZ_LIT_SETS);
     for (unsigned k = 0; k < SEQLZ_LIT_SETS; ++k) {
         CAPTURE(k);
         CHECK(t.lit[k] == std::vector<unsigned char>(seqlz_lit_sets[k], seqlz_lit_sets[k] + 256));
     }
-    CHECK(t.own == std::vector<unsigned char>(seqlz_own_lengths, seqlz_own_lengths + SEQLZ_OWN_SYMBOLS));
 }
 
 TEST_CASE("seqlz_train: each literal table's counts are summed over many pages, none is one page's") {
@@ -61,13 +59,11 @@ TEST_CASE("seqlz_train: the counts come back as they were written, other sizes a
     auto const back = read_seqlz_counts(in);
     CHECK(back.comments == c.comments);
     CHECK(back.token == c.token);
-    CHECK(back.ll == c.ll);
-    CHECK(back.ml == c.ml);
+    CHECK(back.value == c.value);
     CHECK(back.lit == c.lit);
     CHECK(back.lit_pages == c.lit_pages);
-    CHECK(back.own == c.own);
 
-    c.ll.pop_back();
+    c.value.pop_back();
     out = std::ostringstream();
     write_seqlz_counts(out, c);
     in = std::istringstream(out.str());

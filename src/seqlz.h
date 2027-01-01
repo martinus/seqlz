@@ -36,12 +36,7 @@ int seqlz_tables_build(struct seqlz_tables *t,
  * the code lengths of the format, see seqlz_lengths.c
  */
 extern const struct seqlz_lengths seqlz_default_lengths;
-#if SEQLZ_LEVELS >= 2
 extern const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256];
-#endif
-#if SEQLZ_LEVELS >= 3
-extern const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS];
-#endif
 
 /* every sequence but the last covers at least 4 bytes of the block */
 #define SEQLZ_MAX_SEQUENCES (SEQLZ_BLOCK_SIZE / 4U + 1U)
@@ -51,70 +46,35 @@ extern const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS];
  * @st: the matcher's state
  * @src: the block, SEQLZ_BLOCK_SIZE bytes
  * @seq: room for SEQLZ_MAX_SEQUENCES sequences
- * @level: a level of seqlz_compress_block(); all find the same sequences
  *
  * For tests and tools. The last sequence has no match; the literals are the
  * bytes of the block no match covers.
  *
- * Return: the number of sequences, or 0 if @level is not one.
+ * Return: the number of sequences.
  */
 unsigned int seqlz_find(struct seqlz_state *st, const void *src,
-			struct seqlz_sequence *seq, unsigned int level);
+			struct seqlz_sequence *seq);
 
 /**
  * seqlz_encode() - Write a compressed block from given sequences
- * @st: work memory for a block's own literal table at SEQLZ_LEVEL_OWN, or NULL
- *      below that level
+ * @st: work memory, its content does not matter
  * @seq: the sequences, the last one with match 0
  * @n: how many
- * @literals: the literals of all sequences, one after the other
- * @n_literals: how many
- * @block: the block the sequences describe, for the literals' deltas, or NULL:
- *        then the literals are not coded as deltas
- * @dst: where the compressed block goes
- * @dst_cap: the bytes at @dst
- * @level: what to do with the literals, as seqlz_compress_block() at that level
+ * @block: the block the sequences describe, which has their literals
+ * @dst: where the compressed block goes, SEQLZ_COMPRESS_BOUND bytes
  *
- * For tests and tools, which make their own sequences; zram uses
- * seqlz_compress_block().
+ * For tests and tools, which make their own sequences: the same bytes as
+ * seqlz_compress() for the sequences of seqlz_find().
  *
  * The sequences describe a block if each but the last has a match of at least
  * 4 bytes, with an offset from 1 to the bytes of the block before the match,
- * and the literals and matches add up to the block, with all @n_literals
- * literals used.
+ * and the literals and matches add up to the block.
  *
- * Return: the length of the compressed block, or 0 if it does not fit into
- * @dst_cap bytes, the sequences do not describe a block, or @level is not one.
+ * Return: the length of the compressed block, or 0 if the sequences do not
+ * describe a block.
  */
 unsigned int seqlz_encode(struct seqlz_state *st,
 			  const struct seqlz_sequence *seq, unsigned int n,
-			  const u8 *literals, unsigned int n_literals,
-			  const void *block, void *dst, unsigned int dst_cap,
-			  unsigned int level);
-
-/**
- * seqlz_compress_block() - Compress one block
- * @st: the matcher's state, one per CPU
- * @src: the block, SEQLZ_BLOCK_SIZE bytes
- * @dst: where the compressed block goes
- * @dst_cap: the bytes at @dst
- * @level: from 1 to SEQLZ_LEVEL_MAX, see there
- *
- * SEQLZ_COMPRESS_BOUND, two pages as zram's buffer has, is always enough, even
- * for random data, see the encoder in seqlz_encoder.h; more than that is not
- * used. A smaller @dst works too: a block that does not fit is an error, which
- * can happen up to 32 bytes before @dst_cap is full.
- * The block is written with raw literals first, so it has to fit that way; the
- * coded literals then go over the raw ones. Meanwhile the coded ones are in
- * @st. Literals are coded as deltas only with all of SEQLZ_COMPRESS_BOUND, as
- * the bytes that the deltas are to are in @dst behind them. The same bytes as
- * seqlz_encode() for the sequences of seqlz_find() and @src, at the same level.
- *
- * Return: the length of the compressed block, or 0 if it does not fit into
- * @dst_cap bytes, or @level is not one.
- */
-unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
-				  void *dst, unsigned int dst_cap,
-				  unsigned int level);
+			  const void *block, void *dst);
 
 #endif

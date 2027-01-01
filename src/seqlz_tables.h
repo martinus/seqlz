@@ -13,7 +13,7 @@
  * longest code has. A code of l bits fills every entry whose index starts with
  * its bits, so one lookup finds the code, whatever bits come after it.
  *
- * An entry of a table of length values has the code's length in bits 0..3, the
+ * An entry of the length values' table has the code's length in bits 0..3, the
  * number x of extra bits in bits 4..7, and in bits 8..15 the value where x is
  * 0, else 1: the value is then 1 << x plus the extra bits. The token table's
  * entries are described at token_entry().
@@ -92,7 +92,6 @@ static inline u32 token_entry(unsigned int s, unsigned int n)
 	       (u32)(ll == SEQLZ_LL_CAP || ml == SEQLZ_ML_CAP) << TOK_VALUE_AT;
 }
 
-#if SEQLZ_LEVELS >= 2
 static_assert(SEQLZ_LIT_BITS < CODE_LENGTHS, "a literal's code length");
 
 struct lit_table {
@@ -108,41 +107,11 @@ struct lit_table {
  * the sums move to wider lanes.
  */
 #define LIT_COST_RUN (255U / SEQLZ_LIT_BITS) /* 25 */
-#endif /* SEQLZ_LEVELS >= 2 */
-
-#if SEQLZ_LEVELS >= 3
-/*
- * The code of a block's own literal table, see SEQLZ_LIT_OWN. quad[] decodes
- * the lengths whose codes the next 8 bits hold whole, at most two, each with
- * the run before it where that fits too, with one lookup:
- *   bits  0..3:  the first length
- *   bits  4..7:  the second, or OWN_QUAD_NONE
- *   bits  8..11: the bits up to the end of the first, run and length
- *   bits 12..15: the same up to the end of the second
- *   bits 16..18: the run before the first, at most 7
- *   bits 19..21: the run before the second
- *   bit  31:     the 8 bits start with a run that does not fit like that;
- *                decode[] has its symbol
- */
-#define OWN_QUAD_NONE 11U
-#define OWN_QUAD_END1_AT 8
-#define OWN_QUAD_END2_AT 12
-#define OWN_QUAD_RUN1_AT 16
-#define OWN_QUAD_RUN2_AT 19
-#define OWN_QUAD_RUN_MAX 7U
-#define OWN_QUAD_ALONE_AT 31
-struct own_table {
-	u16 decode[1U << SEQLZ_OWN_CODE_BITS]; /* symbol | code length << 8 */
-	u16 enc[SEQLZ_OWN_SYMBOLS]; /* code | code length << 8 */
-	u32 quad[1U << SEQLZ_OWN_CODE_BITS];
-};
-#endif /* SEQLZ_LEVELS >= 3 */
 
 struct seqlz_tables {
 	struct {
 		u32 token[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
-		/* the length values' entries, see above */
-		u16 ll[1U << SEQLZ_MAX_BITS], ml[1U << SEQLZ_MAX_BITS];
+		u16 value[1U << SEQLZ_MAX_BITS]; /* see above */
 	} decode; /* of the sequences, all of it read at once */
 	struct {
 		/*
@@ -152,15 +121,10 @@ struct seqlz_tables {
 		 */
 		u32 token[SEQLZ_TOKEN_SYMBOLS + 1];
 		/* code | length << 16 */
-		u32 ll[ENC_LEN_SYMBOLS], ml[ENC_LEN_SYMBOLS];
+		u32 value[ENC_LEN_SYMBOLS];
 	} enc; /* the same symbols' codes, for the encoder */
-#if SEQLZ_LEVELS >= 2
 	struct lit_table lit[SEQLZ_LIT_SETS];
 	u64 lit_cost[256];
-#endif
-#if SEQLZ_LEVELS >= 3
-	struct own_table own;
-#endif
 };
 
 /* the tables, generated from the code lengths when seqlz is built */

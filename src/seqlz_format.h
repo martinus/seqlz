@@ -3,7 +3,6 @@
 #define _LIB_SEQLZ_SEQLZ_FORMAT_H
 
 #include <linux/build_bug.h>
-#include <linux/seqlz.h>
 #include <linux/types.h>
 
 /*
@@ -12,8 +11,7 @@
  * some literal bytes, copied as they are, then a match, a copy of bytes that
  * came earlier in the same block. seqlz writes the numbers of a sequence with
  * Huffman codes whose tables are fixed: trained once on real memory pages and
- * compiled in, so a block carries no table but at level 3, which may give it
- * a literal table of its own.
+ * compiled in, so a block carries no table.
  *
  * A sequence has three numbers:
  *   ll:     the number of literals before the match
@@ -39,7 +37,7 @@
  * An ll of 15 or more is followed by ll - 15 as a length value, an ml - 4 of 31
  * or more by ml - 4 - 31. A length value below 16 is its own symbol. A larger
  * one is sent as the position of its highest bit, symbol 12 + fls(v) - 1,
- * followed by the bits below that one as they are. ll and ml have a table each.
+ * followed by the bits below that one as they are.
  *
  * Everything goes into one bitstream, most significant bit first: per sequence
  * the token, the offset's bits, then the length values. A block does not store
@@ -50,10 +48,9 @@
  *
  * A block starts with a u16, little endian: the number of literals of all
  * sequences. The literals follow, all of them one after the other, then the
- * bitstream. At level 2 and up the literals can be Huffman coded too, with one
- * of SEQLZ_LIT_SETS fixed tables or with a table of the block's own, and as
- * deltas to earlier bytes before that. Then the u16 has SEQLZ_LIT_CODED set
- * and a header follows, see SEQLZ_LIT_HEADER.
+ * bitstream. The literals can be Huffman coded too, with one of SEQLZ_LIT_SETS
+ * fixed tables, they or their deltas to earlier bytes. Then the u16 has
+ * SEQLZ_LIT_CODED set and the rest of the header follows, see SEQLZ_LIT_HEADER.
  *
  * docs/format.md is the specification.
  */
@@ -117,22 +114,20 @@
 /* the u16 at the start of every block */
 #define SEQLZ_HEADER 2U
 /*
- * Set in that u16 when the literals are Huffman coded, from level 2 on: a
- * decoder of level 1 takes such a block for invalid. A block has at most 4 KiB
+ * Set in that u16 when the literals are Huffman coded. A block has at most 4 KiB
  * of literals, so the top bit is free.
  */
 #define SEQLZ_LIT_CODED 0x8000U
 
 /*
- * The code lengths of the token table and of the two tables of length values,
- * 0 for a symbol without a code. Canonical Huffman codes follow from the
+ * The code lengths of the token table and of the length values' table, 0 for a
+ * symbol without a code. Canonical Huffman codes follow from the
  * lengths alone, so this is all a table is. The ones compiled in,
  * seqlz_default_lengths, are part of the format.
  */
 struct seqlz_lengths {
 	u8 token[SEQLZ_TOKEN_SYMBOLS + 1]; /* the last one is the escape */
-	u8 ll[SEQLZ_LEN_SYMBOLS];
-	u8 ml[SEQLZ_LEN_SYMBOLS];
+	u8 value[SEQLZ_LEN_SYMBOLS];
 };
 
 /* the bits of class 5, multiples of 8 below 8 << SEQLZ_CLASS5_BITS */
@@ -150,7 +145,6 @@ struct seqlz_lengths {
 #define SEQLZ_SHIFT_NIBBLES (0U | 1U << 4 | 3U << 16 | 3U << 20)
 #define SEQLZ_OFF_SHIFT(cls) ((SEQLZ_SHIFT_NIBBLES >> (4U * (cls))) & 15U)
 
-#if SEQLZ_LEVELS >= 2
 /*
  * Coded literals: the longest code, and the number of fixed tables a block can
  * choose from. The encoder takes the table that codes the block's literals in
@@ -168,33 +162,41 @@ struct seqlz_lengths {
 static_assert(SEQLZ_LIT_STREAMS == 8U,
 	      "the literal coder is written out for 8 streams");
 /*
- * The header of a block with coded literals, 3 + w bytes: the u16 of every
- * block, then byte 2, with the literals' code in bits 0 to 3, w -
- * SEQLZ_SIZE_BITS_MIN in bits 4 to 6 and in bit 7 whether the literals are
- * deltas, see seqlz_delta_dist(), then the sizes of the 8 streams in bytes, w
- * bits each, lowest bit first. The code is one of the SEQLZ_LIT_SETS fixed
- * tables, or SEQLZ_LIT_OWN; codes above it are invalid. The decoder needs the
- * sizes to know where each stream starts.
- *
- * w is the fewest bits that hold the largest size, but at least 5. A stream
- * holds every 8th literal of at most 10 bits, at most 640 bytes in a 4 KiB
- * block, so w is at most 10 here; the format allows 12.
+ * The most bytes that a stream has in a block with n coded literals: every 8th
+ * of them, with the longest code
  */
-#define SEQLZ_LIT_HEADER(w) (3U + (w))
-#define SEQLZ_SIZE_BITS_MIN 5U
-#define SEQLZ_SIZE_BITS_MAX 12U
-/* the fields of byte 2, as above */
-#define SEQLZ_LIT_CODE_MASK 15U
-#define SEQLZ_LIT_WIDTH_AT 4
-#define SEQLZ_LIT_DELTA_AT 7
-static_assert((SEQLZ_LIT_SETS == 8U && SEQLZ_LIT_CODE_MASK == 15U &&
-	       SEQLZ_LIT_WIDTH_AT == 4),
-	      "byte 2: the fixed tables in 4 bits");
-static_assert((SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN == 7U &&
-	       SEQLZ_LIT_DELTA_AT - SEQLZ_LIT_WIDTH_AT == 3),
-	      "byte 2 has 3 bits for the width");
+#define SEQLZ_LIT_STREAM_MAX(n) \
+	((((n) + 7U) / SEQLZ_LIT_STREAMS * SEQLZ_LIT_BITS + 7U) / 8U)
 /*
- * With bit 7 of byte 2 set, each literal was coded as its delta, the exclusive
+ * The header of a block with coded literals, 3 + w bytes: the u16 of every
+ * block, then byte 2, which fixed table in bits 0 to 2 and SEQLZ_LIT_DELTA,
+ * then the sizes of the 8 streams in bytes, w bits each, lowest bit first. The
+ * decoder needs them to know where each stream starts. w is the fewest bits
+ * that hold SEQLZ_LIT_STREAM_MAX() of the block's literals, at most
+ * SEQLZ_SIZE_BITS.
+ *
+ * Such a block has at least SEQLZ_LIT_BLOCK_MIN bytes, so a decoder can load
+ * the sizes without looking where the block ends. The encoder only codes
+ * literals of blocks that are longer.
+ */
+#define SEQLZ_LIT_HEADER(w) (SEQLZ_HEADER + 1U + (w))
+#define SEQLZ_SIZE_BITS 10U
+#define SEQLZ_LIT_BLOCK_MIN 16U
+static_assert(SEQLZ_LIT_STREAM_MAX(1U << SEQLZ_BLOCK_BITS) <
+		      1U << SEQLZ_SIZE_BITS,
+	      "a stream's size fits its bits");
+static inline unsigned int seqlz_size_bits(unsigned int n_lit)
+{
+	/* not 0 for __builtin_clz(), also for a block without a literal */
+	return 32U -
+	       (unsigned int)__builtin_clz(SEQLZ_LIT_STREAM_MAX(n_lit) | 1U);
+}
+/* set in byte 2 if the literals were coded as deltas */
+#define SEQLZ_LIT_DELTA 8U
+static_assert(SEQLZ_LIT_SETS <= SEQLZ_LIT_DELTA,
+	      "byte 2 has room for the table below the bit of the deltas");
+/*
+ * With SEQLZ_LIT_DELTA set, each literal was coded as its delta, the exclusive
  * or with the byte seqlz_delta_dist() before it in the block. Where a
  * sequence's literals start before byte SEQLZ_DELTA_FROM of the block, the
  * first SEQLZ_DELTA_PLAIN of them are coded as they are.
@@ -215,31 +217,5 @@ static inline unsigned int seqlz_delta_dist(unsigned int last)
 
 	return 8U + ((last - 8U) & (0U - far));
 }
-
-#if SEQLZ_LEVELS >= 3
-/*
- * The literals' code SEQLZ_LIT_OWN: a table of the block's own, which follows
- * the stream sizes, before the streams. It is the code length of every byte
- * that has a code, from 1 to SEQLZ_LIT_BITS, in the order of the bytes, and
- * before such a length the number of bytes without a code since the last one,
- * the run, where that is not 0. Both are sent as symbols of a fixed prefix
- * code, seqlz_own_lengths, of at most SEQLZ_OWN_CODE_BITS bits: symbol l - 1 is
- * the length l, symbol SEQLZ_OWN_RUN + k a run of k bits, followed by the k - 1
- * bits below its top one. The table ends where its codes fill the code space;
- * the bits after it up to the next byte are zero. The codes are canonical, as
- * those of the fixed tables.
- */
-#define SEQLZ_LIT_OWN 8U
-#define SEQLZ_OWN_RUN 9U
-/*
- * the 10 lengths, then runs of 1 to 9 bits; a run of 9 bits is more than a
- * table has bytes, and invalid, but makes the code complete
- */
-#define SEQLZ_OWN_SYMBOLS (SEQLZ_OWN_RUN + 10U)
-#define SEQLZ_OWN_CODE_BITS 8U
-static_assert(SEQLZ_LIT_OWN == SEQLZ_LIT_SETS,
-	      "byte 2: the block's own table after the fixed ones");
-#endif /* SEQLZ_LEVELS >= 3 */
-#endif /* SEQLZ_LEVELS >= 2 */
 
 #endif

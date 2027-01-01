@@ -3,7 +3,7 @@ CFLAGS ?= -std=c11 -O2 -Wall -Wextra -pedantic
 
 all: cr-gen cr-check
 
-cr_tables.h: mktables tables/TOK.bin tables/LL.bin tables/ML.bin tables/LIT.bin tables/OWN.bin
+cr_tables.h: mktables tables/TOK.bin tables/VAL.bin tables/LIT.bin
 	./mktables tables cr_tables.h
 
 mktables: mktables.c

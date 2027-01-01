@@ -134,7 +134,7 @@ seqlz_kernel_codec(seqlz_kernel_zstd lib/zstd ""
 seqlz_kernel_library(seqlz_kernel_seqlz -O3 ${SEQLZ_SOURCES} src/zram_seqlz.c)
 target_include_directories(seqlz_kernel_seqlz PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/bench/kernel_codecs")
 
-foreach(codec lz4 lz4hc lzo lzo_rle zstd seqlz_1 seqlz_2 seqlz_3)
+foreach(codec lz4 lz4hc lzo lzo_rle zstd seqlz)
     string(REPLACE "_" "-" name ${codec})
     if(codec MATCHES "^lz4")
         set(lib seqlz_kernel_lz4)

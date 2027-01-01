@@ -46,9 +46,7 @@ auto const all_codecs = std::to_array<bench_codec const*>({
     &bench_codec_lzo,
     &bench_codec_lzo_rle,
     &bench_codec_zstd,
-    &bench_codec_seqlz_1,
-    &bench_codec_seqlz_2,
-    &bench_codec_seqlz_3,
+    &bench_codec_seqlz,
 });
 auto const* const program = "seqlz-bench-interleaved";
 #else

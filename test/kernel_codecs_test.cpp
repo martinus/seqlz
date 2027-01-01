@@ -120,9 +120,7 @@ std::vector<bench_codec const*> codecs() {
             &bench_codec_lzo,
             &bench_codec_lzo_rle,
             &bench_codec_zstd,
-            &bench_codec_seqlz_1,
-            &bench_codec_seqlz_2,
-            &bench_codec_seqlz_3};
+            &bench_codec_seqlz};
 }
 
 // A zram device (params) with the per-CPU contexts of one CPU, set up the way zram does it.
@@ -369,11 +367,7 @@ TEST_CASE("kernel codecs: seqlz takes no dictionary, its tables are part of the 
     // no code at all, would have failed the setup.
     auto const dict = page(sizeof(seqlz_lengths));
     auto const p = text_page();
-    for (auto const* codec : {&bench_codec_seqlz_1, &bench_codec_seqlz_2, &bench_codec_seqlz_3}) {
-        auto const name = std::string(codec->name);
-        CAPTURE(name);
-        CHECK(device(*codec, BENCH_LEVEL_DEFAULT, dict).compress(p) == device(*codec).compress(p));
-    }
+    CHECK(device(bench_codec_seqlz, BENCH_LEVEL_DEFAULT, dict).compress(p) == device(bench_codec_seqlz).compress(p));
 }
 
 TEST_CASE("kernel codecs: lzo-rle writes the lzo-rle stream, lzo does not") {
@@ -418,29 +412,14 @@ TEST_CASE("kernel codecs: memory per CPU and per device") {
     CHECK(device(bench_codec_zstd, BENCH_LEVEL_DEFAULT, dict).params().allocated > 0);
 }
 
-TEST_CASE("kernel codecs: seqlz compresses with the hash table, seqlz-2 decompresses with the scratch") {
+TEST_CASE("kernel codecs: seqlz compresses with the hash table and decompresses with the scratch") {
     // the split of zram's series of October 2026 costs seqlz no memory: what the one context had, the
     // compression context and the decompression context have now
-    auto fast = device(bench_codec_seqlz_1);
-    auto lit = device(bench_codec_seqlz_2);
-    CHECK(fast.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
-    CHECK(fast.contexts().decompression_bytes() == 0);
-    CHECK(bench_codec_seqlz_1.create_dctx == nullptr);
-    CHECK(lit.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
-    CHECK(lit.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_MEM_DECOMPRESS));
+    auto dev = device(bench_codec_seqlz);
+    CHECK(dev.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
+    CHECK(dev.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_MEM_DECOMPRESS));
     // docs/plan.md §3.3: 8 KiB each, the decoder's 6160 bytes come from the cache of 8192
-    CHECK(lit.contexts().compression_bytes() + lit.contexts().decompression_bytes() == 16384);
-
-    // seqlz-1 decodes with no context at all, as zram's series gives a codec without create_dctx
-    for (auto const& src : test_pages()) {
-        auto const c = fast.compress(src);
-        auto out = page(page_size);
-        auto len = static_cast<unsigned int>(out.size());
-        auto none = bench_stream{};
-        auto p = fast.params();
-        CHECK(bench_codec_seqlz_1.decompress(&p, &none, c.data(), static_cast<unsigned int>(c.size()), out.data(), &len) == 0);
-        CHECK(out == src);
-    }
+    CHECK(dev.contexts().compression_bytes() + dev.contexts().decompression_bytes() == 16384);
 }
 
 TEST_CASE("kernel codecs: the allocator aligns like the kernel, and counts what the kernel hands out") {

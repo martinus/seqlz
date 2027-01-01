@@ -27,8 +27,7 @@ static unsigned char *decoders_out[DECODERS], *decoders_scratch;
 
 static void decoders_init(void) {
     static int done;
-    const struct seqlz_ref_tables t = {
-        seqlz_default_lengths.token, seqlz_default_lengths.ll, seqlz_default_lengths.ml, seqlz_lit_sets, seqlz_own_lengths};
+    const struct seqlz_ref_tables t = {seqlz_default_lengths.token, seqlz_default_lengths.value, seqlz_lit_sets};
     int k;
 
     if (done)

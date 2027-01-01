@@ -87,10 +87,9 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
  * bits as its 4 literals. Unlike lz4, every position is tried: skipping
  * would need more state in the loop. A match is not extended backwards into the
  * literals either, for the few that get longer. Each sequence goes to the
- * encoder as soon as it is found. with_deltas is for encode_seq().
+ * encoder as soon as it is found.
  */
 static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
-					      bool with_deltas,
 					      struct seqlz_encoder *e)
 {
 	/*
@@ -169,7 +168,7 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 		last = (unsigned int)pos - m;
 		back = -(long)last;
 		encode_seq(e, src + anchor, (unsigned int)pos - anchor, len,
-			   last, with_deltas);
+			   last);
 		pos += len;
 		anchor = (unsigned int)pos;
 		/*
@@ -189,8 +188,7 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 			rep_bytes = get_unaligned_le32(next + pos + back);
 		}
 	}
-	encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0,
-		   with_deltas);
+	encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0);
 }
 
 #endif

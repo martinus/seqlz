@@ -7,8 +7,6 @@
 // tools/kernel-port/gen-seqlz-lengths.py from the counts that --counts writes, the same tables.
 // --counts also writes the counts the tables are built from, --from-counts builds them from such a file
 // instead of a corpus: bench/seqlz_counts.txt has the ones of the tables in src/.
-// --own-counts counts only the symbols of the description of a page's own literal table, from the pages
-// level 3 writes with one, and puts them into such a file.
 
 #include "harness.h"
 #include "page_stats.h"
@@ -50,6 +48,11 @@ struct lit_search {
     unsigned rounds = 60;
 };
 
+// what coded literals and their deltas have to save, LIT_CODED_SAVES and LIT_DELTA_SAVES in
+// src/seqlz_compress_literals.c
+constexpr auto coded_saves = 35U;
+constexpr auto delta_saves = 12U;
+
 // how often each byte occurs in a page's literals, and in their deltas, see seqlz_delta_dist()
 using lit_histogram = std::array<std::uint16_t, 256>;
 using lit_page = std::array<lit_histogram, 2>;
@@ -86,7 +89,7 @@ lit_choice choose(lit_page const& page, std::vector<std::vector<unsigned char>> 
             for (std::size_t s = 0; s < 256; ++s) {
                 b += static_cast<unsigned>(h[s]) * l[s];
             }
-            auto const cost = b + static_cast<unsigned>(deltas) * 8U * SEQLZ_DELTA_SAVES;
+            auto const cost = b + static_cast<unsigned>(deltas) * 8U * delta_saves;
             if (cost < best_cost) {
                 best = {k, deltas, b};
                 best_cost = cost;
@@ -130,7 +133,7 @@ std::pair<lit_result, double> lit_start(lit_input const& in, std::uint64_t seed,
             auto const best = choose(pages[i], r.sets);
             // the encoder's rule
             auto const n = in.weights[i];
-            auto const coded = std::ceil(best.bits / 8.0) + SEQLZ_LIT_CODED_MIN;
+            auto const coded = std::ceil(best.bits / 8.0) + coded_saves;
             if (coded >= n - std::floor(n / 16.0)) {
                 assign[i] = 2 * k_sets;
                 total += 8.0 * n;
@@ -211,63 +214,9 @@ lit_result lit_sets(std::vector<lit_page> const& pages, lit_search const& opt) {
     return sorted;
 }
 
-// The symbols of the description of a page's own literal table (SEQLZ_LIT_OWN), counted into own: read
-// with the code of seqlz_own_lengths, as the decoder reads them. Returns false for pages with another code,
-// which count nothing.
-bool count_own(std::span<unsigned char const> c, std::vector<double>& own) {
-    if (c.size() < 3 || !(c[1] & 0x80U) || (c[2] & SEQLZ_LIT_CODE_MASK) != SEQLZ_LIT_OWN) {
-        return false;
-    }
-    // the canonical code: the first code of each length, then the symbols in order
-    static auto const symbol_of = [] {
-        auto first = std::array<unsigned, 16>{};
-        auto count = std::array<unsigned, 16>{};
-        for (auto const l : seqlz_own_lengths) {
-            ++count[l];
-        }
-        for (unsigned l = 2; l < 16; ++l) {
-            first[l] = (first[l - 1] + count[l - 1]) << 1;
-        }
-        auto symbols = std::array<std::array<int, 256>, 16>{};
-        for (auto& row : symbols) {
-            row.fill(-1);
-        }
-        for (unsigned s = 0, next[16] = {}; s < SEQLZ_OWN_SYMBOLS; ++s) {
-            auto const l = seqlz_own_lengths[s];
-            symbols[l][first[l] + next[l]++] = static_cast<int>(s);
-        }
-        return symbols;
-    }();
-    auto const width = SEQLZ_SIZE_BITS_MIN + ((c[2] >> SEQLZ_LIT_WIDTH_AT) & 7U);
-    auto pos = std::size_t{8} * SEQLZ_LIT_HEADER(width);
-    auto bit = [&] {
-        auto const b = pos / 8 < c.size() ? (c[pos / 8] >> (7 - pos % 8)) & 1U : 0U;
-        ++pos;
-        return b;
-    };
-    for (auto space = 0U; space < 1U << SEQLZ_LIT_BITS;) {
-        auto code = 0U;
-        auto sym = -1;
-        for (unsigned l = 1; sym < 0 && l <= SEQLZ_OWN_CODE_BITS; ++l) {
-            code = code << 1 | bit();
-            sym = symbol_of[l][code];
-        }
-        own[static_cast<std::size_t>(sym)] += 1;
-        if (static_cast<unsigned>(sym) <= SEQLZ_OWN_RUN) {
-            space += (1U << SEQLZ_LIT_BITS) >> (sym + 1);
-        } else {
-            for (auto k = static_cast<unsigned>(sym) - SEQLZ_OWN_RUN; k > 1; --k) {
-                bit();
-            }
-        }
-    }
-    return true;
-}
-
 void usage() {
     std::fprintf(stderr,
-                 "usage: seqlz-train (--corpus <base> [--counts <file> | --own-counts <file>] |\n"
-                 "                             --from-counts <file>)\n"
+                 "usage: seqlz-train (--corpus <base> [--counts <file>] | --from-counts <file>)\n"
                  "                            [--lit-sets [--seeds n] [--first-seed n] [--rounds n]]\n"
                  "\n"
                  "Counts seqlz's symbols over the matches of its own matcher on every page. Prints the code\n"
@@ -276,9 +225,7 @@ void usage() {
                  "the pages with more than 64 literals: k-means from --seeds starts (128), seeds --first-seed (1)\n"
                  "on, each at most --rounds rounds (60).\n"
                  "--counts also writes the counts both kinds of tables are built from to <file>, e.g.\n"
-                 "bench/seqlz_counts.txt; --from-counts builds the tables from such a file.\n"
-                 "--own-counts counts only the symbols of the description of a page's own literal table, on\n"
-                 "the pages level 3 gives one, and writes them into <file>, the other counts as they are.\n");
+                 "bench/seqlz_counts.txt; --from-counts builds the tables from such a file.\n");
 }
 
 void print_lengths(bench::seqlz_built_tables const& t, std::string const& what) {
@@ -291,8 +238,7 @@ void print_lengths(bench::seqlz_built_tables const& t, std::string const& what) 
     };
     std::printf("/* %s, seqlz */\n{\n", what.c_str());
     print("token", t.token);
-    print("ll", t.ll);
-    print("ml", t.ml);
+    print("value", t.value);
     std::printf("}\n");
 }
 
@@ -314,7 +260,6 @@ int main(int argc, char** argv) {
     auto base = std::string();
     auto counts_out = std::string();
     auto counts_in = std::string();
-    auto own_out = std::string();
     auto want_lit_sets = false;
     auto search = lit_search{};
     for (int i = 1; i < argc; ++i) {
@@ -324,8 +269,6 @@ int main(int argc, char** argv) {
             base = argv[++i];
         } else if (arg == "--counts" && has_value) {
             counts_out = argv[++i];
-        } else if (arg == "--own-counts" && has_value) {
-            own_out = argv[++i];
         } else if (arg == "--from-counts" && has_value) {
             counts_in = argv[++i];
         } else if (arg == "--lit-sets") {
@@ -341,8 +284,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (base.empty() == counts_in.empty() || (!counts_in.empty() && !(counts_out.empty() && own_out.empty())) ||
-        (!counts_out.empty() && !own_out.empty())) {
+    if (base.empty() == counts_in.empty() || (!counts_in.empty() && !counts_out.empty())) {
         usage();
         return 2;
     }
@@ -367,11 +309,7 @@ int main(int argc, char** argv) {
         }
         auto counts = bench::seqlz_counts{};
         counts.token.assign(SEQLZ_TOKEN_SYMBOLS, 0.0);
-        counts.ll.assign(SEQLZ_LEN_SYMBOLS, 0.0);
-        counts.ml.assign(SEQLZ_LEN_SYMBOLS, 0.0);
-        counts.own.assign(SEQLZ_OWN_SYMBOLS, 0.0);
-        auto compressed = std::vector<unsigned char>(2 * SEQLZ_BLOCK_SIZE);
-        auto own_pages = std::size_t{0};
+        counts.value.assign(SEQLZ_LEN_SYMBOLS, 0.0);
         auto state = std::make_unique<seqlz_state>();
         auto buffer = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
         auto pages = std::size_t{0};
@@ -382,15 +320,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             ++pages;
-            if (!counts_out.empty() || !own_out.empty()) {
-                auto const len = seqlz_compress_block(
-                    state.get(), src.data(), compressed.data(), static_cast<unsigned>(compressed.size()), SEQLZ_LEVEL_MAX);
-                own_pages += count_own(std::span(compressed.data(), len), counts.own);
-            }
-            if (!own_out.empty()) {
-                continue;
-            }
-            auto const sequences = std::span(buffer.data(), seqlz_find(state.get(), src.data(), buffer.data(), 2));
+            auto const sequences = std::span(buffer.data(), seqlz_find(state.get(), src.data(), buffer.data()));
             // the same symbols, deltas and repeat offset as seqlz_encode()
             auto in = std::size_t{0};
             auto h = lit_page{}; // the literal bytes and their deltas
@@ -414,10 +344,10 @@ int main(int argc, char** argv) {
                 auto const cls = seqlz_off_class(s.offset, last);
                 counts.token[seqlz_token(s.literals, s.match, cls)] += 1;
                 if (s.literals >= SEQLZ_LL_CAP) {
-                    counts.ll[seqlz_len_symbol(s.literals - SEQLZ_LL_CAP, &extra)] += 1;
+                    counts.value[seqlz_len_symbol(s.literals - SEQLZ_LL_CAP, &extra)] += 1;
                 }
                 if (s.match - 4U >= SEQLZ_ML_CAP) {
-                    counts.ml[seqlz_len_symbol(s.match - 4U - SEQLZ_ML_CAP, &extra)] += 1;
+                    counts.value[seqlz_len_symbol(s.match - 4U - SEQLZ_ML_CAP, &extra)] += 1;
                 }
                 last = s.offset;
             }
@@ -427,29 +357,6 @@ int main(int argc, char** argv) {
             }
         }
         auto const what = "trained on " + std::to_string(pages) + " pages of " + base;
-        auto const own_comment = "own: the symbols of the descriptions of the " + std::to_string(own_pages) +
-                                 " pages that level 3 gives a literal table of their own, by number.";
-        if (!own_out.empty()) {
-            auto in = std::ifstream(own_out);
-            if (!in) {
-                throw std::runtime_error("cannot read " + own_out);
-            }
-            auto c2 = bench::read_seqlz_counts(in);
-            in.close();
-            c2.own = counts.own;
-            std::erase_if(c2.comments, [](std::string const& l) {
-                return l.starts_with("own: ");
-            });
-            c2.comments.push_back(own_comment);
-            auto out = std::ofstream(own_out);
-            bench::write_seqlz_counts(out, c2);
-            if (!out) {
-                throw std::runtime_error("cannot write " + own_out);
-            }
-            std::printf("%s\n", own_comment.c_str());
-            return 0;
-        }
-
         auto lit = lit_result{};
         if (want_lit_sets || !counts_out.empty()) {
             lit = lit_sets(page_lits, search);
@@ -463,10 +370,9 @@ int main(int argc, char** argv) {
                                std::to_string(pages) + " pages, " + std::to_string(page_lits.size()) +
                                    " of them with more than 64 literals, k-means seeds " + std::to_string(search.first_seed) +
                                    " to " + std::to_string(search.first_seed + search.seeds - 1) +
-                                   ". token, ll and ml: how often",
+                                   ". token and value: how often",
                                "each symbol occurred, by number; lit: a literal table's pages, then how often each byte",
-                               "occurred as a literal on them, or as a literal's delta on the pages coded with deltas.",
-                               own_comment};
+                               "occurred as a literal on them, or as a literal's delta on the pages coded with deltas."};
             auto out = std::ofstream(counts_out);
             bench::write_seqlz_counts(out, counts);
             if (!out) {

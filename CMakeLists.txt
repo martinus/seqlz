@@ -70,21 +70,17 @@ target_link_libraries(seqlz-score PRIVATE seqlz_bench seqlz_warnings)
 add_executable(seqlz-swap-bursts tools/swap-bursts/swap-bursts.c)
 target_link_libraries(seqlz-swap-bursts PRIVATE seqlz_warnings)
 
-# seqlz's codes and decode tables, generated from the code lengths by a program for the build host, into
-# out, for a build of the given SEQLZ_LEVELS
+# seqlz's codes and decode tables, generated from the code lengths by a program for the build host
 file(GLOB SEQLZ_HEADERS CONFIGURE_DEPENDS src/*.h src/linux/*.h)
-function(seqlz_tables out levels)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_SOURCE_DIR}/tools/gen-tables/gen-tables.sh ${out} -DSEQLZ_LEVELS=${levels}
-        DEPENDS tools/gen-tables/gen-tables.sh tools/gen-tables/gen_seqlz_tables.c src/seqlz_codes.c
-            src/seqlz_lengths.c ${SEQLZ_HEADERS}
-        COMMENT "seqlz's tables"
-        VERBATIM)
-    # it includes seqlz_tables.h, and is not in src/ next to it
-    set_source_files_properties(${out} PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src)
-endfunction()
 set(SEQLZ_TABLES ${CMAKE_BINARY_DIR}/seqlz_tables.c)
-seqlz_tables(${SEQLZ_TABLES} 3)
+add_custom_command(OUTPUT ${SEQLZ_TABLES}
+    COMMAND ${CMAKE_SOURCE_DIR}/tools/gen-tables/gen-tables.sh ${SEQLZ_TABLES}
+    DEPENDS tools/gen-tables/gen-tables.sh tools/gen-tables/gen_seqlz_tables.c src/seqlz_codes.c
+        src/seqlz_lengths.c ${SEQLZ_HEADERS}
+    COMMENT "seqlz's tables"
+    VERBATIM)
+# it includes seqlz_tables.h, and is not in src/ next to it
+set_source_files_properties(${SEQLZ_TABLES} PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src)
 
 # seqlz without kernel code, for the tests and tools. seqlz's sources, for every target that builds it:
 # this library, the kernel codecs, the fuzzers
@@ -124,30 +120,14 @@ foreach(lib seqlz_cleanroom_d seqlz_cleanroom_r seqlz_cleanroom_w)
 endforeach()
 
 option(SEQLZ_FUZZ "Build the fuzz targets of fuzz/, needs clang or afl-clang-lto" OFF)
-# the fuzz targets' seqlz with fewer levels, as the kernel series' first patches have it, see SEQLZ_LEVELS
-set(SEQLZ_FUZZ_LEVELS 3 CACHE STRING "SEQLZ_LEVELS of the fuzz targets' seqlz, 1 to 3")
 if(SEQLZ_FUZZ)
-    set(fuzz_sources ${SEQLZ_SOURCES})
-    if(NOT SEQLZ_FUZZ_LEVELS EQUAL 3)
-        set(fuzz_tables ${CMAKE_BINARY_DIR}/seqlz_tables_${SEQLZ_FUZZ_LEVELS}.c)
-        seqlz_tables(${fuzz_tables} ${SEQLZ_FUZZ_LEVELS})
-        list(REMOVE_ITEM fuzz_sources ${SEQLZ_TABLES})
-        list(APPEND fuzz_sources ${fuzz_tables})
-    endif()
-    add_library(seqlz_fuzz STATIC ${fuzz_sources})
+    add_library(seqlz_fuzz STATIC ${SEQLZ_SOURCES})
     target_include_directories(seqlz_fuzz PUBLIC src)
-    target_compile_definitions(seqlz_fuzz PUBLIC SEQLZ_LEVELS=${SEQLZ_FUZZ_LEVELS})
     # afl-clang-lto instruments every file anyway, and with this flag it would need libFuzzer's runtime
     if(NOT CMAKE_C_COMPILER MATCHES "afl-")
         target_compile_options(seqlz_fuzz PRIVATE -fsanitize=fuzzer-no-link)
     endif()
-    # as the kernel's W=1: below level 3 some parameters are there for it alone. Behind seqlz_warnings,
-    # whose -Wextra would turn it on again
-    add_library(seqlz_fuzz_levels INTERFACE)
-    if(NOT SEQLZ_FUZZ_LEVELS EQUAL 3)
-        target_compile_options(seqlz_fuzz_levels INTERFACE -Wno-unused-parameter)
-    endif()
-    target_link_libraries(seqlz_fuzz PRIVATE seqlz_warnings seqlz_fuzz_levels)
+    target_link_libraries(seqlz_fuzz PRIVATE seqlz_warnings)
     foreach(target seqlz_decode_fuzz seqlz_roundtrip_fuzz seqlz_diff_fuzz seqlz_encode_fuzz seqlz_gen_fuzz)
         add_executable(${target} fuzz/${target}.c)
         target_compile_options(${target} PRIVATE -fsanitize=fuzzer)
@@ -193,12 +173,10 @@ include(cmake/kernel_codecs.cmake)
 # The search for slow pages on the kernel's codecs as zram calls them, all with kernel flags, see
 # tools/seqlz-worst/cost_fuzz.c
 if(SEQLZ_FUZZ AND SEQLZ_HAVE_KERNEL_CODECS)
-    foreach(codec lz4 lzo_rle zstd seqlz_1 seqlz_2 seqlz_3)
+    foreach(codec lz4 lzo_rle zstd seqlz)
         set(lib seqlz_kernel_${codec})
         if(codec STREQUAL "lzo_rle")
             set(lib seqlz_kernel_lzo)
-        elseif(codec MATCHES "^seqlz_")
-            set(lib seqlz_kernel_seqlz)
         endif()
         add_executable(${codec}_cost_fuzz tools/seqlz-worst/cost_fuzz.c)
         target_compile_definitions(${codec}_cost_fuzz PRIVATE COST_CODEC=bench_codec_${codec})

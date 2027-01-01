@@ -42,11 +42,9 @@ static void print_array(const char *name, const void *p, size_t size,
 
 int main(void)
 {
-#if SEQLZ_LEVELS >= 2
 	char name[64];
 	unsigned int k;
 
-#endif
 	if (seqlz_tables_build(&tables, &seqlz_default_lengths)) {
 		fprintf(stderr, "gen_seqlz_tables: the lengths are invalid\n");
 		return 1;
@@ -59,17 +57,12 @@ int main(void)
 	       "const struct seqlz_tables seqlz_tables = {\n");
 	print_array(".decode.token", tables.decode.token,
 		    sizeof(tables.decode.token), sizeof(tables.decode.token[0]));
-	print_array(".decode.ll", tables.decode.ll,
-		    sizeof(tables.decode.ll), sizeof(tables.decode.ll[0]));
-	print_array(".decode.ml", tables.decode.ml,
-		    sizeof(tables.decode.ml), sizeof(tables.decode.ml[0]));
+	print_array(".decode.value", tables.decode.value,
+		    sizeof(tables.decode.value), sizeof(tables.decode.value[0]));
 	print_array(".enc.token", tables.enc.token, sizeof(tables.enc.token),
 		    sizeof(tables.enc.token[0]));
-	print_array(".enc.ll", tables.enc.ll, sizeof(tables.enc.ll),
-		    sizeof(tables.enc.ll[0]));
-	print_array(".enc.ml", tables.enc.ml, sizeof(tables.enc.ml),
-		    sizeof(tables.enc.ml[0]));
-#if SEQLZ_LEVELS >= 2
+	print_array(".enc.value", tables.enc.value, sizeof(tables.enc.value),
+		    sizeof(tables.enc.value[0]));
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		snprintf(name, sizeof(name), ".lit[%u].decode", k);
 		print_array(name, tables.lit[k].decode,
@@ -81,15 +74,6 @@ int main(void)
 	}
 	print_array(".lit_cost", tables.lit_cost, sizeof(tables.lit_cost),
 		    sizeof(tables.lit_cost[0]));
-#endif
-#if SEQLZ_LEVELS >= 3
-	print_array(".own.decode", tables.own.decode, sizeof(tables.own.decode),
-		    sizeof(tables.own.decode[0]));
-	print_array(".own.enc", tables.own.enc, sizeof(tables.own.enc),
-		    sizeof(tables.own.enc[0]));
-	print_array(".own.quad", tables.own.quad, sizeof(tables.own.quad),
-		    sizeof(tables.own.quad[0]));
-#endif
 	printf("};\n");
 	return 0;
 }

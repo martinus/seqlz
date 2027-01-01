@@ -85,7 +85,6 @@ int main(int argc, char** argv) {
     static unsigned char page[SEQLZ_BLOCK_SIZE], in[SEQLZ_BLOCK_SIZE + 1], dst[2 * SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
     int kind;
-    unsigned int level;
 
     if (argc != 3) {
         fprintf(stderr, "usage: make_seeds <decode dir> <roundtrip dir>\n");
@@ -93,13 +92,7 @@ int main(int argc, char** argv) {
     }
     for (kind = 0; kind < N_PAGES; kind++) {
         make_page(kind, page);
-        for (level = 1; level <= SEQLZ_LEVEL_MAX; level++) {
-            static const char* const prefix[] = {"", "level1-", "level2-", "level3-"};
-            unsigned int len = seqlz_compress_block(&st, page, dst, sizeof(dst), level);
-            if (!len)
-                return 1;
-            write_file(argv[1], prefix[level], kind, dst, len);
-        }
+        write_file(argv[1], "page-", kind, dst, seqlz_compress(page, dst, &st));
         memcpy(in + 1, page, SEQLZ_BLOCK_SIZE);
         write_file(argv[2], "page-", kind, in, sizeof(in));
     }

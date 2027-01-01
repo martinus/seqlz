@@ -52,7 +52,7 @@ out, text = sys.argv[1], open(sys.argv[2], "rb").read()
 open(f"{out}/ab.page", "wb").write(b"ab" * 2048)
 open(f"{out}/pointers.page", "wb").write(b"".join(struct.pack("<Q", 0x7F1234560010 + 16 * i) for i in range(512)))
 open(f"{out}/text.page", "wb").write(text[:4096])
-# pages whose literals levels 2 and 3 code as deltas, one for each way the distance comes about: a page
+# pages whose literals are coded as deltas, one for each way the distance comes about: a page
 # without matches, fields of 8 bytes whose 3 high bytes repeat, which is one run of literals; records of 24
 # bytes, 16 of them always the same and 8 a little different from the record before, to the last offset,
 # 24; and runs of a 3-byte pattern, each followed by 8 bytes a little different from the 8 before, where
@@ -73,12 +73,12 @@ while len(p) < 4096:
 open(f"{out}/delta-last3.page", "wb").write(p[:4096])
 EOF
 "$out/compress" "$out"/*.page >/dev/null
-python3 - "$out"/delta-*.page.[23] <<'EOF'
+python3 - "$out"/delta-*.page.seqlz <<'EOF'
 import sys
 
 for path in sys.argv[1:]:
     block = open(path, "rb").read()
-    if not (block[1] & 0x80 and block[2] & 0x80):
+    if not (block[1] & 0x80 and block[2] & 8):
         sys.exit(f"{path}: made for the deltas, and its literals are none")
 EOF
 
@@ -106,14 +106,12 @@ pages=0
 wrong=0
 for p in "$out"/*.page; do
     want=$(sha256sum "$p" | cut -d' ' -f1)
-    for c in "$p.1" "$p.2" "$p.3"; do
-        got=$(python3 "$here/seqlz_ref.py" "$c" | cut -d' ' -f2-)
-        if [[ "$got" != "valid $want" ]]; then
-            echo "$(basename "$c"): $got, the page is $want" >&2
-            wrong=$((wrong + 1))
-        fi
-        pages=$((pages + 1))
-    done
+    got=$(python3 "$here/seqlz_ref.py" "$p.seqlz" | cut -d' ' -f2-)
+    if [[ "$got" != "valid $want" ]]; then
+        echo "$(basename "$p"): $got, the page is $want" >&2
+        wrong=$((wrong + 1))
+    fi
+    pages=$((pages + 1))
 done
 echo "the tables' hashes match docs/format.md, $wrong of $pages compressed pages decode wrong with seqlz_ref.py"
 [[ $wrong -eq 0 ]]

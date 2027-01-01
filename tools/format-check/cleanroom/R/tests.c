@@ -85,7 +85,7 @@ static void bw_sym(bitw *w, const unsigned char *len, int nsym, int sym)
 
 static size_t bw_bytes(const bitw *w) { return (w->nbits + 7) >> 3; }
 
-/* value() of a length value (LL/ML), given the raw value v */
+/* value() of a length value (VAL), given the raw value v */
 static void bw_value(bitw *w, const unsigned char *len, int nsym, long v)
 {
     if (v < 16) {
@@ -155,7 +155,7 @@ static void test_raw_one_match(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 1, 8);                    /* class 2: read(8) = off = 1 */
-    bw_value(&w, seqlz_ml_len, 24, 4060); /* ml = 35 + 4060 = 4095 */
+    bw_value(&w, seqlz_val_len, 24, 4060); /* ml = 35 + 4060 = 4095 */
     nb = bw_bytes(&w);
 
     in[0] = 1;
@@ -172,63 +172,70 @@ static void test_raw_one_match(void)
     check(ok, "raw one literal + 4095 match");
 }
 
-/* coded literals: n = 1, 'A' coded with fixed table 0, then same match.
- * Returns the built length in *plen into buf. */
-static size_t build_coded_one(unsigned char *buf, int lit_table, int bad_size)
+/* A block of 24 coded literals, lits[] as they are stored, with byte 2 = t, then a match with off = 1
+ * that fills the rest. 24 literals: m = (3 * 10 + 7) div 8 = 4, so w = 3. bad_size makes stream 0 one byte
+ * too long. Returns the built length. */
+static size_t build_coded(unsigned char *buf, const unsigned char *lits, int t, int bad_size)
 {
     bitw lit, seq;
-    size_t s0, pos, nb;
-    unsigned token = 1u | (31u << 4) | (2u << 9);
+    size_t pos, i, nb, s;
+    unsigned S = 0;
+    int j;
 
-    memset(buf, 0, 128);
-    /* stream 0 holds the one literal, streams 1..7 are empty */
-    bw_init(&lit);
-    bw_sym(&lit, seqlz_lit_len[lit_table], 256, 'A');
-    s0 = bw_bytes(&lit);
-    if (bad_size)
-        s0 += 1; /* wrong size: codes do not end in the last byte */
+    memset(buf, 0, 256);
+    buf[0] = 24;
+    buf[1] = 0x80; /* h = 0x8000 + 24, coded, n = 24 */
+    buf[2] = (unsigned char)t;
+    pos = 3 + 3;
+    for (j = 0; j < 8; j++) {
+        bw_init(&lit);
+        for (i = (size_t)j; i < 24; i += 8)
+            bw_sym(&lit, seqlz_lit_len[t & 7], 256, lits[i]);
+        s = bw_bytes(&lit);
+        memcpy(buf + pos, lit.buf, s);
+        if (bad_size && j == 0)
+            s += 1; /* wrong size: codes do not end in the last byte */
+        S |= (unsigned)s << (j * 3);
+        pos += s;
+    }
+    for (i = 0; i < 3; i++)
+        buf[3 + i] = (unsigned char)(S >> (i * 8));
 
+    /* ll = 24 (15 + 9) copies the literals, then a match with off = 1 fills the
+     * other 4072 bytes: class 2, off read(8) */
     bw_init(&seq);
-    bw_token(&seq, token);
-    bw_bits(&seq, 1, 8);
-    bw_value(&seq, seqlz_ml_len, 24, 4060);
+    bw_token(&seq, 15u | (31u << 4) | (2u << 9));
+    bw_bits(&seq, 1, 8);                  /* off = 1 */
+    bw_value(&seq, seqlz_val_len, 24, 24 - 15);
+    bw_value(&seq, seqlz_val_len, 24, 4096 - 24 - 35); /* ml = 4072 */
     nb = bw_bytes(&seq);
-
-    buf[0] = 0x01;
-    buf[1] = 0x80;                   /* h = 0x8000 + 1, coded, n = 1 */
-    buf[2] = (unsigned char)lit_table; /* code = table, w = 5, e = 0 */
-    /* S: w = 5 bytes, s[0] = s0, rest 0 */
-    buf[3] = (unsigned char)(s0 & 0x1f);
-    buf[4] = 0;
-    buf[5] = 0;
-    buf[6] = 0;
-    buf[7] = 0;
-    pos = 8;
-    memcpy(buf + pos, lit.buf, s0 > bw_bytes(&lit) ? bw_bytes(&lit) : s0);
-    pos += s0;
     memcpy(buf + pos, seq.buf, nb);
-    pos += nb;
-    return pos;
+    return pos + nb;
 }
 
 static void test_coded_one_match(void)
 {
-    unsigned char buf[128];
+    unsigned char buf[256], lits[24];
     unsigned char out[BLOCK];
-    size_t len = build_coded_one(buf, 0, 0);
-    int r = cr_decode(buf, len, out);
-    int ok = (r == 0);
-    size_t i;
-    for (i = 0; i < BLOCK && ok; i++)
-        ok = out[i] == 'A';
-    check(ok, "coded literal (table 0) + match");
+    int t;
+    memset(lits, 'A', sizeof(lits));
+    for (t = 0; t < 8; t++) {
+        size_t len = build_coded(buf, lits, t, 0);
+        int r = cr_decode(buf, len, out);
+        int ok = (r == 0);
+        size_t i;
+        for (i = 0; i < BLOCK && ok; i++)
+            ok = out[i] == 'A';
+        check(ok, "coded literals + match");
+    }
 }
 
 static void test_coded_bad_stream_size(void)
 {
-    unsigned char buf[128];
+    unsigned char buf[256], lits[24];
     unsigned char out[BLOCK];
-    size_t len = build_coded_one(buf, 0, 1); /* stream size too large */
+    memset(lits, 'A', sizeof(lits));
+    size_t len = build_coded(buf, lits, 0, 1); /* stream size too large */
     int r = cr_decode(buf, len, out);
     check(r == -1, "coded stream whose codes do not end in last byte is invalid");
 }
@@ -256,18 +263,23 @@ static void test_invalids(void)
         check(cr_decode(in, 3, out) == -1, "raw 2+n > len invalid");
     }
     {
-        /* coded, len < 3 (no byte 2) */
-        unsigned char in[2] = {0x01, 0x80};
-        check(cr_decode(in, 2, out) == -1, "coded len < 3 invalid");
-    }
-    {
-        /* coded, code = 9 > 8 */
-        unsigned char in[16];
+        /* coded, len < 16 */
+        unsigned char in[15];
         memset(in, 0, sizeof(in));
         in[0] = 0x01;
         in[1] = 0x80;
-        in[2] = 0x09; /* code = 9, w = 5, e = 0 */
-        check(cr_decode(in, 16, out) == -1, "code = 9 invalid");
+        check(cr_decode(in, 15, out) == -1, "coded len < 16 invalid");
+    }
+    {
+        /* coded, t above 15, on a block that is valid without that bit */
+        unsigned char buf[256], lits[24];
+        size_t len;
+        memset(lits, 'A', sizeof(lits));
+        len = build_coded(buf, lits, 0, 0);
+        buf[2] = 0x10;
+        check(cr_decode(buf, len, out) == -1, "t = 16 invalid");
+        buf[2] = 0x80;
+        check(cr_decode(buf, len, out) == -1, "t = 128 invalid");
     }
     {
         /* example block with a trailing bit set in the final byte */
@@ -303,7 +315,7 @@ static void test_first_offset_too_large(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 2, 8); /* off = 2, but only 1 byte written -> off > |out| */
-    bw_value(&w, seqlz_ml_len, 24, 4060);
+    bw_value(&w, seqlz_val_len, 24, 4060);
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;
@@ -326,7 +338,7 @@ static void test_offset_zero(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 0, 8); /* off = 0 -> invalid */
-    bw_value(&w, seqlz_ml_len, 24, 4060);
+    bw_value(&w, seqlz_val_len, 24, 4060);
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;
@@ -349,7 +361,7 @@ static void test_match_too_long(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 1, 8);
-    bw_value(&w, seqlz_ml_len, 24, 4061); /* ml = 4096 > 4095 available */
+    bw_value(&w, seqlz_val_len, 24, 4061); /* ml = 4096 > 4095 available */
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;
@@ -367,52 +379,14 @@ static void test_delta_roundtrip(void)
 {
     unsigned char buf[256];
     unsigned char out[BLOCK];
-    bitw lit[8], seq;
-    size_t s[8], pos, i, nb;
-    int j;
+    size_t i;
     unsigned char want[24], stored[24];
     for (i = 0; i < 24; i++) {
         want[i] = (unsigned char)(10 * i + 3);
         stored[i] = i < 16 ? want[i] : (unsigned char)(want[i] ^ want[i - 8]);
     }
-
-    for (j = 0; j < 8; j++) {
-        bw_init(&lit[j]);
-        for (i = (size_t)j; i < 24; i += 8)
-            bw_sym(&lit[j], seqlz_lit_len[0], 256, stored[i]);
-        s[j] = bw_bytes(&lit[j]);
-    }
-
-    /* ll = 24 (15 + 9) copies the literals, then a match with off = 1 fills the
-     * other 4072 bytes: class 2, off read(8) */
-
-    bw_init(&seq);
-    bw_token(&seq, 15u | (31u << 4) | (2u << 9));
-    bw_bits(&seq, 1, 8);                  /* off = 1 */
-    bw_value(&seq, seqlz_ll_len, 24, 24 - 15);
-    bw_value(&seq, seqlz_ml_len, 24, 4096 - 24 - 35); /* ml = 4072 */
-    nb = bw_bytes(&seq);
-
-    buf[0] = 24;
-    buf[1] = 0x80; /* h = 0x8000 + 24, coded, n = 24 */
-    buf[2] = 0x80; /* e = 1, w = 5, code = 0 */
-    /* S: w=5 bytes, each s[j] in 5 bits little endian across 40 bits */
-    {
-        uint64_t S = 0;
-        for (j = 0; j < 8; j++)
-            S |= (uint64_t)(s[j] & 0x1f) << (j * 5);
-        for (i = 0; i < 5; i++)
-            buf[3 + i] = (unsigned char)((S >> (i * 8)) & 0xff);
-    }
-    pos = 8;
-    for (j = 0; j < 8; j++) {
-        memcpy(buf + pos, lit[j].buf, s[j]);
-        pos += s[j];
-    }
-    memcpy(buf + pos, seq.buf, nb);
-    pos += nb;
-
-    int r = cr_decode(buf, pos, out);
+    size_t len = build_coded(buf, stored, 8, 0); /* t = 8: e = 1, table 0 */
+    int r = cr_decode(buf, len, out);
     int ok = (r == 0);
     for (i = 0; i < 24 && ok; i++)
         ok = out[i] == want[i];
@@ -420,82 +394,6 @@ static void test_delta_roundtrip(void)
     for (i = 24; i < BLOCK && ok; i++)
         ok = out[i] == want[23];
     check(ok, "delta literals decode with the deltas undone");
-}
-
-/* a block's own literal table (code = 8): two byte values 'A','B' each a
- * 1-bit code. OWN description: symbol 0 (l=1) for 'A' needs runs to skip
- * byte values 0..64. Simpler: build the smallest complete own table of two
- * symbols covering byte values 0 and 1. */
-static void test_own_table(void)
-{
-    /* own table: byte value 0 -> code length 1, byte value 1 -> code length 1.
-     * Description symbols: 0 (l=1) then 0 (l=1). After two length-1 codes the
-     * sum is 1, table complete. Literals 'A','B' are not 0/1, so use literals
-     * 0 and 1 instead. */
-    unsigned char buf[256];
-    unsigned char out[BLOCK];
-    bitw own, lit0, lit1, seq;
-    size_t pos, i, nb, s[8];
-    int j;
-    unsigned char ownlen[256];
-    unsigned token;
-
-    /* build the OWN description bitstream */
-    bw_init(&own);
-    bw_sym(&own, seqlz_own_len, 19, 0); /* l = 1 for byte value 0 */
-    bw_sym(&own, seqlz_own_len, 19, 0); /* l = 1 for byte value 1 */
-    size_t d = bw_bytes(&own);
-
-    /* the own literal table lengths, to encode the two literals */
-    memset(ownlen, 0, sizeof(ownlen));
-    ownlen[0] = 1;
-    ownlen[1] = 1;
-
-    /* two literals: value 0 in stream 0, value 1 in stream 1 */
-    bw_init(&lit0);
-    bw_sym(&lit0, ownlen, 256, 0);
-    bw_init(&lit1);
-    bw_sym(&lit1, ownlen, 256, 1);
-    for (j = 0; j < 8; j++)
-        s[j] = 0;
-    s[0] = bw_bytes(&lit0);
-    s[1] = bw_bytes(&lit1);
-
-    /* sequence: ll=2, then match off=1 fills the rest */
-    token = 2u | (31u << 4) | (2u << 9); /* ll=2, mlf=31, class 2 */
-    bw_init(&seq);
-    bw_token(&seq, token);
-    bw_bits(&seq, 1, 8);
-    bw_value(&seq, seqlz_ml_len, 24, 4096 - 2 - 35); /* ml = 4059 */
-    nb = bw_bytes(&seq);
-
-    buf[0] = 0x02;
-    buf[1] = 0x80; /* h = 0x8000 + 2, coded, n = 2 */
-    buf[2] = 0x08; /* code = 8 (own), w = 5, e = 0 */
-    {
-        uint64_t S = 0;
-        for (j = 0; j < 8; j++)
-            S |= (uint64_t)(s[j] & 0x1f) << (j * 5);
-        for (i = 0; i < 5; i++)
-            buf[3 + i] = (unsigned char)((S >> (i * 8)) & 0xff);
-    }
-    pos = 8;
-    memcpy(buf + pos, own.buf, d);
-    pos += d;
-    memcpy(buf + pos, lit0.buf, s[0]);
-    pos += s[0];
-    memcpy(buf + pos, lit1.buf, s[1]);
-    pos += s[1];
-    memcpy(buf + pos, seq.buf, nb);
-    pos += nb;
-
-    int r = cr_decode(buf, pos, out);
-    int ok = (r == 0);
-    if (ok)
-        ok = out[0] == 0 && out[1] == 1;
-    for (i = 2; i < BLOCK && ok; i++)
-        ok = out[i] == 1; /* match off=1 copies byte 1 (value 1) forward */
-    check(ok, "block's own literal table decodes");
 }
 
 static void test_perf(void)
@@ -527,7 +425,6 @@ int main(void)
     test_offset_zero();
     test_match_too_long();
     test_delta_roundtrip();
-    test_own_table();
     test_perf();
 
     printf("\n%d checks, %d failures\n", checks, failures);

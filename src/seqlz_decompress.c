@@ -183,14 +183,14 @@ static inline void seqlz_br_drop(struct seqlz_bit_reader *r, unsigned int n)
 }
 
 /*
- * Reads one length value with its decode table t, whose entries seqlz_tables.h
- * describes: its code and the x extra bits after it. Takes up to
+ * Reads one length value, whose table's entries seqlz_tables.h describes: its
+ * code and the x extra bits after it. Takes up to
  * SEQLZ_MAX_BITS + SEQLZ_BLOCK_BITS bits, 20; the caller refills before.
  */
-static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r,
-					  const u16 *t)
+static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r)
 {
-	const u32 e = t[r->bits >> (64U - SEQLZ_MAX_BITS)];
+	const u32 e =
+		seqlz_tables.decode.value[r->bits >> (64U - SEQLZ_MAX_BITS)];
 	const unsigned int n = e & 15U, x = (e >> 4) & 15U;
 	/*
 	 * 1 << x plus the extra bits: a 1 on top of them, then all of it
@@ -203,7 +203,6 @@ static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r,
 	return (unsigned int)v + (e >> 8) - 1U;
 }
 
-#if SEQLZ_LEVELS >= 2
 /*
  * Writes the 8 literals at p: the deltas at src, each added to the byte dist
  * before it by exclusive or. dist is 8 or more, so the bytes referred to are
@@ -250,7 +249,6 @@ copy_undelta_fast(u8 *d, const u8 *lit, unsigned int at, unsigned long last)
 		undelta8(d + 8, lit + 8, dist);
 	}
 }
-#endif /* SEQLZ_LEVELS >= 2 */
 
 /*
  * The fast path's match of len bytes, at most 34, off bytes before d: with room
@@ -402,7 +400,7 @@ static __always_inline int check_block_end(const struct seqlz_bit_reader *br)
 
 /*
  * seqlz_decompress() for a block whose literals are deltas, see
- * SEQLZ_LIT_DELTA_AT, or are not. deltas is a constant at both calls, so the
+ * SEQLZ_LIT_DELTA, or are not. deltas is a constant at both calls, so the
  * loop over the sequences is compiled twice, and a block without deltas runs
  * none of their code.
  */
@@ -431,12 +429,9 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	if (n_lit > SEQLZ_BLOCK_SIZE)
 		return -EINVAL;
 	if (hdr & SEQLZ_LIT_CODED) {
-#if SEQLZ_LEVELS >= 2
 		/* decoded into the scratch first, the bitstream follows them */
 		const u8 *q;
 
-		if (!scratch)
-			return -EINVAL;
 		q = seqlz_decode_literals(s, src_len, n_lit, scratch);
 		if (!q)
 			return -EINVAL;
@@ -445,10 +440,6 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		lit_end = lit + n_lit;
 		/* with the zeros that seqlz_decode_literals() wrote there */
 		lit_bound = lit_end + SEQLZ_LIT_ROOM;
-#else
-		/* coded literals are level 2's */
-		return -EINVAL;
-#endif
 	} else {
 		/*
 		 * raw, right after the u16, the bitstream follows them. The
@@ -564,13 +555,11 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * needs lit_end - lit == d_end - d, and d never passes
 			 * d_end.
 			 */
-#if SEQLZ_LEVELS >= 2
 			if (deltas)
 				copy_undelta_fast(d, lit,
 						  (unsigned int)(d - (u8 *)dst),
 						  last);
 			else
-#endif
 				copy16(d, lit);
 			d += nl;
 			lit += nl;
@@ -586,22 +575,20 @@ slow:
 		/* the slow path: length values, and every check */
 		if (nl == SEQLZ_LL_CAP) {
 			seqlz_br_refill(&br);
-			nl += seqlz_br_value(&br, seqlz_tables.decode.ll);
+			nl += seqlz_br_value(&br);
 		}
 		if (lit > lit_end || nl > (unsigned int)(lit_end - lit) ||
 		    nl > (unsigned int)(d_end - d))
 			return -EINVAL;
 		copy_literals(d, d_end, lit, lit_bound, nl);
-#if SEQLZ_LEVELS >= 2
 		if (deltas)
 			undelta_literals(d, (unsigned int)(d - (u8 *)dst), nl,
 					 last);
-#endif
 		d += nl;
 		lit += nl;
 		if (len == ML_VALUE_FOLLOWS) {
 			seqlz_br_refill(&br);
-			len += seqlz_br_value(&br, seqlz_tables.decode.ml);
+			len += seqlz_br_value(&br);
 		}
 		last = off;
 		/* off must point into the block; off - 1 wraps for 0 */
@@ -625,29 +612,21 @@ last_literals:
 	 * the last sequence: the literals left, as many as the block has room
 	 */
 	copy_literals(d, d_end, lit, lit_bound, (unsigned int)(lit_end - lit));
-#if SEQLZ_LEVELS >= 2
 	if (deltas)
 		undelta_literals(d, (unsigned int)(d - (u8 *)dst),
 				 (unsigned int)(lit_end - lit), last);
-#endif
 	return check_block_end(&br);
 }
 
 int seqlz_decompress(const void *src, unsigned int src_len, void *dst,
 		     void *wrkmem)
 {
-#if SEQLZ_LEVELS >= 2
 	const u8 *s = src;
 
-	/*
-	 * deltas: coded literals, SEQLZ_LIT_CODED, whose header has
-	 * SEQLZ_LIT_DELTA_AT set in byte 2
-	 */
 	if (src_len > SEQLZ_HEADER &&
 	    (get_unaligned_le16(s) & SEQLZ_LIT_CODED) &&
-	    s[2] >> SEQLZ_LIT_DELTA_AT)
+	    (s[SEQLZ_HEADER] & SEQLZ_LIT_DELTA))
 		return decode_block(src, src_len, dst, wrkmem, true);
-#endif
 	return decode_block(src, src_len, dst, wrkmem, false);
 }
 EXPORT_SYMBOL_GPL(seqlz_decompress);

@@ -1,4 +1,4 @@
-/* mktables <tabledir> <out.h>: reads TOK.bin, LL.bin, ML.bin, LIT.bin, OWN.bin, checks each
+/* mktables <tabledir> <out.h>: reads TOK.bin, VAL.bin, LIT.bin, checks each
  * against the SHA-256 that format.md gives (section "The tables"), checks that each table is a
  * complete prefix code, and writes them as C arrays. C11, standard library only. */
 #include <stdio.h>
@@ -52,10 +52,8 @@ static void sha256_hex(const unsigned char *d, size_t len, char hex[65]) {
 struct tab { const char *name, *file, *sha; size_t len; int parts; };
 static const struct tab tabs[] = {
     {"TOK", "TOK.bin", "d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289", 3073, 1},
-    {"LL",  "LL.bin",  "ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16", 24, 1},
-    {"ML",  "ML.bin",  "7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1", 24, 1},
+    {"VAL", "VAL.bin", "40e4138c50dbfd17dfec69ab9d18aba77ebf792bf00427e2a2077ac01cadb83c", 24, 1},
     {"LIT", "LIT.bin", "fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29", 2048, 8},
-    {"OWN", "OWN.bin", "13954dba48432099ee6eeefd396197467982818509ea44e362494aa733a0e47c", 19, 1},
 };
 
 int main(int argc, char **argv) {

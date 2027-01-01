@@ -11,10 +11,8 @@ extern "C" {
 /* The tables of docs/format.md, "The tables": code lengths, one byte per symbol. */
 struct seqlz_ref_tables {
     const unsigned char* tok;        /* 3073 symbols, the escape last */
-    const unsigned char* ll;         /* 24 symbols */
-    const unsigned char* ml;         /* 24 symbols */
+    const unsigned char* val;        /* 24 symbols */
     const unsigned char (*lit)[256]; /* the 8 literal tables */
-    const unsigned char* own;        /* OWN, 19 symbols */
 };
 
 /* The codes of one table, docs/format.md "Prefix codes", for symbols with codes of at most 15 bits. */
@@ -27,7 +25,7 @@ struct seqlz_ref_code {
 
 /* Everything the decoder needs: the codes of all tables. */
 struct seqlz_ref {
-    struct seqlz_ref_code tok, ll, ml, lit[8], own;
+    struct seqlz_ref_code tok, val, lit[8];
 };
 
 /* The codes of the tables t. Returns 0, or -1 for a table that is no complete prefix code of at most 15 bits. */
