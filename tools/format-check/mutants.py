@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 D = "src/seqlz_decompress.c"
 L = "src/seqlz_decompress_literals.c"
-T = "src/seqlz_tables.h"
+F = "src/seqlz_format.h"
 
 # (name, the rule it breaks, file, the text, its replacement); the text must be in the file exactly once
 MUTANTS = [
@@ -32,29 +32,31 @@ MUTANTS = [
     ("an escaped token of 3072", "R13", D,
      "if (idx >= SEQLZ_TOKEN_SYMBOLS)", "if (idx > SEQLZ_TOKEN_SYMBOLS)"),
     ("fast path: an offset of |out| + 1", "R15", D,
-     "\t\t\tif (off - 1U >= (unsigned int)(d - (u8 *)dst))\n\t\t\t\treturn -EINVAL;",
-     "\t\t\tif (off - 1U > (unsigned int)(d - (u8 *)dst))\n\t\t\t\treturn -EINVAL;"),
+     "if ((unsigned long)d - off < (unsigned long)dst ||", "if ((unsigned long)d - off + 1U < (unsigned long)dst ||"),
+    ("fast path: an offset of 0", "R14", D,
+     "\t\tif (!off)\n\t\t\treturn false;\n", ""),
     ("one literal more than are left", "R17", D,
      "nl > (unsigned int)(lit_end - lit) ||", "nl > (unsigned int)(lit_end - lit) + 1U ||"),
     ("literals one past the block's end", "R18", D,
      "\t\t    nl > (unsigned int)(d_end - d))", "\t\t    nl > (unsigned int)(d_end - d) + 1U)"),
     ("slow path: an offset of |out| + 1", "R15", D,
-     "\t\tif (off - 1U >= (unsigned int)(d - (u8 *)dst) ||", "\t\tif (off - 1U > (unsigned int)(d - (u8 *)dst) ||"),
+     "\t\tif (off - 1U >= (unsigned long)(d - (u8 *)dst) ||",
+     "\t\tif (off - 1U > (unsigned long)(d - (u8 *)dst) ||"),
     ("a match one past the block's end", "R16", D,
      "\t\t    len > (unsigned int)(d_end - d))", "\t\t    len > (unsigned int)(d_end - d) + 1U)"),
     ("8 to 15 bits left at the end", "R12", D,
-     "if ((unsigned int)br.count >= 8U || br.p != br.end ||",
-     "if ((br.count >= 16 || br.count < 0) || br.p != br.end ||"),
+     "if ((unsigned int)br->count >= 8U || br->p != br->end ||",
+     "if ((br->count >= 16 || br->count < 0) || br->p != br->end ||"),
     ("bits needed past the end of B", "R11", D,
-     "if ((unsigned int)br.count >= 8U || br.p != br.end ||",
-     "if ((br.count >= 8 && br.count < 64) || br.p != br.end ||"),
+     "if ((unsigned int)br->count >= 8U || br->p != br->end ||",
+     "if ((br->count >= 8 && br->count < 64) || br->p != br->end ||"),
     ("the padding of B not checked", "R12b", D,
-     "(br.end[-1] & ((1U << br.count) - 1U)))", "(br.end[-1] & ((1U << br.count) - 1U) & 0U))"),
-    ("the last offset starts at 0", "Offsets", D, "n_lit, last = 1,", "n_lit, last = 0,"),
-    ("the last offset starts at 2", "Offsets", D, "n_lit, last = 1,", "n_lit, last = 2,"),
+     "(br->end[-1] & ((1U << br->count) - 1U)))", "(br->end[-1] & ((1U << br->count) - 1U) & 0U))"),
+    ("the last offset starts at 0", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 0;"),
+    ("the last offset starts at 2", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 2;"),
     ("a delta added where p < x", "deltas", D,
      "unsigned int k = at >= dist ? 0 : dist - at;", "unsigned int k = at >= dist ? 0 : dist - at - 1U;"),
-    ("dt = 3 with last = 3 as x = 3", "deltas", T,
+    ("dt = 3 with last = 3 as x = 3", "deltas", F,
      "return last < 4U ? (last == 3U ? 6U : 4U) : last;", "return last < 4U ? (last == 3U ? 3U : 4U) : last;"),
     ("a run to 257 accepted", "R8c", L,
      "\t\t\tif (b > 256U)\n\t\t\t\treturn NULL;", "\t\t\tif (b > 257U)\n\t\t\t\treturn NULL;"),
@@ -75,9 +77,10 @@ MUTANTS = [
      "\tcode = s[2] & SEQLZ_LIT_CODE_MASK;\n\tif (code == SEQLZ_LIT_OWN + 1U)\n\t\tcode = SEQLZ_LIT_OWN;\n"),
     ("dt = 4 accepted", "R6", L, "*delta - 1U >= SEQLZ_DELTA_LAST", "*delta - 1U > SEQLZ_DELTA_LAST"),
     ("the streams one byte past len", "R9", L,
-     "if ((u64)(q - s) + total > src_len)", "if ((u64)(q - s) + total > (u64)src_len + 1U)"),
+     "> (size_t)(end - q))", "> (size_t)(end - q) + 1U)"),
     ("literal j read from stream j + 1", "Coded literals", L,
-     "\t\tip[i] = start[i];", "\t\tip[i] = start[(i + 1U) & 7U];"),
+     "\t\tb[i] = 1;\n\t\tq += sz[i];\n\t}\n",
+     "\t\tb[i] = 1;\n\t\tq += sz[i];\n\t}\n\tfor (i = 0; i < SEQLZ_LIT_STREAMS; i++)\n\t\tip[i] = start[(i + 1U) & 7U];\n"),
     ("a stream's codes 8 bits short of its end", "R19, R21", L,
      "return left >= 0 && left <= 7 &&", "return left >= 0 && left <= 8 &&"),
     ("a stream's padding not checked", "R20", L,
@@ -88,8 +91,12 @@ MUTANTS = [
 
 
 def run(cmd, cwd, log):
+    """the exit code; a program that runs for 15 minutes fails, as a mutant can loop forever"""
     with open(log, "a") as f:
-        return subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
+        try:
+            return subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=False, timeout=900).returncode
+        except subprocess.TimeoutExpired:
+            return 1
 
 
 class Copy:
