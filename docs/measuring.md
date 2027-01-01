@@ -75,22 +75,22 @@ on such a page is the kernel's part. `KARGS` adds to the kernel command line.
 clang, as Android does. `run.sh` works on trees with zram's contexts split into compression and
 decompression (`tools/kernel-port/zcomp-split.sh` makes one from `mm-unstable`), and on trees whose zram
 reads the compressed data through a scatterlist, with `zram-prefetch-sg.patch`. `VARIANTS` puts more builds of
-seqlz into the same kernel, from another checkout's `src/` or with other flags, as backends `<name>-1`
-to `<name>-3`, one per level: variants of the codec are compared in one boot, taking turns, which a kernel
-per variant cannot do. A `src/` from before the levels is refused. At most 8 codecs fit into one boot, `run.sh` refuses more. 7 codecs, 3 boots and 20 000 pages take
+seqlz into the same kernel, from another checkout's `src/` or with other flags, as backends `<name>`: variants of the codec are compared in one
+boot, taking turns, which a kernel per variant cannot do. A `src/` from before 1st January 2027, with three
+levels and another interface, is refused. At most 8 codecs fit into one boot, `run.sh` refuses more. 7 codecs, 3 boots and 20 000 pages take
 about 5 minutes per kernel. `PORT=1` builds the kernel copy as
-`tools/kernel-port/port.py` writes it instead of `src/` with the VM's backend, `ALGOS=lz4,seqlz:2`:
+`tools/kernel-port/port.py` writes it instead of `src/` with the VM's backend, `ALGOS=lz4,seqlz`:
 the code the kernel would get, with its tables in one global; it is what to measure a change of
 `port.py` or of `static` and inlining with. `wkdm` in `ALGOS` adds WKdm, the page compressor of Wilson
 and Kaplan, in Apple's C version: `run.sh` downloads it from xnu, checks its SHA-256 and builds it as
 backend `wkdm`; Apple's code is not in this repository.
 
 ```sh
-ALGOS=lz4,lzo-rle,zstd,seqlz-2 tools/zram-vm/run.sh <linux tree> corpus/first >reads.log
-VARIANTS="o2=.:-O2 same=." ALGOS=seqlz-1,seqlz-2,o2-1,o2-2,same-1,same-2 BOOTS=3 MODE=swap \
+ALGOS=lz4,lzo-rle,zstd,seqlz tools/zram-vm/run.sh <linux tree> corpus/first >reads.log
+VARIANTS="o2=.:-O2 same=." ALGOS=seqlz,o2,same BOOTS=3 MODE=swap \
     tools/zram-vm/run.sh <linux tree> corpus/first >variants.log
-tools/zram-vm/variants.py variants.log    # each variant <name>-<level> against seqlz-<level>, in us and %
-MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz-2 \
+tools/zram-vm/variants.py variants.log    # each variant against seqlz, in us and %
+MODE=swap ALGOS=lz4,lzo-rle,zstd,seqlz \
     tools/zram-vm/run.sh <linux tree> corpus/first >swap.log
 ```
 
@@ -117,7 +117,7 @@ JOB=tabs PAGES=pages COUNT=10 CPUS=4 MEM=1280M tools/zram-build/run.sh <linux tr
 On pages of your own, `tools/your-dump.sh` does the comparison of [why.md](why.md#8-on-a-dump-of-your-own)
 in one command: it imports a zram dump, draws a sample of 20 000 pages, warns if the clock is not
 fixed, runs `run.sh` with `MODE=swap`, `BOOTS=3` and zram's prefetch on `lz4`, `lzo-rle`, `zstd` 3 and
-the three levels, and prints `seqlz-score`'s table:
+`seqlz`, and prints `seqlz-score`'s table:
 
 ```sh
 tools/your-dump.sh build <linux tree> zram0.raw out    # out/ has the pages, delete it after use
@@ -187,8 +187,8 @@ copied into this repository.
 ```sh
 cmake -S . -B build -G Ninja -DSEQLZ_KERNEL_TREE=$HOME/linux
 cmake --build build
-./build/seqlz-bench-interleaved --codecs lz4,lzo-rle,zstd,seqlz-2 --corpus corpus/test --cpu 2 --out results
-./build/seqlz-compare --baseline results/lz4.tsv --candidate results/seqlz-2.tsv
+./build/seqlz-bench-interleaved --codecs lz4,lzo-rle,zstd,seqlz --corpus corpus/test --cpu 2 --out results
+./build/seqlz-compare --baseline results/lz4.tsv --candidate results/seqlz.tsv
 ```
 
 `seqlz-bench-interleaved` runs all codecs in one binary, in turns on the same page, so that drift
@@ -204,7 +204,7 @@ range of the 5. Run the full `seqlz-bench-interleaved` only to confirm a result 
 document.
 
 ```sh
-tools/quick-bench.sh build corpus/test results lz4,lzo-rle,zstd,seqlz-2
+tools/quick-bench.sh build corpus/test results lz4,lzo-rle,zstd,seqlz
 ```
 
 **The swap cost.** `tools/swap-cost.py` measures your `src/` against `main`, with one number at the end. It is what a change
@@ -228,14 +228,14 @@ from `seqlz-swap-bursts`:
 ./build/seqlz-score --reads-per-write 0.34 run.txt      # the desktop's r
 adb shell 'grep -E "^(pswpin|pswpout|workingset_refault_anon) " /proc/vmstat; cat /proc/uptime'
 ./build/seqlz-score --what-if lz4:0.5 swap.log
-./build/seqlz-bench-interleaved --no-timing --codecs lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 --corpus corpus/test | grep -E '^codec|memory per CPU'
+./build/seqlz-bench-interleaved --no-timing --codecs lz4,lzo-rle,zstd,seqlz --corpus corpus/test | grep -E '^codec|memory per CPU'
 ./build/seqlz-score --per-cpu lz4:20512 --per-cpu lzo-rle:16384 --per-cpu zstd:192544 \
-    --per-cpu seqlz-1:8192 --per-cpu seqlz-2:16384 --per-cpu seqlz-3:16384 --device 8:256 swap.log
+    --per-cpu seqlz:16384 --device 8:256 swap.log
 ./build/seqlz-swap-bursts --seconds 3600
 adb shell /data/local/tmp/seqlz-swap-bursts --seconds 900    # an NDK build, on a phone in use, no root
 ```
 
-**Dictionaries and levels.** `--level` is zram's `algorithm_params` level, `--dict` a dictionary as
+**Dictionaries and levels.** `--level` is zram's `algorithm_params` level, which seqlz does not have, `--dict` a dictionary as
 zram takes one. `tools/bench-dict.sh` trains one on one dump and measures every codec with and
 without it on another. `seqlz-lz-analysis` prices the matches of `lz4hc` or of seqlz's matcher
 with other encodings.
@@ -348,8 +348,8 @@ Each of these cost a wrong result first. The measurements behind them are in
 - **Sample literals with a prime step.** Every 4th or 8th literal is the same byte of each 4- or
   8-byte field, so the sample sees one lane of the page's records: every 4th made the deltas' pricing
   1.0 byte per page worse, the literal table's choice 5.3 bytes, and every 8th lost a third of the hot
-  bytes' gain (#299, #301, 31 Oct). The codec samples every 7th at level 2 and every 11th at level 3. The step is measured for each
-  sampler, not taken from another: the deltas' old 11 cost the table's choice more bytes than its 7.
+  bytes' gain (#299, #301, 31 Oct). The codec samples every 7th. The step is measured for each
+  sampler, not taken from another: every 11th, good enough for other uses, cost the table's choice more bytes than every 7th.
 - **Interleave, always.** Separate runs drifted by 6%, as much as the effects measured.
 - **Reverse the codec order** when a difference is below about 200 ns. All codecs are in one binary,
   and the code layout of one shifts the others.
@@ -357,13 +357,13 @@ Each of these cost a wrong result first. The measurements behind them are in
   physical pages its buffers got. Five identical runs gave `zstd -1` against `lz4` from +1800 to
   +4620 ns, with about ±80 ns each.
 - **Decode each page once, for the decoder's time.** A decode of the same page just before trains the
-  branch predictor: `seqlz-2` then decodes a page in a fault in 1.41 instead of 2.01 µs. The read
+  branch predictor: seqlz then decodes a page in a fault in 1.41 instead of 2.01 µs. The read
   benchmark of `tools/zram-vm/run.sh` reads every page 6 times in a row, the userspace harness takes
   the median of 5 decodes, so both make `seqlz` look faster than it is in a swap-in. `MODE=swap` decodes
   each page once per pass and is the one to trust ([explored-designs.md](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 - **Branch misses by variant, not by the sampled line.** `simpleperf record -e branch-misses` on the
   A76 puts the samples on the instructions after a mispredicted branch: in `add4()`, which has no
-  branch. That profile put level 3's deltas' misses in the loops of `undelta_literals()`; rewriting the
+  branch. That profile put the deltas' misses in the loops of `undelta_literals()`; rewriting the
   loops took 37% of them on the A76 and 22% on the A55, and the two branches per sequence that picked
   the delta's distance took a further 8% and 11%
   ([explored-designs.md](explored-designs/decoder.md#the-deltas-undone-16-bytes-at-a-time-their-distance-picked-once-per-block-22-to-30-fewer-branch-misses-per-page-with-deltas-level-3s-warm-reads-006-to-010-µs-faster-on-the-mi-9t-kept)).

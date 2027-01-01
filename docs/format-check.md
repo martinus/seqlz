@@ -60,7 +60,7 @@ around one.
 | --- | --- | --- |
 | P1 | **Complete.** A decoder written from format.md and the tables alone, by someone who has not seen `src/`, its history or the book, decodes every block as `seqlz_decompress()` does. | steps 1 to 4, 7 |
 | P2 | **Exact.** The blocks format.md calls valid are exactly the ones `seqlz_decompress()` accepts, both ways, and each decodes to the same block. Every rule of `src/` is written in format.md. | steps 4, 6, 7, 8 |
-| P3 | **Writable.** Every choice format.md allows decodes, also the ones `seqlz_compress()` never makes: an escaped token that has a code, class 3 for offset 2, a `w` larger than needed, ... | step 5 |
+| P3 | **Writable.** Every choice format.md allows decodes, also the ones `seqlz_compress()` never makes: an escaped token that has a code, class 3 for offset 2, ... | step 5 |
 | P4 | **The kernel's copy too.** `Documentation/staging/seqlz.rst`, which `tools/kernel-port/port.py` writes from format.md, is as complete as format.md. | steps 1 to 4, 7 |
 | P5 | **Its numbers are right.** Every number and every claim that follows from the rules (e.g. "a decoder stops after at most `BLOCK / 4 + 1` sequences") holds. | step 10 |
 
@@ -358,9 +358,9 @@ code stays the code of steps 4 to 11. Otherwise another round.
 Every decoder gets the same blocks and must say the same: valid or not, and for a valid one the same
 block. The decoders: `seqlz_decompress()`, `seqlz_ref.c`, D's, R's, and `seqlz_ref.py` on a sample,
 as it is slow. `seqlz-all-decoders <pages>...` ([`tools/format-check/all_decoders.c`](../tools/format-check/all_decoders.c),
-built when the fuzz targets are not) compresses each page of each file at levels 1 to 3 and holds the
+built when the fuzz targets are not) compresses each page of each file and holds the
 four C decoders of `fuzz/decoders.h` against the page and each other, on the blocks as written and
-damaged as below. A difference prints the file, the page, the level and the damage, never the page's
+damaged as below. A difference prints the file, the page and the damage, never the page's
 bytes.
 
 The blocks:
@@ -368,9 +368,9 @@ The blocks:
 - the blocks of `tools/seqlz-ref/check.sh`, the ones of `test/seqlz_ref_test.cpp`, and the example of
   format.md;
 - the agents' own test blocks, D's and R's, through every decoder, not only their own;
-- `seqlz_compress()` at levels 1 to 3 of the made-up pages of `fuzz/make_seeds.c` and
+- `seqlz_compress()` of the made-up pages of `fuzz/make_seeds.c` and
   `tools/seqlz-worst/pages/`;
-- `seqlz_compress()` at levels 1 to 3 of real memory pages, collected as
+- `seqlz_compress()` of real memory pages, collected as
   [measuring.md](measuring.md) describes: at least 200 000 pages from several machines, desktops
   and phones; this runs only locally, and only the verdicts and SHA-256 leave the machine, as the
   pages hold keys and passwords;
@@ -397,8 +397,7 @@ it in a second round, in the same clean room. A missing item counts as a questio
 could not tell from format.md that the choice is allowed.
 
 - Layout: raw and coded literals; `n` = 1, 7, 8, 9, `BLOCK - 4`, `BLOCK`; coded literals with each
-  `code` 0 to 8, each `w` 5 to 12, also larger than the largest `s[j]` needs,
-  `e` 0 and 1, streams with no literal (`n < 8`), a stream that ends at each of the
+  `t` 0 to 15, each width of a stream's size that an `n` gives, streams with no literal (`n < 8`), a stream that ends at each of the
   8 bit positions of its last byte.
 - Sequences: every token 0 to 3071 at least once, each with a code of its own and escaped, and the
   tokens without a code escaped; `ll` 0, 14, 15, 16 and the edges of each range of a length value, up
@@ -411,9 +410,6 @@ could not tell from format.md that the choice is allowed.
 - Deltas: with `last` 8, a larger multiple of 8 and no multiple of 8; literals of a sequence that starts
   before byte 8, the first 16 and the ones after them; a delta whose `out[p - x]` is a byte of a match;
   deltas in the last sequence.
-- A block's own table: each code length 1 to 10, each run symbol `k` 1 to 8 with the smallest and
-  largest `x`, a table whose last code is byte value 255, a table of only two byte values with codes
-  of 1 bit, a table that ends at each bit position of its last byte.
 - Bits: `B` that ends at each of the 8 bit positions of its last byte; a block whose `B` is empty.
 
 [`tools/format-check/writer_items.py`](../tools/format-check/writer_items.py) counts the items on the
@@ -430,11 +426,10 @@ verdict for both blocks.
 
 The pairs go into `test/` as a doctest, [`test/seqlz_rules_test.cpp`](../test/seqlz_rules_test.cpp),
 one `SUBCASE` or test case per rule ID, with `seqlz_decompress()`, `seqlz_ref.c`, D and R, so that CI
-keeps them. Its blocks are made by hand with the writer of the bits, coded literals and own tables of
+keeps them. Its blocks are made by hand with the writer of the bits, coded literals of
 [`test/seqlz_blocks.h`](../test/seqlz_blocks.h), which `test/seqlz_ref_test.cpp` uses too. The rules that `test/seqlz_ref_test.cpp` already covers by hand
-(the codes above 8, a literal code outside its stream, a last sequence with a
-token, own tables that overfill the code space, name a byte value above 255 or have bits after their
-end) get their pair anyway, from the inventory's wording.
+(a `t` above 15, a literal code outside its stream, a last sequence with a
+token) get their pair anyway, from the inventory's wording.
 
 ## Step 7: coverage-guided fuzzing
 
@@ -486,13 +481,12 @@ instances on it. Each must be found. The mutants, at least:
 - each bound of a reject site off by one (`>` for `>=` and back);
 - `last` starting at 0 or 2 instead of 1;
 - an escaped token of 3072 to 4095 accepted;
-- `w = 4 + ...` instead of `5 + ...`;
+- the width of a stream's size one bit less;
 - literal `j` read from stream `j + 1 mod 8`;
 - `x = last` for a `last` that is no multiple of 8;
 - a delta for one of the 16 literals at the block's start that have none;
-- the padding of `B`, of a literal stream, and of a block's own table not checked, each on its own;
-- a run of `2^(k-1) + x` byte values without a code off by one;
-- `code` 9 taken as 8.
+- the padding of `B` and of a literal stream not checked, each on its own;
+- `t` 16 taken as 0.
 
 Each mutant must build without warnings before its result counts: with `-Werror`, a mutant that leaves
 a variable unused does not build, the old binary runs, and the mutant looks as if it survived. A
@@ -768,6 +762,12 @@ showed a gap of step 6, whose R13 pair now has 3072 too. On 1st January 2027 aga
 with 36 mutants, 7 of them on the new rule for the deltas and one with an offset of 0 in the fast path, and
 `--fuzz 60`: 32 found, all those on the deltas by the tests. Left are `n = BLOCK + 1`, the second check of `n > BLOCK`, the run
 to 257, and the escaped token of 3072, for which one minute was too short.
+
+On 1st January 2027 once more, for the format with one level: 30 mutants, 22 found by the tests, 5 more by
+`--fuzz 60`. Left are the two with `n` above `BLOCK`, which are equivalent, and the escaped token of 3072 again.
+Step 5 on 300 000 blocks: all 576 tokens with a code in both forms, the other 2496 escaped, and 103 of 113 items
+in at least 100 blocks. The 10 below are single values of `ll` and `ml` between 547 and 4092, and class 3 at
+its largest offset.
 
 Step 7, `fuzz/afl.sh` at `b308a99`, AFL++ 5.03c with `afl-clang-lto`, 24 instances on a Ryzen 9 7950X,
 6 on each target: a main one, 2 with ASan and UBSan, 2 with CMPLOG and a plain one. From 09:18 to 18:22

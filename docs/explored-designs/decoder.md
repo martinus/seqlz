@@ -734,7 +734,7 @@ writes are the same, within 0.08 µs. The cold reads move by up to 1.5 µs betwe
 
 ## The own literal table's lookup tables prefetched before its parse: level 3's cold reads 0.55 µs faster on the A55, kept
 
-Status: kept, 2026-10-31. Now: current; the parse and the fill [made faster](#the-own-literal-tables-parse-and-fill-made-faster-little-left-without-a-format-change-the-fill-8-of-a-build-with-gcc-and-1-with-clang-not-kept), not kept.
+Status: kept, 2026-10-31. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: current; the parse and the fill [made faster](#the-own-literal-tables-parse-and-fill-made-faster-little-left-without-a-format-change-the-fill-8-of-a-build-with-gcc-and-1-with-clang-not-kept), not kept.
 
 *Every read of a page with a literal table of its own builds the decoder's table from the page's
 description, `read_own_table()`. In zram on the Mi 9T that takes about 4.3 µs per build on the A76, 2.5

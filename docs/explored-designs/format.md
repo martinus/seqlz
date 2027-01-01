@@ -71,7 +71,7 @@ adjacent 4 KiB pages: there is no zram dump with 16 KiB pages yet.
 
 ## Stream sizes in as many bits as the largest needs, kept
 
-Status: kept, 2026-10-05. Now: Minimum now 51 bytes ("Coded literals only where they save 51 bytes"); byte 2 now has a 4-bit code, 8 = own table ("Level 3, a lazy matcher"); differences not pursued ("Stream sizes as differences").
+Status: kept, 2026-10-05. Now: since 1 Jan 2027 the width follows from the number of literals and is not in the block ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: Minimum now 51 bytes ("Coded literals only where they save 51 bytes"); byte 2 now has a 4-bit code, 8 = own table ("Level 3, a lazy matcher"); differences not pursued ("Stream sizes as differences").
 
 *A page with coded literals stored the size of each of its 8 literal streams in 2 bytes. Most streams
 are below 128 bytes.* Largest stream per page with coded literals, all pages of both dumps:
@@ -1445,4 +1445,97 @@ is also more time per position.
 cc -O2 -Isrc -o seqsrep tools/seqlz-bound/seqsrep.c src/seqlz_{codes,compress,decompress,default_tables,lit_sets}.c
 ./seqsrep ~/seqlz-corpus/phone-dump/p3-sample20000.pages p3.L3.seq 3      # and the other six dumps
 cd tools/seqlz-bound && python3 reps.py <the seven .seq files>
+```
+
+## One level: the codec with level 2 only and a simpler format, 0.06% smaller to 0.02% larger, compression 3% fewer instructions, kept
+
+Status: kept, 2027-01-01. Now: current.
+
+*seqlz had three levels, and by the swap cost level 2 is the best of them for the phone and the PC ([level 3's parts](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)). Martin decided
+on 1st January 2027 that it gets one level. What can go from code and format when levels 1 and 3 are gone, without a worse swap cost? The literal table of a page's own, the second
+table for length values, the field with the width of the stream sizes, and the compressor's second check whether coded literals are smaller. Pages are 0.06% smaller
+to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.4% more to decompress. On the Mi 9T, in its own kernel, writes and reads take the same time within the noise. The kernel's copy has 1370 lines
+of code instead of 2033, 2577 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
+
+**What changed in the format**, for blocks with coded literals only:
+
+| | with three levels | now |
+| --- | --- | --- |
+| byte 2, `t` | `code` 0 to 8 in 4 bits, width of the stream sizes in 3, deltas in 1 | table 0 to 7 in 3 bits, deltas in 1, above 15 invalid |
+| literal table of the block's own | `code` 8, its 19-symbol table `OWN`, 40 to 100 bytes per table | gone |
+| width of a stream's size | in the block | from the number of literals: the bits of the largest size 10 bits per literal can give |
+| length values | `LL` and `ML`, one table each | one table, `VAL` |
+| shortest block with coded literals | 3 + `w` | 16 bytes, so that the decoder has one check for the header |
+
+**What changed in the code.** `seqlz_compress()` has no level, no size of the destination and cannot fail: it takes `SEQLZ_COMPRESS_BOUND`, 8192 bytes, which
+zram's buffer has. `seqlz_decompress()` always gets its work memory, 4112 instead of 6160 bytes; `kmalloc()` hands out 8 KiB for either. `SEQLZ_LEVELS` and its
+`#if`s are gone, and with them the builds with 1 and 2 levels in CI. zram refuses a level for seqlz with `-EOPNOTSUPP`, as it does for `lzo`. The series has one patch for the library instead of three.
+
+**Each step**, over the same six samples, bytes per page and instructions per page (x86-64, gcc 16.2.1, `perf stat`, userspace):
+
+| step | bytes | compress | decompress | |
+| --- | ---: | ---: | ---: | --- |
+| one table for both length values, trained on their summed counts | +0.03% | 0 | 0 | kept |
+| the width of the sizes from the number of literals | +0.03% to +0.04% | fewer | 0 | kept |
+| coded or raw decided by the sample alone, not checked again on the real sizes | -0.12% | -0.35% | +0.75% | kept |
+| the same with a margin of 8 bytes instead of 35 | -0.2% to -0.3% | | +1.4% to +1.9% | not kept: twice the time for what it saves |
+| without offset class 1, offset 2 in 1 bit | +0.5% | | | not kept |
+| without offset class 4, multiples of 8 in 5 bits | +0.6% | | | not kept |
+
+Before, the sample only said which pages are worth a try, those with 8 bytes to gain. They were coded, and then checked again with their real sizes, which include the header and the padding of 8 streams, and 35 bytes on top.
+Now the sample decides with the 35 bytes, so nothing is coded in vain, and a few more pages have coded literals: raw ones are in 50.1% instead of 52.7% of the pages on p3 and in 44.6% instead of 46.5% on zram0-2026-09-24. Those cost the
+decoder its 0.3% to 0.4% of instructions.
+
+**All together**, 20 000 pages each, compressed bytes per page (a page that does not compress counts 4096):
+
+| sample | level 2 before | now | |
+| --- | ---: | ---: | ---: |
+| p3 | 891.51 | 891.19 | -0.04% |
+| p5 | 856.92 | 856.52 | -0.05% |
+| phone-mi9t-2026-10-04 | 818.27 | 817.87 | -0.05% |
+| zram0 | 938.77 | 938.20 | -0.06% |
+| zram0-2026-09-24 | 1167.44 | 1167.52 | +0.01% |
+| zram0-2026-09-28 | 1156.59 | 1156.83 | +0.02% |
+
+| instructions per page | level 2 before | now | |
+| --- | ---: | ---: | ---: |
+| compress, p3 | 62 836 | 60 825 | -3.2% |
+| compress, zram0-2026-09-24 | 79 274 | 76 745 | -3.2% |
+| decompress, p3 | 21 509 | 21 605 | +0.4% |
+| decompress, zram0-2026-09-24 | 25 019 | 25 083 | +0.3% |
+
+**On the Mi 9T**, zram in its own kernel (4.14, NDK clang 9, `-O3`), 20 000 pages each, 3 rounds, cores and memory at a fixed clock, µs per page, mean and range.
+`control` is the code before, loaded a second time under another name:
+
+| | | write | read, in the cache | read, not in the cache |
+| --- | --- | ---: | ---: | ---: |
+| p3, A55 | before | 31.90 (31.75 to 31.98) | 12.53 (12.50 to 12.58) | 33.43 (32.72 to 33.96) |
+| | control | 32.10 (31.97 to 32.23) | 12.66 (12.59 to 12.79) | 34.49 (34.09 to 35.01) |
+| | now | 31.88 (31.82 to 31.98) | 12.58 (12.55 to 12.64) | 33.48 (33.15 to 34.14) |
+| p3, A76 | before | 11.16 (11.12 to 11.19) | 4.81 (4.78 to 4.84) | 8.35 (8.25 to 8.53) |
+| | control | 11.24 (11.19 to 11.29) | 4.79 (4.75 to 4.84) | 8.31 (8.26 to 8.38) |
+| | now | 11.26 (11.24 to 11.28) | 4.89 (4.86 to 4.93) | 7.79 (7.50 to 8.08) |
+| phone-mi9t-2026-10-04, A55 | before | 30.18 (30.13 to 30.22) | 11.92 (11.89 to 11.97) | 32.63 (31.98 to 33.37) |
+| | control | 30.07 (30.00 to 30.14) | 11.85 (11.83 to 11.87) | 31.97 (31.86 to 32.18) |
+| | now | 29.98 (29.92 to 30.05) | 11.89 (11.86 to 11.90) | 32.26 (32.22 to 32.31) |
+| phone-mi9t-2026-10-04, A76 | before | 10.63 (10.60 to 10.66) | 4.52 (4.51 to 4.53) | 8.27 (8.20 to 8.33) |
+| | control | 10.62 (10.60 to 10.64) | 4.47 (4.44 to 4.50) | 7.86 (7.73 to 8.01) |
+| | now | 10.65 (10.60 to 10.67) | 4.57 (4.54 to 4.59) | 7.81 (7.71 to 7.99) |
+
+Reads in the cache are 1.4% slower on the A76, from the pages that have coded literals now and had raw ones before. Reads that are not in the cache are not slower.
+
+**The first version wrote 1% slower on the phone**, on both cores and both samples, although the same source needed 0.9% fewer instructions when built for user space. The kernel's flags made the difference:
+without position-independent code clang 9 knows the address of the literal tables as a constant, and with `lit_streams()` inlined it added the table's number to it again for every literal, 4125 instead of 3443
+instructions per page for the streams. Before, the table came through a pointer in a struct, which hid that. `lit_streams()` is `noinline` now and gets the table as an argument: 4981 instructions per page for the
+literals, 5219 before all of this. So count instructions for the phone with the kernel's flags, `-fno-pic -fno-PIE -mcmodel=large -fno-builtin`, not only with its compiler. x86-64 with gcc has the same count either way.
+
+The charts of the README and of `docs/why.md` are those of [1st January with the deltas](score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time),
+drawn again with level 2 only: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `seqlz-speed.svg`, `jobs-pc.svg`, `apps-phone.svg`, and `alternatives.svg` from the logs of
+[11th November](score.md#all-alternatives-in-one-run-11th-november-no-zstd-level-stores-less-than-seqlz-2-in-less-time-wkdm-on-the-hull-at-the-fast-end). The ones with all levels are `levels-vm-2027-01-01.svg` and `levels-phone-2027-01-01.svg`.
+
+Not measured: the kernel VM on the PC, before against after. The book explains the code of the commit before.
+
+```sh
+tools/quick-bench.sh build ~/seqlz-corpus/phone-dump/p3-sample20000 out lz4,seqlz
+ROUNDS=3 BUS=1 tools/zram-phone/run.sh ...    # the modules seqlz-old (level 2 of three-levels), seqlz-ctl (the same again) and seqlz-one
 ```

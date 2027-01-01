@@ -9,10 +9,8 @@ their `paths:` is read or edited: `kernel-copy.md` (`src/`, `tools/kernel-port/`
 designs), `kernel-patches` (the upstream series).
 A new rule goes into the narrowest of these that still loads when it is needed.
 
-Compression codec for Linux zram pages. Codec `seqlz`: one format, three levels of the compressor,
-harness names `seqlz-1` (raw literals), `seqlz-2` (literals or their deltas in one of 8 fixed tables, zram's default) and
-`seqlz-3` (also a literal table of the page's own); levels by number, so that what a level
-does can change. Target: upstream Linux. One name for everything: `seqlz`, the codec, the repository
+Compression codec for Linux zram pages. Codec `seqlz`: one format, one level (three until 1 Jan 2027, tag `three-levels`: entries of
+explored-designs name them `seqlz-1` to `-3`, `seqlz-2` is what was kept). Target: upstream Linux. One name for everything: `seqlz`, the codec, the repository
 (`martinus/seqlz`), binaries `seqlz-*`, options `SEQLZ_*`; the harness's own C names, which wrap `lz4`
 and `zstd` too, `bench_*`. It was `quetschn` until 23 Oct 2026.
 
@@ -21,7 +19,7 @@ and `zstd` too, `bench_*`. It was `quetschn` until 23 Oct 2026.
 Goal: near `lz4` speed and `zstd` level 3 (zram's default level for it) ratio. Judge a design by how
 much closer it gets, not by whether it arrives.
 
-- Target: the swap cost, `bytes² × (read + write)`, lower is better, level 2, 4 KiB pages: `docs/swap-cost.md` (meaning,
+- Target: the swap cost, `bytes² × (read + write)`, lower is better, 4 KiB pages: `docs/swap-cost.md` (meaning,
   rules, limits), `tools/swap-cost.py check|quick|final`. `final` decides, and only a verdict `better` is an improvement.
   A new rule or check: every trick of the entry in `score.md` still has to be refused.
 - Score of the charts, before 31 Dec 2026 also of designs (`docs/plan.md` §1.1): memory per stored page vs mean time per page
@@ -41,8 +39,7 @@ much closer it gets, not by whether it arrives.
 - Format not frozen: format and table changes are allowed (what each one updates:
   `.claude/rules/format-and-tables.md`).
 - A new format path or level costs decoder attack surface and upstream review: state its code and
-  format cost next to the measured gain; it goes in only with Martin's yes (own literal tables: no on
-  9 Oct at 2.5-3.4%, yes on 15 Oct as level 3 at `zstd` 3's size in half its time).
+  format cost next to the measured gain; it goes in only with Martin's yes. One level is his decision (1 Jan 2027).
 
 ## Layout
 
@@ -90,7 +87,6 @@ fuzz/smoke.sh 10 $S/build-fuzz -DFETCHCONTENT_SOURCE_DIR_DOCTEST=...  # clang, A
 fuzz/smoke.sh 10 $S/build-msan -DSEQLZ_SANITIZE=OFF -DSEQLZ_MSAN=ON  # MSan, fuzz targets only
 tools/gen-tables/gen-tables.sh $S/t.c   # the tables, which every build of src/ outside CMake needs too
 gcc -O2 -Isrc -o le test/seqlz_endian.c $S/t.c src/seqlz_*.c
-test/levels.sh $S/levels      # builds with SEQLZ_LEVELS=1, 2, 3: same blocks per level; CC=clang too
 python3 tools/seqlz-ref/seqlz_ref.py <compressed page>...           # spec decoder, checks table hashes
 tools/seqlz-ref/check.sh && tools/check-links.py                    # before pushing docs or tables
 K=/home/martinus/gra/linux/moonnova   # src/ or tools/kernel-port/ changed:
@@ -98,9 +94,7 @@ tools/kernel-port/check.sh $K && tools/kernel-port/check.sh $K ARCH=arm64 LLVM=1
 ```
 
 - How much to run: while iterating, the build, `seqlz_test` and `seqlz_endian.c` (its hash stays as on
-  main unless the format or the parse changes), `port.py` too if `src/` or `tools/kernel-port/` changed, and
-  `test/levels.sh <dir>` if the change is in or next to a `#if SEQLZ_LEVELS` (a variable used only at
-  level 3 failed `-Werror` in the builds with 1 and 2 levels, #345). Before a
+  main unless the format or the parse changes), `port.py` too if `src/` or `tools/kernel-port/` changed. Before a
   push, clang-format, and `check.sh` on x86-64 if the kernel copy changed. CI runs the rest on every
   push (arm64, arm, s390, KUnit, fuzzers): do not repeat it locally. Instruction counts or timing only
   for changes on a hot path.
@@ -133,9 +127,10 @@ Commands: `docs/measuring.md`.
   excludes 0. One VM boot can be off by 18%.
 - Judges between codecs: kernel VM and the phone's kernel. Userspace = trying out.
 - A/B of a branch in the VM: from the branch's worktree, `VARIANTS="main=<worktree of main> same=."
-  ALGOS=lz4,seqlz-1,seqlz-2,main-1,main-2,same-1,same-2 BOOTS=3 MODE=swap tools/zram-vm/run.sh`, then
-  `tools/zram-vm/variants.py <log>`; `same` = control copy, a difference inside its spread is noise.
-- Levels against other codecs in the VM: `ALGOS=lz4,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap
+  ALGOS=lz4,seqlz,main,same BOOTS=3 MODE=swap tools/zram-vm/run.sh`, then
+  `tools/zram-vm/variants.py <log>`; `same` = control copy, a difference inside its spread is noise. A variant has to
+  have the interface of after 1 Jan 2027.
+- Against other codecs in the VM: `ALGOS=lz4,zstd,seqlz BOOTS=3 MODE=swap
   tools/zram-vm/run.sh /home/martinus/gra/linux/moonnova <base>`, then `seqlz-score <log>` (hull,
   bytes per µs). About 4 min per dump. At most 8 codecs per boot.
 - Samples, 20 000 pages each, `~/seqlz-corpus/<name>-sample20000.pages`: `phone-dump/p1` to `p5`

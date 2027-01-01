@@ -694,7 +694,7 @@ raw, above 3625 bytes), no move back where the literals stay raw (the random pag
 
 ## The literal coding thresholds per level, 35 bytes at level 2, 19 at level 3, own tables from 32: 3.3 and 4.9 bytes per page less, kept
 
-Status: kept, 2026-10-31. Now: current; 1/32 instead of 1/16 of the literals measured on 1 Jan 2027, not kept ([the decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)); level 3's estimate before the own table asks for 80 bytes since 20 Dec ([own table from 1280 literals](level3.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)); level 2 from 19 measured in the VM and on the Mi 9T on 31 October, [levels between 2 and 3](level3.md#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built): 2.93 bytes per page against 35, for 0.04 to 0.72 µs, not taken.
+Status: kept, 2026-10-31. Now: one threshold, 35 bytes, and the sample alone decides, since 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: current; 1/32 instead of 1/16 of the literals measured on 1 Jan 2027, not kept ([the decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)); level 3's estimate before the own table asks for 80 bytes since 20 Dec ([own table from 1280 literals](level3.md#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)); level 2 from 19 measured in the VM and on the Mi 9T on 31 October, [levels between 2 and 3](level3.md#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built): 2.93 bytes per page against 35, for 0.04 to 0.72 µs, not taken.
 
 *The encoder codes a block's literals only where that saves 1/16 of them plus `SEQLZ_LIT_CODED_MIN`
 bytes, 51 since 5 October, chosen for level 2's reads on the A55 from 19, 51 and 115, and level 3 took it
@@ -1492,7 +1492,7 @@ without building.
 
 ## Literals as XOR deltas to the last offset or 8 bytes back, at level 2 too: the swap cost 3.1% lower in the VM and 3.2% to 5.9% on the Mi 9T, 5% to 9% more time there, kept
 
-Status: kept, 2027-01-01. Now: current.
+Status: kept, 2027-01-01. Now: seqlz has only this level since 1 Jan 2027, `seqlz_code_page()` and `encoder_finish_refs()` are merged into `seqlz_code_literals()` and `encoder_finish()` ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: current.
 
 *Level 3's deltas at level 2 cost more time than their bytes were worth, by the swap cost ([the single
 level](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)).
