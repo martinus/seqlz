@@ -4,6 +4,8 @@ extern "C" {
 #include "seqlz.h"
 }
 
+#include "seqlz_train.h"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -39,7 +41,7 @@ unsigned lits_count(std::vector<unsigned char> const& c) {
     return (c[0] | static_cast<unsigned>(c[1]) << 8) & ~SEQLZ_LIT_CODED;
 }
 
-unsigned fixed_table(std::vector<unsigned char> const& c) {
+unsigned lit_set(std::vector<unsigned char> const& c) {
     return c[2] & (SEQLZ_LIT_SETS - 1);
 }
 
@@ -308,7 +310,7 @@ TEST_CASE("seqlz: a sequence with long lengths and a large offset needs more bit
 TEST_CASE("seqlz: tables that are no prefix code are rejected") {
     auto l = seqlz_default_lengths;
     CHECK(build(l) == 0);
-    l.value[0] = SEQLZ_MAX_BITS + 1;
+    l.value[0] = SEQLZ_VALUE_BITS + 1;
     CHECK(build(l) == -EINVAL);
     l = seqlz_default_lengths;
     l.value[0] = 1; // together with the others more codes than fit: over-subscribed
@@ -694,10 +696,8 @@ namespace {
 // seqlz written from docs/format.md alone, with raw literals, to pin the format: encoder and decoder share
 // code, so a change to that code would still roundtrip and only change the format. last_token
 // writes a token for the last sequence, ll, ml - 4 = 0 and class 0, which the format does not have.
-std::vector<unsigned char> reference_encode(seqlz_lengths const& lengths,
-                                            std::vector<seqlz_sequence> const& seq,
-                                            std::vector<unsigned char> const& literals,
-                                            bool last_token = false) {
+std::vector<unsigned char>
+reference_encode(std::vector<seqlz_sequence> const& seq, std::vector<unsigned char> const& literals, bool last_token = false) {
     // canonical Huffman codes, the first code of each length after the codes of all shorter lengths
     auto codes = [](unsigned char const* len, unsigned n) {
         auto count = std::array<unsigned, 17>{};
@@ -717,8 +717,8 @@ std::vector<unsigned char> reference_encode(seqlz_lengths const& lengths,
         }
         return out;
     };
-    auto const token = codes(lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
-    auto const len_codes = codes(lengths.value, SEQLZ_LEN_SYMBOLS);
+    auto const token = codes(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
+    auto const len_codes = codes(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS);
 
     // the bitstream most significant bit first: of each code and number, and of each byte
     auto bits = std::vector<bool>();
@@ -729,11 +729,11 @@ std::vector<unsigned char> reference_encode(seqlz_lengths const& lengths,
     };
     auto value = [&](unsigned v) {
         if (v < 16) {
-            put(len_codes[v], lengths.value[v]);
+            put(len_codes[v], seqlz_default_lengths.value[v]);
             return;
         }
         auto const b = static_cast<unsigned>(std::bit_width(v) - 1);
-        put(len_codes[12 + b], lengths.value[12 + b]);
+        put(len_codes[12 + b], seqlz_default_lengths.value[12 + b]);
         put(v - (1U << b), b);
     };
     auto last_offset = 1U;
@@ -752,11 +752,11 @@ std::vector<unsigned char> reference_encode(seqlz_lengths const& lengths,
         auto const cls = last || o == last_offset ? 0U : o == 2 ? 1U : o < 256 ? (aligned ? 4U : 2U) : (aligned ? 5U : 3U);
         auto const mlf = last ? 0U : std::min(m - 4U, SEQLZ_ML_CAP);
         auto const tok = std::min(l, SEQLZ_LL_CAP) + (mlf << SEQLZ_LL_BITS) + (cls << (SEQLZ_LL_BITS + SEQLZ_ML_BITS));
-        if (lengths.token[tok] != 0) {
-            put(token[tok], lengths.token[tok]);
+        if (seqlz_default_lengths.token[tok] != 0) {
+            put(token[tok], seqlz_default_lengths.token[tok]);
         } else {
             // no code: the escape, then the token in 12 bits
-            put(token[SEQLZ_ESCAPE], lengths.token[SEQLZ_ESCAPE]);
+            put(token[SEQLZ_ESCAPE], seqlz_default_lengths.token[SEQLZ_ESCAPE]);
             put(tok, SEQLZ_ESCAPE_BITS);
         }
         put(o / std::array<unsigned, 6>{1, 2, 1, 1, 8, 8}[cls], std::array<unsigned, 6>{0, 1, 8, SEQLZ_BLOCK_BITS, 5, 8}[cls]);
@@ -794,7 +794,7 @@ TEST_CASE("seqlz: the encoder writes the format as docs/format.md describes it")
         CAPTURE(round);
         auto const p = random_seqlz_page(rng, round % 4);
         auto const got = encode(*st, p.sequences, p.bytes);
-        auto const expected = reference_encode(seqlz_default_lengths, p.sequences, p.literals);
+        auto const expected = reference_encode(p.sequences, p.literals);
         if (lits_count(got) != p.literals.size()) {
             // almost as many literals as bytes: one run of them, see ENC_REF_MAX
             CHECK(lits_count(got) == page_size);
@@ -826,11 +826,11 @@ TEST_CASE("seqlz: the last sequence has no token, a page with one is invalid") {
             page.push_back(page[page.size() - 3]);
         }
         page.insert(page.end(), literals.begin() + 8, literals.end());
-        auto const good = reference_encode(seqlz_default_lengths, seq, literals);
+        auto const good = reference_encode(seq, literals);
         expect_page(good, page);
         auto st = std::make_unique<seqlz_state>();
         CHECK(encode(*st, seq, page) == good);
-        auto const old = reference_encode(seqlz_default_lengths, seq, literals, true);
+        auto const old = reference_encode(seq, literals, true);
         REQUIRE(old.size() > good.size());
         auto out = std::vector<unsigned char>();
         CHECK(decompress(old, out) == -EINVAL);
@@ -846,7 +846,7 @@ TEST_CASE("seqlz: sequences that need more literals than the header has are reje
     for (unsigned n = 2; n < 80; ++n) {
         CAPTURE(n);
         auto const seq = std::vector<seqlz_sequence>(n, seqlz_sequence{10, 4, 1});
-        auto const c = reference_encode(seqlz_default_lengths, seq, literals);
+        auto const c = reference_encode(seq, literals);
         CHECK(decompress(std::vector<unsigned char>(c.begin(), c.end()), out) == -EINVAL);
     }
 }
@@ -881,7 +881,7 @@ seqlz_page page_with_literals_from(std::mt19937_64& rng, int kind, std::vector<u
 std::vector<unsigned char> bytes_as_coded_by(std::mt19937_64& rng, unsigned k) {
     auto weights = std::vector<double>(256);
     for (unsigned b = 0; b < 256; ++b) {
-        weights[b] = std::ldexp(1.0, -static_cast<int>(seqlz_lit_sets[k][b]));
+        weights[b] = std::ldexp(1.0, -static_cast<int>(seqlz_default_lengths.lit[k][b]));
     }
     auto draw = std::discrete_distribution<unsigned>(weights.begin(), weights.end());
     auto bytes = std::vector<unsigned char>(page_size);
@@ -914,7 +914,7 @@ std::vector<unsigned char> deltas_of(std::vector<unsigned char> const& page, std
 std::array<unsigned, SEQLZ_LIT_STREAMS> coded_sizes(std::vector<unsigned char> const& stored, unsigned k) {
     auto sizes = std::array<unsigned, SEQLZ_LIT_STREAMS>{};
     for (std::size_t i = 0; i < stored.size(); ++i) {
-        sizes[i % SEQLZ_LIT_STREAMS] += seqlz_lit_sets[k][stored[i]];
+        sizes[i % SEQLZ_LIT_STREAMS] += seqlz_default_lengths.lit[k][stored[i]];
     }
     for (auto& s : sizes) {
         s = (s + 7) / 8;
@@ -925,7 +925,7 @@ std::array<unsigned, SEQLZ_LIT_STREAMS> coded_sizes(std::vector<unsigned char> c
 unsigned coded_bits(std::vector<unsigned char> const& stored, unsigned k) {
     auto bits = 0U;
     for (auto const b : stored) {
-        bits += seqlz_lit_sets[k][b];
+        bits += seqlz_default_lengths.lit[k][b];
     }
     return bits;
 }
@@ -941,7 +941,7 @@ TEST_CASE("seqlz: pages with coded literals come back, and are safe to decode wh
         shortest[k] = static_cast<unsigned char>(k);
     }
     std::stable_sort(shortest.begin(), shortest.end(), [](auto a, auto b) {
-        return seqlz_lit_sets[0][a] < seqlz_lit_sets[0][b];
+        return seqlz_default_lengths.lit[0][a] < seqlz_default_lengths.lit[0][b];
     });
     for (int round = 0; round < 1500; ++round) {
         CAPTURE(round);
@@ -978,7 +978,7 @@ TEST_CASE("seqlz: a page's stream sizes are its literals' code lengths per strea
             continue;
         }
         ++coded;
-        auto const sizes = coded_sizes(lit_deltas(c) ? deltas_of(p.bytes, seq) : lits, fixed_table(c));
+        auto const sizes = coded_sizes(lit_deltas(c) ? deltas_of(p.bytes, seq) : lits, lit_set(c));
         for (unsigned j = 0; j < SEQLZ_LIT_STREAMS; ++j) {
             CAPTURE(j);
             CHECK(stream_size(c, j) == sizes[j]);
@@ -986,6 +986,40 @@ TEST_CASE("seqlz: a page's stream sizes are its literals' code lengths per strea
     }
     CHECK(coded > 100);
 }
+
+namespace {
+
+// How the encoder codes a page's literals, from every 7th of them, see pick_table() and
+// seqlz_code_literals(). What the coded ones have to save is the trainer's, which the encoder's has to match.
+struct lit_rule {
+    bool coded = false;
+    bool deltas = false;
+    unsigned set = 0;
+};
+
+lit_rule sampled_rule(std::vector<unsigned char> const& literals, std::vector<unsigned char> const& deltas) {
+    // the table with the fewest bits for every 7th byte, and its bytes for all of them
+    auto const best = [](std::vector<unsigned char> const& all) {
+        auto sample = std::vector<unsigned char>();
+        for (std::size_t k = 0; k < all.size(); k += 7) {
+            sample.push_back(all[k]);
+        }
+        auto bits = std::array<unsigned, SEQLZ_LIT_SETS>{};
+        for (unsigned k = 0; k < SEQLZ_LIT_SETS; ++k) {
+            bits[k] = coded_bits(sample, k);
+        }
+        auto const least = std::min_element(bits.begin(), bits.end());
+        return std::pair{static_cast<unsigned>(least - bits.begin()), (*least * 7 + 7) / 8};
+    };
+    auto const plain = best(literals);
+    auto const delta = best(deltas);
+    auto const use_deltas = delta.second + bench::seqlz_delta_saves < plain.second;
+    auto const [set, bytes] = use_deltas ? delta : plain;
+    auto const n = static_cast<unsigned>(literals.size());
+    return {bytes + bench::seqlz_coded_saves < n - n / 16, use_deltas, set};
+}
+
+} // namespace
 
 TEST_CASE("seqlz: coded literals use the literal table with the fewest bits for every 7th of them") {
     auto st = std::make_unique<seqlz_state>();
@@ -1013,9 +1047,9 @@ TEST_CASE("seqlz: coded literals use the literal table with the fewest bits for 
             sample.push_back(p.literals[k]);
         }
         for (unsigned k = 0; k < SEQLZ_LIT_SETS; ++k) {
-            CHECK(coded_bits(sample, fixed_table(c)) <= coded_bits(sample, k));
+            CHECK(coded_bits(sample, lit_set(c)) <= coded_bits(sample, k));
         }
-        ++chosen[fixed_table(c)];
+        ++chosen[lit_set(c)];
     }
     // not always the same table
     CHECK(std::count_if(chosen.begin(), chosen.end(), [](int n) {
@@ -1029,6 +1063,7 @@ TEST_CASE("seqlz: the literals are coded where that saves enough bytes, whatever
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(31);
     auto widths = std::set<unsigned>();
+    auto ruled = 0;
     auto raw = 0;
     for (int round = 0; round < 1000; ++round) {
         CAPTURE(round);
@@ -1038,6 +1073,18 @@ TEST_CASE("seqlz: the literals are coded where that saves enough bytes, whatever
         std::copy_n(bytes.begin(), 1 + rng() % some, page.begin());
         auto c = compress(*st, page);
         expect_page(c, page);
+        // a page with almost as many literals as bytes is one run of them, see ENC_REF_MAX
+        auto const seq = find(*st, page);
+        auto const lits = literals_of(page, seq);
+        if (lits_count(c) == lits.size()) {
+            auto const rule = sampled_rule(lits, deltas_of(page, seq));
+            CHECK(lits_coded(c) == rule.coded);
+            if (rule.coded) {
+                CHECK(lit_deltas(c) == rule.deltas);
+                CHECK(lit_set(c) == rule.set);
+            }
+            ++ruled;
+        }
         if (!lits_coded(c)) {
             ++raw;
             continue;
@@ -1054,6 +1101,7 @@ TEST_CASE("seqlz: the literals are coded where that saves enough bytes, whatever
             CHECK(decompress(reserved, out) == -EINVAL);
         }
     }
+    CHECK(ruled > 500);
     CHECK(raw > 50);
     CHECK(widths.size() >= 5);
 }
@@ -1164,7 +1212,7 @@ TEST_CASE("seqlz: coded literals are 8 streams of canonical codes, most signific
             continue;
         }
         ++(lit_deltas(c) ? deltas : plain);
-        auto const codes = canonical_codes(seqlz_lit_sets[fixed_table(c)]);
+        auto const codes = canonical_codes(seqlz_default_lengths.lit[lit_set(c)]);
         auto pos = lit_header(c);
         auto stored = std::vector<unsigned char>(n_lit);
         for (unsigned st = 0; st < 8; ++st) {
@@ -1197,7 +1245,7 @@ TEST_CASE("seqlz: coded literals are 8 streams of canonical codes, most signific
         }
         CHECK(stored == (lit_deltas(c) ? deltas_of(p.bytes, p.sequences) : p.literals));
         // then the sequences' bitstream, the same as behind raw literals
-        CHECK(sequence_bytes(c) == sequence_bytes(reference_encode(seqlz_default_lengths, p.sequences, p.literals)));
+        CHECK(sequence_bytes(c) == sequence_bytes(reference_encode(p.sequences, p.literals)));
     }
     CHECK(plain > 100);
     CHECK(deltas > 50);
@@ -1247,7 +1295,8 @@ TEST_CASE("seqlz: a block with coded literals has at least 16 bytes") {
     // the decoder reads the stream sizes without another check
     auto out = std::vector<unsigned char>();
     for (unsigned len = 2; len < SEQLZ_LIT_BLOCK_MIN; ++len) {
-        for (unsigned n = 0; n <= page_size; ++n) {
+        // around every width of the sizes
+        for (unsigned n : {0U, 1U, 8U, 9U, 100U, 1000U, page_size - 1U, page_size}) {
             auto c = std::vector<unsigned char>(len);
             c[0] = static_cast<unsigned char>(n);
             c[1] = static_cast<unsigned char>((SEQLZ_LIT_CODED | n) >> 8);
@@ -1521,7 +1570,7 @@ TEST_CASE("seqlz: a page whose literals code well only where the sample looks co
     // the sampled ones are zeros, as they are or as deltas; the others are the bytes with the longest codes
     auto longest = std::vector<unsigned char>();
     for (unsigned b = 0; b < 256; ++b) {
-        if (seqlz_lit_sets[4][b] == SEQLZ_LIT_BITS) {
+        if (seqlz_default_lengths.lit[4][b] == SEQLZ_LIT_BITS) {
             longest.push_back(static_cast<unsigned char>(b));
         }
     }

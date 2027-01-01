@@ -348,7 +348,7 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
     SUBCASE("R20 a bit after a stream's last code that is not 0") {
         // stream 0 holds (n + 7) / 8 codes of 'a': where their bits are no multiple of 8, the lowest
         // bit of its last byte is a padding bit
-        auto const l = seqlz_lit_sets[0]['a'];
+        auto const l = seqlz_default_lengths.lit[0]['a'];
         auto tried = 0;
         for (unsigned int n = 16; n < 200 && tried < 3; ++n) {
             if ((n + 7) / 8 * l % 8 == 0) {

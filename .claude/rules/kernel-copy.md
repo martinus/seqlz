@@ -54,8 +54,7 @@ follows these rules; open gaps in existing code: issues #151 to #157 (review of 
   small: a 3.6 KB struct on the stack of the harness's literal coder passed `check.sh` and failed the VM
   build (31 Oct).
 - The copy never names this repo, our machines, phones or dumps. `port.py` fails on names
-  (`FORBIDDEN`), not on wording like "on pages of a phone"; also on a `REWRITES` entry that matches no
-  comment any more (change or remove it with its comment).
+  (`FORBIDDEN`), not on wording like "on pages of a phone". It copies comments as they are in `src/`.
 - Once the codec is merged upstream, a decoder bug is a security bug: kernel security process, no
   disclosure to anyone (employer included) before the fix is public, fix upstream fast, `Fixes:` +
   `Cc: stable@vger.kernel.org`.

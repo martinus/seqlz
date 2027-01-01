@@ -16,8 +16,8 @@ repo=$(cd "$here/../.." && pwd)
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 
-if ! (cd "$repo" && tools/kernel-port/gen-seqlz-lengths.py --extern bench/seqlz_counts.txt | cmp -s - src/seqlz_lengths.h); then
-    echo "src/seqlz_lengths.h is not what tools/kernel-port/gen-seqlz-lengths.py --extern makes" >&2
+if ! (cd "$repo" && tools/kernel-port/gen-seqlz-lengths.py bench/seqlz_counts.txt | cmp -s - src/seqlz_lengths.h); then
+    echo "src/seqlz_lengths.h is not what tools/kernel-port/gen-seqlz-lengths.py makes" >&2
     exit 1
 fi
 # and it refuses lengths that seqlz_tables_build() refuses, so the kernel's tables built from what it writes

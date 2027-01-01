@@ -84,7 +84,7 @@ def main():
             for name in names:
                 color, marker = plot_codecs.STYLE[name]
                 p50, p99, mean = (codecs[name][key][k] / 1000 for k in ("p50", "p99", "mean"))
-                main_codec = name in plot_codecs.MAIN
+                main_codec = name == plot_codecs.MAIN
                 ax.plot([p50, p99], [mem[name]] * 2, color=color, lw=2.6 if main_codec else 1.6, alpha=0.9, zorder=2)
                 ax.plot(p99, mem[name], marker=marker, ms=7, mfc="white", mec=color, mew=1.6, zorder=3)
                 ax.plot(

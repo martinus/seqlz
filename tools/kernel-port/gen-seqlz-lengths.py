@@ -6,9 +6,7 @@
 # seqlz_lengths.h, from which gen_seqlz_tables builds the codes and decode
 # tables when the kernel is built.
 #
-#   gen-seqlz-lengths.py [--extern] <counts file>
-#
-# --extern writes the tables without static, for the repository's src/.
+#   gen-seqlz-lengths.py <counts file>
 #
 # The counts file has comment lines starting with '#', then "token" and
 # "value", each followed by the number of symbols and how often each occurred.
@@ -145,14 +143,13 @@ def rows(values, indent):
                    ",\n" for i in range(0, len(values), 16))
 
 
-def initializer(name, lists):
-    """lists as one C initializer, each in braces"""
-    return f"{name} = {{\n" + "".join(
-        f"\t{label}{{\n" + rows(values, "\t\t") + "\t},\n"
-        for label, values in lists) + "};\n"
+def field(label, values, indent):
+    """values in braces, as a part of a C initializer"""
+    return f"{indent}{label}{{\n" + rows(values, indent + "\t") + f"{indent}}},\n"
 
 
-def lengths_initializer(tables, storage):
+def initializer(tables):
+    """the code lengths of the tables of read_counts() as C"""
     plus_one = [[c + 1.0 for c in t] for t in tables[:2]]
     token = token_lengths(plus_one[0])
     value = code_lengths(plus_one[1], VALUE_BITS)
@@ -162,21 +159,17 @@ def lengths_initializer(tables, storage):
     if not 0 < token[-1] <= 31 - BLOCK_BITS - ESCAPE_BITS:
         sys.exit("token: the escape has no code, or one too long")
     check("value", value, VALUE_BITS, True)
-    return initializer(
-        f"{storage}const struct seqlz_lengths seqlz_default_lengths",
-        [(".token = ", token), (".value = ", value)])
-
-
-def lit_sets_initializer(tables, storage):
     # every byte gets a code, the encoder needs one; the first number of a
     # literal table's counts is its pages, not a byte
-    sets = [code_lengths([c + 1.0 for c in t[1:]], LIT_BITS)
-            for t in tables[2:]]
-    for k, s in enumerate(sets):
+    lit = [code_lengths([c + 1.0 for c in t[1:]], LIT_BITS)
+           for t in tables[2:]]
+    for k, s in enumerate(lit):
         check(f"lit {k}", s, LIT_BITS, True)
-    return initializer(
-        f"{storage}const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256]",
-        [("", s) for s in sets])
+    return ("static const struct seqlz_lengths seqlz_default_lengths = {\n" +
+            field(".token = ", token, "\t") +
+            field(".value = ", value, "\t") +
+            "\t.lit = {\n" + "".join(field("", s, "\t\t") for s in lit) +
+            "\t},\n};\n")
 
 
 def head():
@@ -186,16 +179,9 @@ def head():
 
 
 def main():
-    args = sys.argv[1:]
-    storage = "static "
-    if args[:1] == ["--extern"]:
-        storage = ""
-        args.pop(0)
-    if len(args) != 1:
-        sys.exit("usage: gen-seqlz-lengths.py [--extern] <counts file>")
-    tables = read_counts(args[0])
-    text = lengths_initializer(tables, storage)
-    text += "\n" + lit_sets_initializer(tables, storage)
+    if len(sys.argv) != 2:
+        sys.exit("usage: gen-seqlz-lengths.py <counts file>")
+    text = initializer(read_counts(sys.argv[1]))
     print(head() +
           "#ifndef _LIB_SEQLZ_SEQLZ_LENGTHS_H\n"
           "#define _LIB_SEQLZ_SEQLZ_LENGTHS_H\n\n"

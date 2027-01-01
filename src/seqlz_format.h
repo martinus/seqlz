@@ -49,10 +49,10 @@
  * A block starts with a u16, little endian: the number of literals of all
  * sequences. The literals follow, all of them one after the other, then the
  * bitstream. The literals can be Huffman coded too, with one of SEQLZ_LIT_SETS
- * fixed tables, they or their deltas to earlier bytes. Then the u16 has
+ * tables, they or their deltas to earlier bytes. Then the u16 has
  * SEQLZ_LIT_CODED set and the rest of the header follows, see SEQLZ_LIT_HEADER.
  *
- * docs/format.md is the specification.
+ * Documentation/staging/seqlz.rst specifies the format.
  */
 
 /* SEQLZ_BLOCK_BITS is the log2 of SEQLZ_BLOCK_SIZE, see linux/seqlz.h */
@@ -61,7 +61,7 @@
  * The longest code of a length value: its decode table has 256 entries, 512
  * bytes. A larger table is slower to read cold.
  */
-#define SEQLZ_MAX_BITS 8U
+#define SEQLZ_VALUE_BITS 8U
 /*
  * The longest code of a token: its decode table has 2048 entries, 8 KiB. With
  * 10 bits, more tokens would take the escape.
@@ -91,7 +91,7 @@
 /*
  * The most bits a token and its offset take, the escape included. The encoder
  * counts on it to know that zram's two pages are always room enough for a
- * compressed block, see the encoder's ENC_ROOM. It limits the escape's
+ * compressed block, see the encoder's ENC_EXCESS. It limits the escape's
  * code: the longest offset follows an escaped token, in SEQLZ_BLOCK_BITS bits.
  */
 #define SEQLZ_SEQ_BITS 31U
@@ -119,17 +119,6 @@
  */
 #define SEQLZ_LIT_CODED 0x8000U
 
-/*
- * The code lengths of the token table and of the length values' table, 0 for a
- * symbol without a code. Canonical Huffman codes follow from the
- * lengths alone, so this is all a table is. The ones compiled in,
- * seqlz_default_lengths, are part of the format.
- */
-struct seqlz_lengths {
-	u8 token[SEQLZ_TOKEN_SYMBOLS + 1]; /* the last one is the escape */
-	u8 value[SEQLZ_LEN_SYMBOLS];
-};
-
 /* the bits of class 5, multiples of 8 below 8 << SEQLZ_CLASS5_BITS */
 #define SEQLZ_CLASS5_BITS 8U
 /*
@@ -146,13 +135,25 @@ struct seqlz_lengths {
 #define SEQLZ_OFF_SHIFT(cls) ((SEQLZ_SHIFT_NIBBLES >> (4U * (cls))) & 15U)
 
 /*
- * Coded literals: the longest code, and the number of fixed tables a block can
+ * Coded literals: the longest code, and the number of tables that a block can
  * choose from. The encoder takes the table that codes the block's literals in
  * the fewest bits. Codes of 9 bits made blocks larger, 16 tables cold reads
  * slower.
  */
 #define SEQLZ_LIT_BITS 10U
 #define SEQLZ_LIT_SETS 8U
+
+/*
+ * The code lengths of all tables, 0 for a symbol without a code. Canonical
+ * Huffman codes follow from the lengths alone, so this is all a table is. The
+ * ones compiled in, seqlz_default_lengths, are part of the format.
+ */
+struct seqlz_lengths {
+	u8 token[SEQLZ_TOKEN_SYMBOLS + 1]; /* the last one is the escape */
+	u8 value[SEQLZ_LEN_SYMBOLS];
+	u8 lit[SEQLZ_LIT_SETS][256];
+};
+
 /*
  * The coded literals are 8 bitstreams, literal k in stream k % 8. A literal's
  * code length is known only after its table lookup, so one stream is one long
@@ -169,7 +170,7 @@ static_assert(SEQLZ_LIT_STREAMS == 8U,
 	((((n) + 7U) / SEQLZ_LIT_STREAMS * SEQLZ_LIT_BITS + 7U) / 8U)
 /*
  * The header of a block with coded literals, 3 + w bytes: the u16 of every
- * block, then byte 2, which fixed table in bits 0 to 2 and SEQLZ_LIT_DELTA,
+ * block, then byte 2, which literal table in bits 0 to 2 and SEQLZ_LIT_DELTA,
  * then the sizes of the 8 streams in bytes, w bits each, lowest bit first. The
  * decoder needs them to know where each stream starts. w is the fewest bits
  * that hold SEQLZ_LIT_STREAM_MAX() of the block's literals, at most

@@ -1,24 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /*
  * The decompressor's literals: the 8 streams of coded literals, with one of
- * the fixed literal tables.
+ * the literal tables.
  */
 #include <linux/build_bug.h>
-#include <linux/compiler.h>
 #include <linux/minmax.h>
 #include <linux/unaligned.h>
 
 #include "seqlz_internal.h"
 
 /*
- * The most a refill moves a stream on: the whole bytes of the bits used, those
- * of SEQLZ_LIT_ROUNDS codes and up to 7 of the byte before
+ * How many literals the decoder takes from each stream after loading 8 bytes
+ * of it: at least 56 bits are then left, enough for 5 codes of 10 bits.
  */
-#define LIT_REFILL_MAX ((SEQLZ_LIT_ROUNDS * SEQLZ_LIT_BITS + 7U) / 8U)
+#define LIT_ROUNDS (56U / SEQLZ_LIT_BITS)
+/*
+ * The most a refill moves a stream on: the whole bytes of the bits used, those
+ * of LIT_ROUNDS codes and up to 7 of the byte before
+ */
+#define LIT_REFILL_MAX ((LIT_ROUNDS * SEQLZ_LIT_BITS + 7U) / 8U)
 /* the most a refill needs from ip: it moves on, and loads 8 bytes */
 #define LIT_REFILL_ROOM (LIT_REFILL_MAX + 8U)
-/* the literals of a full round: SEQLZ_LIT_ROUNDS from each stream */
-#define LIT_ROUND (SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS)
+/* the literals of a full round: LIT_ROUNDS from each stream */
+#define LIT_ROUND (SEQLZ_LIT_STREAMS * LIT_ROUNDS)
 
 /*
  * the 8 bytes at ip, zeros after end; only the last refills of a block need it,
@@ -197,7 +201,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 		q += sz[i];
 	}
 	/*
-	 * Full rounds of SEQLZ_LIT_ROUNDS literals per stream, all 8 streams
+	 * Full rounds of LIT_ROUNDS literals per stream, all 8 streams
 	 * side by side, each stream's ip and bits in a variable of its own, not
 	 * in an array, so that they stay in registers. A round moves a stream
 	 * on by at most LIT_REFILL_MAX bytes, and no stream starts behind the
@@ -236,7 +240,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 			b6 = lit_refill_8(&p6, b6);
 			b7 = lit_refill_8(&p7, b7);
 			/* the last stream first, see lit_decode_behind() */
-			for (j = 0; j < SEQLZ_LIT_ROUNDS; j++) {
+			for (j = 0; j < LIT_ROUNDS; j++) {
 				b7 = lit_decode_behind(out + 6, b7, lt);
 				b6 = lit_decode_behind(out + 5, b6, lt);
 				b5 = lit_decode_behind(out + 4, b5, lt);
@@ -268,7 +272,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	/* the tables that the rounds left */
 	seqlz_prefetch_lines(tab, (unsigned long)(tab_end - tab));
 	/*
-	 * The rest, usually less than one round: up to SEQLZ_LIT_ROUNDS
+	 * The rest, usually less than one round: up to LIT_ROUNDS
 	 * steps of all 8 streams, then one more step for the r streams that
 	 * have a literal left. The others decode a literal in that step too,
 	 * but with a mask of 0 they do not move on, so that each stream
@@ -278,14 +282,14 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 * different number of literals on every block.
 	 */
 	do {
-		steps = min((n_lit - k) / SEQLZ_LIT_STREAMS, SEQLZ_LIT_ROUNDS);
+		steps = min((n_lit - k) / SEQLZ_LIT_STREAMS, LIT_ROUNDS);
 		for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 			b[i] = lit_refill(&ip[i], b[i], last, end);
 		for (j = 0; j < steps; j++, k += SEQLZ_LIT_STREAMS)
 			for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 				b[i] = lit_decode(&scratch[k + i], b[i], lt,
 						  63U);
-	} while (steps == SEQLZ_LIT_ROUNDS);
+	} while (steps == LIT_ROUNDS);
 	r = n_lit - k;
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		b[i] = lit_decode(&scratch[k + i], b[i], lt,

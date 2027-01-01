@@ -27,10 +27,9 @@ src/ stays the one source of the codec. This writes from it:
   Documentation/admin-guide/blockdev/zram.rst: the backend and its page size
   arch/x86/include/asm/processor.h      x86-prefetcht0.patch, prefetch() as prefetcht0 on x86-64, which
                                         clang drops otherwise; not if the tree has it already
-On the way: no references to this repository in the comments (its documents, tools and build) and no
-reasons that only hold for the Mi 9T's 4.14, Fedora's config or our test machines, which say the reason
-in general terms instead; a comment that changed is wrapped again to 80 columns. Fails if a reference is left,
-naming it; the one URL it keeps is PROJECT_URL.
+The code and its comments are src/'s as they are. Fails if one of them refers to this repository (its
+documents, tools and build) or gives a reason that only holds for the Mi 9T's 4.14, Fedora's config or our
+test machines, naming it; the one URL it keeps is PROJECT_URL.
   Documentation/staging/seqlz.rst       docs/format.md as reStructuredText, see format_rst.py, and the
                                         interface's kernel-doc, in the
                                         index of Documentation/staging/
@@ -41,7 +40,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import textwrap
 
 import format_rst
 
@@ -68,19 +66,13 @@ Interface
 # nothing in lib/ depends on the CPU model: such a choice is arch code's, a static key at most
 CPU_MODEL = re.compile(r"read_cpuid|\bMIDR_|boot_cpu_data|x86_model")
 # what may not be left in the kernel's copy
-FORBIDDEN = re.compile(r"docs/|explored|seqlz-bench|seqlz-score|seqlz-train|\bbench_|SEQLZ_PAGE_BITS|tools/|bench/|"
-                       r"CMake|\.inc\b|src/|#\d{2,3}\b|"
-                       r"seqlz-fast|seqlz-[0-9]\b|zramphone|\bdump\b|\bcorpus\b|"
-                       # src/'s old name of seqlz_decompress(), which the kernel never had
-                       r"\bseqlz_decode\(|"
+FORBIDDEN = re.compile(r"docs/|explored|seqlz-bench|seqlz-score|seqlz-train|\bbench_|tools/|bench/|"
+                       r"CMake|src/|#\d{2,3}\b|"
+                       r"seqlz-[0-9]\b|zramphone|\bdump\b|\bcorpus\b|"
                        # the reasons of an old kernel, a distribution or our test machines, which mainline
                        # does not have
                        r"4\.14|Mi 9T|Fedora|kernel VM|\bthe phone|\bthe PC\b")
 
-# whole sentences or phrases of comments, as they read after the comment's lines are joined
-REWRITES = [
-    ("docs/format.md is the specification.", f"{SPEC} specifies the format."),
-]
 # the entry in MAINTAINERS, its fields in the order the file's head gives, the files in alphabetic order
 MAINTAINERS_ENTRY = f"""SEQLZ COMPRESSION LIBRARY
 M:	Martin Leitner-Ankerl <martin.ankerl@gmail.com>
@@ -100,132 +92,16 @@ ZRAM_DOC = """seqlz (CONFIG_ZRAM_BACKEND_SEQLZ) is for 4 KiB pages only. It supp
 neither `level` nor a dictionary.
 
 """
-# a measurement's heading in parentheses, with a number of an item or a remark after it
-HEADING = re.compile(r" ?\(\"[^\"]+\"(?:,? [^)]*)?\)")
-
 # the comment of the counts in the kernel's copy, instead of the one of bench/
-COUNTS_HEAD = (
-    "The symbol counts of seqlz's tables for blocks of 4 KiB, which scripts/gen-seqlz-lengths.py turns into "
-    "lib/seqlz/seqlz_lengths.h. Counted on 1 091 983 memory pages of a desktop and a phone, with seqlz's "
-    "matcher. The literal tables by k-means over the 981 337 pages with more than 64 literals. token and value: "
-    "how often each symbol occurred, by number. lit: the pages of a literal table, then how often each byte "
-    "occurred as a literal on them, or as a literal's delta on the pages coded with deltas.")
-
-
-def visual(s):
-    col = 0
-    for ch in s:
-        col = (col // 8 + 1) * 8 if ch == "\t" else col + 1
-    return col
-
-
-def comment_lines(comment):
-    lines = comment[2:-2].split("\n")
-    out = []
-    for i, line in enumerate(lines):
-        t = line.strip(" \t") if i else line.strip(" ")
-        if i and t.startswith("*"):
-            t = t[1:]
-        out.append(t[1:] if t.startswith(" ") else t)
-    while out and not out[0].strip():
-        out.pop(0)
-    while out and not out[-1].strip():
-        out.pop()
-    return [t.rstrip() for t in out]
-
-
-def structured(t):
-    # kernel-doc's @argument lines and Return: stay lines of their own
-    return t[:1] == " " or "  " in t.strip() or t.startswith(("- ", "@", "Return:", "Context:"))
-
-
-def paragraphs(lines):
-    out, cur = [], None
-    for t in lines:
-        if not t:
-            out.append(["blank", ""])
-            cur = None
-        elif t.startswith("- ") and "  " not in t[2:]:
-            cur = ["item", t[2:]]
-            out.append(cur)
-        elif cur and cur[0] == "item" and t.startswith("  ") and "  " not in t.strip():
-            cur[1] += " " + t.strip()
-        elif structured(t):
-            out.append(["keep", t])
-            cur = None
-        elif cur and cur[0] == "para":
-            cur[1] += " " + t
-        else:
-            cur = ["para", t]
-            out.append(cur)
-    return out
-
-
-# a short formula, e.g. "ml - 4 = 0", stays on one line, and so does a size, e.g. "4 KiB"
-FORMULA = re.compile(r"\b\w+(?: [-+*/=<>]=? \w+)+|\b\d+ KiB\b")
-
-
-def wrap(text, width):
-    text = FORMULA.sub(lambda m: m.group(0).replace(" ", "\0"), text)
-    return [w.replace("\0", " ") for w in textwrap.wrap(text, width, break_long_words=False, break_on_hyphens=False)]
-
-
-def render(indent, paras, kerneldoc):
-    room = WIDTH - visual(indent) - 3
-    flat = [p for p in paras if p[0] != "blank"]
-    if not kerneldoc and len(flat) == 1 and flat[0][0] == "para" and visual(indent) + len(flat[0][1]) + 6 <= WIDTH:
-        return indent + "/* " + flat[0][1] + " */"
-    out = [indent + ("/**" if kerneldoc else "/*")]
-    for kind, text in paras:
-        if kind == "blank":
-            out.append(indent + " *")
-        elif kind == "keep":
-            out.append(indent + " * " + text)
-        elif kind == "item":
-            for k, w in enumerate(wrap(text, room - 2)):
-                out.append(indent + " * " + ("- " if k == 0 else "  ") + w)
-        else:
-            out += [indent + " * " + w for w in wrap(text, room)]
-    out.append(indent + " */")
-    return "\n".join(out)
-
-
-# how often each of REWRITES matched, over all files: one that matches nothing is stale, see main()
-rewrites_used = [0] * len(REWRITES)
-
-
-def fix_comments(text):
-    """the rewrites inside comments; a comment that changed is wrapped again"""
-
-    def one(m):
-        indent, comment = m.group(1), m.group(2)
-        kerneldoc = comment.startswith("/**")
-        lines = comment_lines(comment[1:] if kerneldoc else comment)
-        paras = paragraphs(lines)
-        changed = False
-        for p in paras:
-            if p[0] in ("para", "item", "keep"):
-                t = p[1]
-                for k, (a, b) in enumerate(REWRITES):
-                    rewrites_used[k] += t.count(a)
-                    t = t.replace(a, b)
-                t = HEADING.sub("", t)
-                if t != p[1]:
-                    p[1], changed = t, True
-        if not changed:
-            return m.group(0)
-        # paragraphs that are empty now go, and with them the blank lines around them
-        paras = [p for p in paras if p[0] == "blank" or p[1].strip()]
-        tidy = []
-        for p in paras:
-            if p[0] == "blank" and (not tidy or tidy[-1][0] == "blank"):
-                continue
-            tidy.append(p)
-        while tidy and tidy[-1][0] == "blank":
-            tidy.pop()
-        return render(indent, tidy, kerneldoc)
-
-    return re.sub(r"(?m)^([ \t]*)(/\*.*?\*/)", one, text, flags=re.S)
+COUNTS_HEAD = """# SPDX-License-Identifier: GPL-2.0-only OR MIT
+# The symbol counts of seqlz's tables for blocks of 4 KiB, which
+# scripts/gen-seqlz-lengths.py turns into lib/seqlz/seqlz_lengths.h. Counted on
+# 1 091 983 memory pages of a desktop and a phone, with seqlz's matcher. The
+# literal tables by k-means over the 981 337 pages with more than 64 literals.
+# token and value: how often each symbol occurred, by number. lit: the pages of a
+# literal table, then how often each byte occurred as a literal on them, or as a
+# literal's delta on the pages coded with deltas.
+"""
 
 
 def cut(text, pattern):
@@ -240,31 +116,6 @@ def must(text, a, b, count=1):
     return text.replace(a, b)
 
 
-def signature(head, params, end):
-    """a function's head, e.g. "static int __init name(", and its parameters, wrapped as the kernel
-    wraps them: at most WIDTH columns, the next lines under the first parameter"""
-    params = [x.strip() for x in " ".join(params.split()).split(",")]
-    col = visual(head)
-    indent = "\t" * (col // 8) + " " * (col % 8)
-    lines, cur = [], head
-    for k, prm in enumerate(params):
-        piece = prm + ("," if k + 1 < len(params) else ")" + end)
-        if cur not in (head, indent) and visual(cur + " " + piece) > WIDTH:
-            lines.append(cur.rstrip())
-            cur = indent
-        cur += piece if cur in (head, indent) else " " + piece
-    lines.append(cur)
-    return "\n".join(lines)
-
-
-def make_static(text, name):
-    """the definition of name static, its parameters wrapped again"""
-    m = re.search(r"^((?:const )?(?:unsigned )?\w+ \**)" + name + r"\(([^)]*)\)\n\{", text, re.M)
-    assert m, name
-    head = "static " + m.group(1) + name + "("
-    return text[:m.start()] + signature(head, m.group(2), "\n{") + text[m.end():]
-
-
 def port_interface():
     """include/linux/seqlz.h: src/linux/seqlz.h"""
     return (SRC / "linux" / "seqlz.h").read_text()
@@ -273,12 +124,12 @@ def port_interface():
 def port_format():
     """lib/seqlz/seqlz_format.h: the format's numbers; with seqlz_tables.h it builds for the host too, for
     gen_seqlz_tables, so only headers that tools/include has"""
-    return fix_comments((SRC / "seqlz_format.h").read_text())
+    return (SRC / "seqlz_format.h").read_text()
 
 
 def port_tables_h():
     """lib/seqlz/seqlz_tables.h: the tables' layout, and the tables themselves, generated"""
-    return fix_comments((SRC / "seqlz_tables.h").read_text())
+    return (SRC / "seqlz_tables.h").read_text()
 
 
 def port_internal():
@@ -286,12 +137,12 @@ def port_internal():
     t = (SRC / "seqlz_internal.h").read_text()
     # the cast is for C++, which src/ is compiled as too
     t = must(t, "\tconst u8 *q = (const u8 *)p; /* a cast for the C++ of the harness */\n", "\tconst u8 *q = p;\n")
-    return fix_comments(t)
+    return t
 
 
 def port_c(name):
     """lib/seqlz/seqlz_<name>.c from src/"""
-    return fix_comments((SRC / f"seqlz_{name}.c").read_text())
+    return (SRC / f"seqlz_{name}.c").read_text()
 
 
 def header_body(name, into):
@@ -312,7 +163,7 @@ def port_compress():
              '#include "seqlz_internal.h"\n\n'
              "/* ---- encoder ---- */\n\n" + header_body("seqlz_encoder.h", t) + "\n\n"
              "/* ---- the matcher ---- */\n\n" + header_body("seqlz_match.h", t) + "\n\n")
-    return fix_comments(t)
+    return t
 
 
 def port_gen():
@@ -328,14 +179,15 @@ def port_gen():
              "#include <errno.h>\n#include <stdio.h>\n#include <string.h>\n\n"
              '#include "seqlz_tables.h"\n#include "seqlz_lengths.h"\n')
     # its one caller is main(), below
-    t = make_static(t, "seqlz_tables_build")
+    t = must(t, "\nint seqlz_tables_build(struct seqlz_tables *t,\n\t\t       const",
+             "\nstatic int seqlz_tables_build(struct seqlz_tables *t,\n\t\t\t      const")
     gen = (REPO / "tools" / "gen-tables" / "gen_seqlz_tables.c").read_text()
     t = t.rstrip("\n") + "\n\n" + gen[gen.index("/* ---- the tables as C"):]
     # the KUnit test, a module of its own, checks the codes in the tables
     t = must(t, '"#include \\"seqlz_tables.h\\"\\n\\n"',
              '"#include <kunit/visibility.h>\\n"\n\t       "#include <linux/export.h>\\n\\n"\n\t       "#include \\"seqlz_tables.h\\"\\n\\n"')
     t = must(t, '\tprintf("};\\n");\n\treturn 0;', '\tprintf("};\\nEXPORT_SYMBOL_IF_KUNIT(seqlz_tables);\\n");\n\treturn 0;')
-    return fix_comments(t)
+    return t
 
 
 # lib/seqlz/Makefile: the module, and its tables, which gen_seqlz_tables, a program for the build host,
@@ -364,17 +216,6 @@ $(obj)/seqlz_tables.c: $(obj)/gen_seqlz_tables FORCE
 MAKEFILE_KUNIT = "\nobj-$(CONFIG_SEQLZ_KUNIT_TEST) += tests/seqlz_kunit.o\n"
 
 
-def port_lengths_script():
-    """scripts/gen-seqlz-lengths.py without what only the repository's userspace build uses"""
-    t = (HERE / "gen-seqlz-lengths.py").read_text()
-    t = cut(t, r"#\n# --extern writes the tables without static, for the repository's src/\.\n")
-    t = must(t, " [--extern]", "", 2)
-    t = must(t, '    if args[:1] == ["--extern"]:\n        storage = ""\n        args.pop(0)\n', "")
-    t = must(t, '    storage = "static "\n', "")
-    # the calls, not the functions
-    return re.sub(r"(?<!def )\b(\w+_initializer)\(tables, storage\)", r'\1(tables, "static ")', t)
-
-
 def port_counts():
     """bench/seqlz_counts.txt with the comment of the kernel's copy and at most 80 columns"""
     words = [w for line in (REPO / "bench" / "seqlz_counts.txt").read_text().split("\n")
@@ -386,8 +227,7 @@ def port_counts():
             line = ""
         line = f"{line} {w}" if line else w
     out.append(line)
-    head = [f"# {line}" for line in wrap(COUNTS_HEAD, WIDTH - 2)]
-    return "\n".join(["# SPDX-License-Identifier: GPL-2.0-only OR MIT", *head, *out]) + "\n"
+    return COUNTS_HEAD + "\n".join(out) + "\n"
 
 
 def port_kunit():
@@ -472,7 +312,7 @@ def library():
         "lib/seqlz/Makefile": MAKEFILE,
         # what the build generates, as lib/crc/.gitignore
         "lib/seqlz/.gitignore": "# SPDX-License-Identifier: GPL-2.0-only\n/gen_seqlz_tables\n/seqlz_tables.c\n",
-        "scripts/gen-seqlz-lengths.py": port_lengths_script(),
+        "scripts/gen-seqlz-lengths.py": (HERE / "gen-seqlz-lengths.py").read_text(),
     }
 
 
@@ -488,9 +328,6 @@ def check_references(files):
                 left.append(f"{path}:{n}: {line.strip()}")
     if left:
         sys.exit("references to this repository, reasons of our machines or a CPU model in lib/ left:\n" + "\n".join(left))
-    stale = [a for (a, _), n in zip(REWRITES, rewrites_used) if n == 0]
-    if stale:
-        sys.exit("REWRITES that match no comment any more:\n" + "\n".join(stale))
 
 
 def write(tree, out):

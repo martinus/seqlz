@@ -3,7 +3,7 @@ paths:
   - "docs/format.md"
   - "src/seqlz_lengths*"
   - "src/seqlz_codes.c"
-  - "bench/seqlz_counts_*.txt"
+  - "bench/seqlz_counts.txt"
   - "bench/seqlz_train*.cpp"
   - "tools/retrain-tables.py"
   - "tools/kernel-port/gen-seqlz-lengths.py"
@@ -22,7 +22,7 @@ paths:
   `bench/seqlz_counts.txt` (`seqlz-train --counts`, else test `seqlz_train` fails).
 - `src/seqlz_lengths.h`: the kernel's `seqlz_lengths.h`, without `static`; not format-checked
   (`src/.clang-format-ignore`), never clang-format or hand-edit. Written by
-  `tools/kernel-port/gen-seqlz-lengths.py --extern` from `bench/seqlz_counts.txt` (command in the
+  `tools/kernel-port/gen-seqlz-lengths.py` from `bench/seqlz_counts.txt` (command in the
   file's head); `tools/seqlz-ref/check.sh` fails if it differs from its output.
 - Blocks are 4 KiB only since 1 Nov 2026; the 16 KiB tables are in git history (last in `9ce7148`).
 - Retrain: `tools/retrain-tables.py --train <Release build> --corpus <base> --name <name>` (counts,

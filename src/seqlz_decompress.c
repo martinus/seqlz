@@ -185,12 +185,12 @@ static inline void seqlz_br_drop(struct seqlz_bit_reader *r, unsigned int n)
 /*
  * Reads one length value, whose table's entries seqlz_tables.h describes: its
  * code and the x extra bits after it. Takes up to
- * SEQLZ_MAX_BITS + SEQLZ_BLOCK_BITS bits, 20; the caller refills before.
+ * SEQLZ_VALUE_BITS + SEQLZ_BLOCK_BITS bits, 20; the caller refills before.
  */
 static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r)
 {
 	const u32 e =
-		seqlz_tables.decode.value[r->bits >> (64U - SEQLZ_MAX_BITS)];
+		seqlz_tables.decode.value[r->bits >> (64U - SEQLZ_VALUE_BITS)];
 	const unsigned int n = e & 15U, x = (e >> 4) & 15U;
 	/*
 	 * 1 << x plus the extra bits: a 1 on top of them, then all of it
@@ -411,7 +411,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	const u8 *const s_end = s + src_len;
 	u8 *d = dst;
 	u8 *const d_end = d + SEQLZ_BLOCK_SIZE;
-	const u8 *lit, *lit_end, *lit_bound;
+	const u8 *lit, *lit_end, *lit_bound, *bits;
 	unsigned long lit_fast, in_fast, end_gap, last = 1;
 	struct seqlz_bit_reader br;
 	unsigned int hdr, n_lit, tok;
@@ -430,16 +430,12 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		return -EINVAL;
 	if (hdr & SEQLZ_LIT_CODED) {
 		/* decoded into the scratch first, the bitstream follows them */
-		const u8 *q;
-
-		q = seqlz_decode_literals(s, src_len, n_lit, scratch);
-		if (!q)
+		bits = seqlz_decode_literals(s, src_len, n_lit, scratch);
+		if (!bits)
 			return -EINVAL;
-		br = (struct seqlz_bit_reader){ .p = q, .end = s_end };
 		lit = scratch;
-		lit_end = lit + n_lit;
 		/* with the zeros that seqlz_decode_literals() wrote there */
-		lit_bound = lit_end + SEQLZ_LIT_ROOM;
+		lit_bound = lit + n_lit + SEQLZ_LIT_ROOM;
 	} else {
 		/*
 		 * raw, right after the u16, the bitstream follows them. The
@@ -449,13 +445,14 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		 */
 		seqlz_prefetch_lines(&seqlz_tables.decode,
 				     sizeof(seqlz_tables.decode));
-		if ((u64)SEQLZ_HEADER + n_lit > src_len)
+		if (SEQLZ_HEADER + n_lit > src_len)
 			return -EINVAL;
 		lit = s + SEQLZ_HEADER;
-		lit_end = lit + n_lit;
 		lit_bound = s_end;
-		br = (struct seqlz_bit_reader){ .p = lit_end, .end = s_end };
+		bits = lit + n_lit;
 	}
+	lit_end = lit + n_lit;
+	br = (struct seqlz_bit_reader){ .p = bits, .end = s_end };
 
 	/*
 	 * The fast path below copies without checking the room left, so it is

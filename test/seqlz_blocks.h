@@ -19,7 +19,7 @@ extern "C" {
 #include <vector>
 
 inline seqlz_ref_tables format_tables() {
-    return {seqlz_default_lengths.token, seqlz_default_lengths.value, seqlz_lit_sets};
+    return {seqlz_default_lengths.token, seqlz_default_lengths.value, seqlz_default_lengths.lit};
 }
 
 // The bits of each stream's size in a page with n coded literals, as docs/format.md has them.

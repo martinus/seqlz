@@ -5,7 +5,7 @@
     tools/retrain-tables.py --train <build> --corpus <base> [--name <corpus name>]
     tools/retrain-tables.py --counts <counts file>
 
---train runs <build>/seqlz-train --corpus <base> --counts --lit-sets (a Release build: 2 min
+--train runs <build>/seqlz-train --corpus <base> --counts (a Release build: 2 min
 for the corpus of 13th October), and the counts' head names the corpus as --name, default the
 base's file name. --counts takes counts trained before. Then, from the repository's root:
 
@@ -32,6 +32,9 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
+from seqlz_ref import parse_lengths  # noqa: E402
+
 GEN = "tools/kernel-port/gen-seqlz-lengths.py"
 COUNTS = "bench/seqlz_counts.txt"
 LENGTHS = REPO / "src" / "seqlz_lengths.h"
@@ -46,14 +49,9 @@ def gen(*args):
     return subprocess.run([sys.executable, GEN, *args], cwd=REPO, check=True, capture_output=True, text=True).stdout
 
 
-def numbers(text):
-    """the numbers of C text, without its preprocessor lines"""
-    return [int(x) for x in re.findall(r"\d+", re.sub(r"^#[^\n]*", "", text, flags=re.MULTILINE))]
-
-
 def lit_lengths(text):
     """the 8 literal tables' code lengths of a seqlz_lengths.h"""
-    v = numbers(text[text.index("seqlz_lit_sets[SEQLZ_LIT_SETS][256] =") :].split("=", 1)[1])
+    v = parse_lengths(text)["LIT"]
     return [v[256 * k : 256 * (k + 1)] for k in range(8)]
 
 
@@ -62,7 +60,7 @@ def ordered(counts, old_text):
     with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
         f.write(counts)
         f.flush()
-        new = lit_lengths(gen("--extern", f.name))
+        new = lit_lengths(gen(f.name))
     old = lit_lengths(old_text)
     cost = [[sum(abs(a - b) for a, b in zip(old[i], new[j])) for j in range(8)] for i in range(8)]
     perm = min(itertools.permutations(range(8)), key=lambda p: sum(cost[i][p[i]] for i in range(8)))
@@ -84,11 +82,7 @@ def ordered(counts, old_text):
 
 def table_bytes():
     """each table's code lengths as the bytes that tools/seqlz-ref/seqlz_ref.py hashes"""
-    src = LENGTHS.read_text()
-    field = lambda n: numbers(re.search(r"\." + n + r"\s*=\s*\{([^}]*)\}", src).group(1))  # noqa: E731
-    lit = sum(lit_lengths(src), [])
-    tables = {"TOK": field("token"), "VAL": field("value"), "LIT": lit}
-    return {k: bytes(v) for k, v in tables.items()}
+    return {k: bytes(v) for k, v in parse_lengths(LENGTHS.read_text()).items()}
 
 
 def table_hashes():
@@ -134,7 +128,7 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "counts.txt"
             train = Path(args.train) / "seqlz-train"
-            r = subprocess.run([str(train), "--corpus", args.corpus, "--counts", str(out), "--lit-sets"],
+            r = subprocess.run([str(train), "--corpus", args.corpus, "--counts", str(out)],
                                capture_output=True, text=True)
             if r.returncode:
                 raise SystemExit(f"{train} failed:\n{r.stdout}{r.stderr}")
@@ -148,7 +142,7 @@ def main():
     before = table_hashes()
     counts, perm = ordered(counts, LENGTHS.read_text())
     (REPO / COUNTS).write_text(counts)
-    LENGTHS.write_text(gen("--extern", COUNTS))
+    LENGTHS.write_text(gen(COUNTS))
     after = table_hashes()
 
     spec = REPO / "docs" / "format.md"

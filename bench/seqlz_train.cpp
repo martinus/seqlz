@@ -140,7 +140,7 @@ seqlz_built_tables seqlz_build_tables(seqlz_counts const& c) {
     };
     auto t = seqlz_built_tables{};
     t.token = seqlz_token_lengths(plus_one(c.token));
-    t.value = seqlz_code_lengths(plus_one(c.value), SEQLZ_MAX_BITS);
+    t.value = seqlz_code_lengths(plus_one(c.value), SEQLZ_VALUE_BITS);
     for (auto const& h : c.lit) {
         t.lit.push_back(seqlz_lit_lengths(h));
     }

@@ -16,6 +16,9 @@ P = 12
 
 class Invalid(Exception):
     pass
+# of each offset class: the bits after its token, and what they count
+OFFSET_BITS = [0, 1, 8, P, 5, 8]
+OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 
 
 def numbers(text):
@@ -29,19 +32,19 @@ def spec_hashes():
     return dict(re.findall(r"^\| `(\w+)` \| `([0-9a-f]{64})` \|", (REPO / "docs" / "format.md").read_text(), re.MULTILINE))
 
 
+def parse_lengths(src):
+    """{TOK, VAL, LIT: code lengths} from the text of a seqlz_lengths.h, LIT the 8 literal tables one after
+    the other"""
+    _, token, value, lit = re.split(r"\.(?:token|value|lit) = ", src)
+    tables = {"TOK": numbers(token), "VAL": numbers(value), "LIT": numbers(lit)}
+    assert [len(v) for v in tables.values()] == [3073, 12 + P, 8 * 256]
+    return tables
+
+
 def load_lengths():
-    """{TOK, VAL, LIT: code lengths} from src/seqlz_lengths.h, LIT the 8 literal tables one after
-    the other, after checking their SHA-256 against docs/format.md"""
-    src = (REPO / "src" / "seqlz_lengths.h").read_text()
-
-    def field(name):
-        return numbers(re.search(r"\." + name + r"\s*=\s*\{([^}]*)\}", src).group(1))
-
-    tables = {"TOK": field("token"), "VAL": field("value")}
-    lit = numbers(src[src.index("seqlz_lit_sets[SEQLZ_LIT_SETS][256] =") :].split("=", 1)[1])
-    assert len(tables["TOK"]) == 3073 and len(tables["VAL"]) == 12 + P and len(lit) == 8 * 256
+    """parse_lengths() of src/seqlz_lengths.h, after checking the tables' SHA-256 against docs/format.md"""
+    tables = parse_lengths((REPO / "src" / "seqlz_lengths.h").read_text())
     hashes = spec_hashes()
-    tables["LIT"] = lit
     for name, lengths in tables.items():
         if hashlib.sha256(bytes(lengths)).hexdigest() != hashes[name]:
             raise SystemExit(f"{name}: the table is not the one docs/format.md names")
@@ -120,8 +123,6 @@ def delta_dist(q, p, last):
 def decode(block, tables):
     tok_codes, val_codes, lit_codes = tables
     size = 1 << P
-    offset_bits = [0, 1, 8, P, 5, 8]
-    offset_scale = [1, 2, 1, 1, 8, 8]
     if len(block) < 2:
         raise Invalid
     h = block[0] | block[1] << 8
@@ -177,8 +178,8 @@ def decode(block, tables):
             if t >= 3072:
                 raise Invalid
         ll, mlf, c = t & 15, (t >> 4) & 31, t >> 9
-        raw = bits.read(offset_bits[c])
-        off = last if c == 0 else raw * offset_scale[c]
+        raw = bits.read(OFFSET_BITS[c])
+        off = last if c == 0 else raw * OFFSET_SCALE[c]
         if ll == 15:
             ll = 15 + value()
         if ll > n - used or ll > size - len(out):

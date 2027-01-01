@@ -120,7 +120,7 @@ static void make_page(unsigned int kind, unsigned int v, unsigned char* p) {
         unsigned char magic[4];
 
         for (i = 0; i < 256; i++)
-            sum += w[i] = seqlz_lit_sets[5][i] ? pow(2.0, -0.9 * seqlz_lit_sets[5][i]) : 0;
+            sum += w[i] = seqlz_default_lengths.lit[5][i] ? pow(2.0, -0.9 * seqlz_default_lengths.lit[5][i]) : 0;
         for (i = 0; i < 4; i++)
             magic[i] = (unsigned char)next();
         for (k = 0; k < SEQLZ_BLOCK_SIZE;) {
@@ -228,7 +228,7 @@ static unsigned char lit_long_code(void) {
 
     if (!n_pool)
         for (s = 0; s < 256; s++)
-            if (seqlz_lit_sets[0][s] >= 6 && seqlz_lit_sets[0][s] <= 8)
+            if (seqlz_default_lengths.lit[0][s] >= 6 && seqlz_default_lengths.lit[0][s] <= 8)
                 pool[n_pool++] = (unsigned char)s;
     return pool[below(n_pool)];
 }

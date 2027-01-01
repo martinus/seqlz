@@ -19,13 +19,18 @@ struct seqlz_counts {
     std::vector<std::string> comments;        // the lines of the file's head, without "# "
 };
 
-// The code lengths built from seqlz_counts, as src/seqlz.h's struct seqlz_lengths and seqlz_lit_sets have
-// them.
+// The code lengths built from seqlz_counts, as src/seqlz_format.h's struct seqlz_lengths has them.
 struct seqlz_built_tables {
     std::vector<unsigned char> token; // SEQLZ_TOKEN_SYMBOLS + 1, the escape last
     std::vector<unsigned char> value; // SEQLZ_LEN_SYMBOLS, of the length values
     std::vector<std::vector<unsigned char>> lit;
 };
+
+// What coded literals and their deltas have to save in bytes, LIT_CODED_SAVES and LIT_DELTA_SAVES in
+// src/seqlz_compress_literals.c: the literal tables are trained for the choice of the encoder, and a test
+// compares the two.
+inline constexpr auto seqlz_coded_saves = 35U;
+inline constexpr auto seqlz_delta_saves = 12U;
 
 // The optimal code lengths of at most max_bits bits for the counts.
 [[nodiscard]] std::vector<unsigned char> seqlz_code_lengths(std::vector<double> const& counts, unsigned max_bits);

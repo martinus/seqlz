@@ -15,13 +15,11 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
-from seqlz_ref import Bits, P
+from seqlz_ref import OFFSET_BITS, OFFSET_SCALE, Bits, P
 
 TABLES = seqlz_ref.load_tables()
 TOK_LENGTHS = seqlz_ref.load_lengths()["TOK"]
 BLOCK = 1 << P
-OFFSET_BITS = [0, 1, 8, P, 5, 8]
-OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 # the smallest and largest offset of each class with bits that a block allows: offset 0 is invalid, and
 # a match of 4 bytes needs them after it
 OFFSET_RANGE = {1: (2, 2), 2: (1, 255), 3: (1, BLOCK - 4), 4: (8, 248), 5: (8, 2040)}

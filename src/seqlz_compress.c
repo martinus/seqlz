@@ -11,16 +11,19 @@
 #include "seqlz_encoder.h"
 #include "seqlz_match.h"
 
-static_assert(sizeof(struct seqlz_state) == SEQLZ_MEM_COMPRESS,
-	      "the work memory of the interface is the matcher's state");
+/*
+ * The work memory is the matcher's hash table. Once the matcher is done, it has
+ * the slots that the literals' streams are written into, see LIT_SLOT().
+ */
+static_assert(sizeof(u16) << SEQLZ_HASH_BITS == SEQLZ_MEM_COMPRESS,
+	      "the work memory of the interface is the matcher's table");
 
 unsigned int seqlz_compress(const void *src, void *dst, void *wrkmem)
 {
-	struct seqlz_state *st = wrkmem;
 	struct seqlz_encoder e;
 
 	encoder_init(&e, src, dst);
-	seqlz_match_block(st->table, src, &e);
-	return encoder_finish(&e, src, dst, st->slots);
+	seqlz_match_block(wrkmem, src, &e);
+	return encoder_finish(&e, src, dst, wrkmem);
 }
 EXPORT_SYMBOL_GPL(seqlz_compress);

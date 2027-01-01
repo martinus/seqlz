@@ -12,7 +12,6 @@
 
 /* without libc's headers, as the benchmarks build the codec with the kernel's flags */
 #ifndef EINVAL
-#define E2BIG 7
 #define EINVAL 22
 #endif
 

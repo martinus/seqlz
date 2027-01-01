@@ -208,7 +208,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return 0;
     if (!n_pool)
         for (k = 0; k < 256; k++)
-            if (seqlz_lit_sets[0][k] >= 6 && seqlz_lit_sets[0][k] <= 8)
+            if (seqlz_default_lengths.lit[0][k] >= 6 && seqlz_default_lengths.lit[0][k] <= 8)
                 pool[n_pool++] = (unsigned char)k;
     for (k = 1; k + 4 <= size && n + 1 < SEQLZ_MAX_SEQUENCES; k += 4) {
         unsigned int ll = data[k] % 40U, ml = 4U + data[k + 1] % 64U, sel = data[k + 2] >> 6, off, i;

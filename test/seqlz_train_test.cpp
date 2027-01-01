@@ -38,7 +38,7 @@ TEST_CASE("seqlz_train: the tables compiled in are built from the counts in benc
     REQUIRE(t.lit.size() == SEQLZ_LIT_SETS);
     for (unsigned k = 0; k < SEQLZ_LIT_SETS; ++k) {
         CAPTURE(k);
-        CHECK(t.lit[k] == std::vector<unsigned char>(seqlz_lit_sets[k], seqlz_lit_sets[k] + 256));
+        CHECK(t.lit[k] == std::vector<unsigned char>(seqlz_default_lengths.lit[k], seqlz_default_lengths.lit[k] + 256));
     }
 }
 

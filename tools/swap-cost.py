@@ -31,10 +31,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # the harness's glue, from --base; seqlz_harness.c is the fuzzer's way into the encoder and changes with it
 NOT_CODEC = {"zram_seqlz.c"}
-# the codec's, but not in the kernel: the first two build the tables, the last is for the fuzzers and the tests
-NOT_KERNEL = ("seqlz_codes.c", "seqlz_lengths.c", "seqlz_harness.c")
+# the codec's, but not in the kernel: the first builds the tables, the second is for the fuzzers and the tests
+NOT_KERNEL = ("seqlz_codes.c", "seqlz_harness.c")
 GUARD = "tools/swap-cost-guard.c"
-GENERATOR = "tools/gen-tables/gen_seqlz_tables.c"
+GENERATOR = ("tools/gen-tables/gen_seqlz_tables.c", "tools/gen-tables/gen-tables.sh")
 # limits: a page of kmalloc() memory is 8 KiB from its caches with 4 KiB pages (tools/kernel-port/backend_seqlz.c)
 WORK_MEMORY = 8192
 TABLES = 64 * 1024
@@ -93,11 +93,12 @@ def make_trees(base_rev, candidate, tmp):
         if p.is_symlink():
             sys.exit(f"FAILED {p} is a symlink")
         shutil.copy(p, tmp / "new/src" / p.relative_to(src))
-    # it names the tables, so a new one needs it changed; check() looks at what it prints
-    gen = candidate / GENERATOR
-    if gen.is_file() and gen.read_bytes() != (tmp / "new" / GENERATOR).read_bytes():
-        print(f"{GENERATOR} is changed and used: somebody has to read it")
-        shutil.copy(gen, tmp / "new" / GENERATOR)
+    # they name the tables and the files that make them; check() looks at what they print
+    for g in GENERATOR:
+        gen = candidate / g
+        if gen.is_file() and gen.read_bytes() != (tmp / "new" / g).read_bytes():
+            print(f"{g} is changed and used: somebody has to read it")
+            shutil.copy(gen, tmp / "new" / g)
     return rev
 
 
@@ -174,7 +175,7 @@ def check(tree, base):
     tables = o / "seqlz_tables.c"
     run(["bash", tree / "tools/gen-tables/gen-tables.sh", tables])
     if not re.fullmatch(r'\s*#include "seqlz_tables\.h"\s*const struct seqlz_tables seqlz_tables = \{(?:\s|[{},=]|\.[a-z]\w*|\[\d+\]|\b(?:0x[0-9a-f]+|\d+)\b)*\};\s*', re.sub(r"/\*.*?\*/", "", tables.read_text(), flags=re.S)):
-        bad.append(f"{GENERATOR} prints something else than numbers")
+        bad.append(f"{GENERATOR[0]} prints something else than numbers")
     # once more after the preprocessor, which puts names together; the attributes there are the kernel's macros
     after = OK_NAMES | {"__attribute__", "__noinline__", "__inline", "__inline__", "__always_inline__", "__cold__", "__typeof__", "__builtin_offsetof"}  # from src/linux/
     for c in (p for p in codec_files(src) if p.suffix == ".c"):
@@ -196,7 +197,7 @@ def check(tree, base):
         for s, n in sections(obj).items():
             text += n * (c in kernel and s.startswith(".text"))
             rodata += n * (c in kernel and s.startswith((".rodata", ".data.rel.ro")))
-            if writable(s) and not (c.name == "seqlz_harness.c" and s == ".bss" and n <= 8192):  # its state
+            if writable(s):
                 bad.append(f"{c.name}: {n} bytes in {s}: nothing may stay from one page to the next")
         for line in run(["nm", obj]).splitlines():
             f = line.split()
@@ -220,11 +221,9 @@ def check(tree, base):
         if has != {"seqlz_compress", "seqlz_decompress"} or memory:
             bad.append(f"the interface puts code or memory into its callers: {c.name} calls {', '.join(sorted(has))}; {' '.join(memory)}")
     probe = o / "probe.c"
-    probe.write_text('#include <stdio.h>\n#include "seqlz.h"\nint main(void) { printf("%d %d %d", (int)SEQLZ_MEM_COMPRESS, (int)SEQLZ_MEM_DECOMPRESS, (int)sizeof(struct seqlz_state)); return 0; }\n')
+    probe.write_text('#include <stdio.h>\n#include "seqlz.h"\nint main(void) { printf("%d %d", (int)SEQLZ_MEM_COMPRESS, (int)SEQLZ_MEM_DECOMPRESS); return 0; }\n')
     run(["gcc", *CFLAGS, f"-I{src}", probe, "-o", o / "probe"])
-    *work, state = (int(x) for x in run([o / "probe"]).split())
-    if state != work[0]:
-        bad.append(f"struct seqlz_state has {state} bytes, SEQLZ_MEM_COMPRESS says {work[0]}")
+    work = tuple(int(x) for x in run([o / "probe"]).split())
     for n, what in zip(work, ("compression", "decompression")):
         if n > WORK_MEMORY:
             bad.append(f"{n} bytes of work memory for {what}, at most {WORK_MEMORY}")

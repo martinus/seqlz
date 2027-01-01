@@ -170,14 +170,14 @@ is a list of code lengths, one byte per symbol, symbol 0 first:
 | --- | --- | --- | --- |
 | tokens and escape, `TOK` | 3073 | 11 bits | `seqlz_default_lengths.token` |
 | length values, `VAL` | `LEN_SYMBOLS` | 7 bits | `seqlz_default_lengths.value` |
-| literal tables 0 to 7 | 256 each | 10 bits | `seqlz_lit_sets[0]` to `[7]` |
+| literal tables 0 to 7 | 256 each | 10 bits | `seqlz_default_lengths.lit[0]` to `[7]` |
 -->
 <!-- not in the kernel's copy -->
 | table | symbols | longest code | in `src/seqlz_lengths.h` |
 | --- | --- | --- | --- |
 | tokens and escape, `TOK` | 3073 | 11 bits | `seqlz_default_lengths.token` |
 | length values, `VAL` | `LEN_SYMBOLS` | 7 bits | `seqlz_default_lengths.value` |
-| literal tables 0 to 7 | 256 each | 10 bits | `seqlz_lit_sets[0]` to `[7]` |
+| literal tables 0 to 7 | 256 each | 10 bits | `seqlz_default_lengths.lit[0]` to `[7]` |
 <!-- end -->
 
 `VAL` codes the lengths `ll` and `ml` of a sequence when they are too large for a token.
@@ -202,8 +202,8 @@ Every table is built from counts that are in this repository,
 value symbol occurred on the training pages, and for each literal table how often each byte occurred as
 a literal on the pages that table codes best. `tools/kernel-port/gen-seqlz-lengths.py` turns the counts
 into the tables in `src/`, and `tools/seqlz-ref/check.sh` checks in CI that they are its output, byte for
-byte. `seqlz-train --from-counts <file>` does the same in C++, see `bench/seqlz_train.cpp`, and
-the test `seqlz_train` checks that it gives the same tables. The kernel gets the generator as
+byte. `bench/seqlz_train.cpp` does the same in C++ for the training, and the test `seqlz_train` checks
+that it gives the same tables. The kernel gets the generator as
 `scripts/gen-seqlz-lengths.py` and the counts.
 
 The tables are counted on 1 091 983 pages: three sessions of a Xiaomi Mi 9T under memory pressure, the

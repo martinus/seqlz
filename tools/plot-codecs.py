@@ -43,7 +43,7 @@ STYLE = {
     "seqlz": ("#17a2b8", "v"),
 }
 OTHER_COLORS = ["#c0392b", "#16a085", "#d35400", "#2c3e50"]
-MAIN = ("seqlz",)
+MAIN = "seqlz"
 # what the footer says about a codec, if it is in the chart
 ABOUT = {
     "seqlz": "seqlz: literals, or their deltas, coded with one of 8 fixed tables per page.",
@@ -180,7 +180,7 @@ def main():
             for name, c in codecs.items():
                 color, marker = STYLE[name]
                 p50, p99, mean = (c[key][k] / 1000 for k in ("p50", "p99", "mean"))
-                main_codec = name in MAIN
+                main_codec = name == MAIN
                 ax.plot([p50, p99], [mem_pct[name]] * 2, color=color, lw=2.6 if main_codec else 1.6, alpha=0.9, zorder=2)
                 ax.plot(p99, mem_pct[name], marker=marker, ms=7, mfc="white", mec=color, mew=1.6, zorder=3)
                 ax.plot(p50, mem_pct[name], marker=marker, ms=10 if main_codec else 8, color=color, mec="white", mew=0.8,
@@ -196,7 +196,7 @@ def main():
                 # the memory as a small table in the empty lower part, one line per codec, 11 points apart
                 table = sorted(((m, n) for n, m in mem_pct.items()), reverse=True)
                 lines = [(f"{'codec':<24}{'memory':>7}{'ratio':>9}", "#555555", "bold")]
-                lines += [(f"{n:<24}{m:6.1f}%{100 / m:7.2f}:1", STYLE[n][0], "bold" if n in MAIN else "normal") for m, n in table]
+                lines += [(f"{n:<24}{m:6.1f}%{100 / m:7.2f}:1", STYLE[n][0], "bold" if n == MAIN else "normal") for m, n in table]
                 for k, (text, color, weight) in enumerate(lines):
                     ax.annotate(text, (0.03, 0.02), xycoords="axes fraction", textcoords="offset points",
                                 xytext=(0, 11 * (len(lines) - 1 - k)), family="DejaVu Sans Mono", fontsize=8.8, color=color,
@@ -209,7 +209,7 @@ def main():
             color, marker = STYLE[name]
             t = (c["write"]["mean"] + r * c["cold"]["mean"]) / 1000
             points.append((t, mem_pct[name], name))
-            ax.plot(t, mem_pct[name], marker=marker, ms=10 if name in MAIN else 8, color=color, mec="white", mew=0.8,
+            ax.plot(t, mem_pct[name], marker=marker, ms=10 if name == MAIN else 8, color=color, mec="white", mew=0.8,
                     zorder=4)
         # the recompressed ones are left out of the hull: their recompression is not in their time
         h = hull([p for p in points if not recompressed(p[2])])

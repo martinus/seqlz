@@ -49,7 +49,7 @@ static void seqlz_test_tables(struct kunit *test)
 		     sizeof(seqlz_default_lengths.token), sha256_tok);
 	check_sha256(test, seqlz_default_lengths.value,
 		     sizeof(seqlz_default_lengths.value), sha256_val);
-	check_sha256(test, seqlz_lit_sets, sizeof(seqlz_lit_sets), sha256_lit);
+	check_sha256(test, seqlz_default_lengths.lit, sizeof(seqlz_default_lengths.lit), sha256_lit);
 	/* the encoder's bound of 31 bits for a token and its offset */
 	KUNIT_EXPECT_GT(test, seqlz_default_lengths.token[SEQLZ_ESCAPE], 0);
 	KUNIT_EXPECT_LE(test, seqlz_default_lengths.token[SEQLZ_ESCAPE],
@@ -166,7 +166,7 @@ static void make_block(struct rnd_state *rng, unsigned int kind, u8 *p)
 	case 3: /* a short pattern with noise: offsets 2 or 4, long matches */
 		for (k = 0; k < SEQLZ_BLOCK_SIZE; k++)
 			p[k] = prandom_u32_state(rng) % 50 ?
-				       k % (kind / 7 % 2 ? 2 : 4) :
+				       k % (kind / 10 % 2 ? 2 : 4) :
 				       prandom_u32_state(rng);
 		break;
 	case 4: /* copies of earlier bytes at any distance, long and short */
@@ -190,6 +190,12 @@ static void make_block(struct rnd_state *rng, unsigned int kind, u8 *p)
 				       (prandom_u32_state(rng) % n) / n];
 		}
 		break;
+	case 6: /* mostly zeros, as many swapped pages */
+		memset(p, 0, SEQLZ_BLOCK_SIZE);
+		for (k = 0; k < 40; k++)
+			p[prandom_u32_state(rng) % SEQLZ_BLOCK_SIZE] =
+				prandom_u32_state(rng);
+		break;
 	case 7: /* fields of 4 bytes, the high 3 kept for 2 */
 		for (k = 0; k < SEQLZ_BLOCK_SIZE; k += 4) {
 			if (k % 8 == 0)
@@ -211,12 +217,6 @@ static void make_block(struct rnd_state *rng, unsigned int kind, u8 *p)
 		for (k = 8; k < SEQLZ_BLOCK_SIZE; k++)
 			p[k] = p[k - 8] + prandom_u32_state(rng) % 4;
 		break;
-	case 6:
-	default: /* mostly zeros, as many swapped pages */
-		memset(p, 0, SEQLZ_BLOCK_SIZE);
-		for (k = 0; k < 40; k++)
-			p[prandom_u32_state(rng) % SEQLZ_BLOCK_SIZE] =
-				prandom_u32_state(rng);
 	}
 }
 
@@ -502,7 +502,7 @@ static struct maker *get_maker(struct kunit *test)
 	m->test = test;
 	canonical(&m->tok, seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
 	canonical(&m->val, seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS);
-	canonical(&m->lit, seqlz_lit_sets[0], 256);
+	canonical(&m->lit, seqlz_default_lengths.lit[0], 256);
 	return m;
 }
 
@@ -522,7 +522,7 @@ static void seqlz_test_codes(struct kunit *test)
 
 	KUNIT_ASSERT_NOT_NULL(test, lit);
 	KUNIT_ASSERT_NOT_NULL(test, want);
-	/* code | length << TOK_ENC_LEN_AT, the escape's for one without */
+	/* code | length << ENC_LEN_AT, the escape's for one without */
 	for (s = 0; s <= SEQLZ_TOKEN_SYMBOLS; s++) {
 		unsigned int code = m->tok.code[s], len = m->tok.len[s];
 
@@ -530,19 +530,19 @@ static void seqlz_test_codes(struct kunit *test)
 			code = m->tok.code[SEQLZ_ESCAPE] << SEQLZ_ESCAPE_BITS | s;
 			len = m->tok.len[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS;
 		}
-		want[s] = code | len << TOK_ENC_LEN_AT;
+		want[s] = code | len << ENC_LEN_AT;
 	}
 	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.token, want,
 			   sizeof(seqlz_tables.enc.token));
-	/* code | length << 16, 0 behind the last symbol */
+	/* code | length << ENC_LEN_AT, 0 behind the last symbol */
 	memset(want, 0, sizeof(seqlz_tables.enc.value));
 	for (s = 0; s < SEQLZ_LEN_SYMBOLS; s++)
-		want[s] = m->val.code[s] | m->val.len[s] << 16;
+		want[s] = m->val.code[s] | m->val.len[s] << ENC_LEN_AT;
 	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.value, want,
 			   sizeof(seqlz_tables.enc.value));
 	/* length | code << 8 */
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-		canonical(lit, seqlz_lit_sets[k], 256);
+		canonical(lit, seqlz_default_lengths.lit[k], 256);
 		for (s = 0; s < 256; s++)
 			want[s] = lit->len[s] | lit->code[s] << 8;
 		KUNIT_EXPECT_MEMEQ_MSG(test, seqlz_tables.lit[k].enc, want,
@@ -563,23 +563,6 @@ static unsigned int literals_only(u8 *c, unsigned int n)
 	for (k = 0; k < n; k++)
 		c[2 + k] = k * 7;
 	return 2 + n;
-}
-
-/*
- * A block of one literal, 7, and a match of the rest of the block from 1 back,
- * the offset a block starts with. *padding gets the bits after the last code.
- */
-static unsigned int one_match(struct maker *m, u8 *c, unsigned int *padding)
-{
-	struct bits w = { .p = c + 3 };
-
-	c[0] = 1;
-	c[1] = 0;
-	c[2] = 7;
-	token(m, &w, 1 + (SEQLZ_ML_CAP << SEQLZ_LL_BITS));
-	put_len_value(m, &w, SEQLZ_BLOCK_SIZE - 1 - 4 - SEQLZ_ML_CAP);
-	*padding = 8 * bytes(&w) - w.n;
-	return 3 + bytes(&w);
 }
 
 /*
@@ -618,18 +601,19 @@ static unsigned int match_then_literals(struct maker *m, u8 *c, unsigned int ml,
 static void seqlz_test_one_sequence(struct kunit *test)
 {
 	struct maker *m = get_maker(test);
-	unsigned int len, padding, k, before;
+	unsigned int len, k, before;
 	struct bufs b;
 	struct bits w;
 
 	get_bufs(test, &b);
-	len = one_match(m, b.c, &padding);
-	memset(b.want, 7, SEQLZ_BLOCK_SIZE);
+	/* one literal, 0, and a match of the rest of the block */
+	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE - 1, 0, &w);
+	memset(b.want, 0, SEQLZ_BLOCK_SIZE);
 	expect_block(&b, b.c, len, b.want);
 	/* a byte more, and if there is room, a bit after the last code */
 	b.c[len] = 0;
 	expect_invalid(&b, b.c, len + 1);
-	if (padding) {
+	if (w.n % 8) {
 		b.c[len - 1] |= 1;
 		expect_invalid(&b, b.c, len);
 	}

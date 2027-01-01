@@ -34,12 +34,12 @@ static __always_inline void find_seq(struct find_recorder *f, const u8 *in,
 #undef encode_seq
 #undef seqlz_encoder
 
-unsigned int seqlz_find(struct seqlz_state *st, const void *src,
+unsigned int seqlz_find(void *wrkmem, const void *src,
 			struct seqlz_sequence *seq)
 {
 	struct find_recorder f = { .seq = seq };
 
-	seqlz_match_block(st->table, src, &f);
+	seqlz_match_block(wrkmem, src, &f);
 	return f.n;
 }
 
@@ -69,9 +69,8 @@ static bool are_a_block(const struct seqlz_sequence *seq, unsigned int n)
 	return pos == SEQLZ_BLOCK_SIZE;
 }
 
-unsigned int seqlz_encode(struct seqlz_state *st,
-			  const struct seqlz_sequence *seq, unsigned int n,
-			  const void *block, void *dst)
+unsigned int seqlz_encode(void *wrkmem, const struct seqlz_sequence *seq,
+			  unsigned int n, const void *block, void *dst)
 {
 	struct seqlz_encoder e;
 	const u8 *in = block;
@@ -86,5 +85,5 @@ unsigned int seqlz_encode(struct seqlz_state *st,
 		encode_seq(&e, in, seq[i].literals, ml, seq[i].offset);
 		in += seq[i].literals + ml;
 	}
-	return encoder_finish(&e, block, dst, st->slots);
+	return encoder_finish(&e, block, dst, wrkmem);
 }

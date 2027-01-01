@@ -8,6 +8,7 @@
  */
 
 #include "seqlz_internal.h"
+#include "seqlz_lengths.h"
 
 /* a sequence as the matcher finds it, see seqlz_find() */
 struct seqlz_sequence {
@@ -32,18 +33,17 @@ struct seqlz_sequence {
 int seqlz_tables_build(struct seqlz_tables *t,
 		       const struct seqlz_lengths *lengths);
 
-/*
- * the code lengths of the format, see seqlz_lengths.c
- */
-extern const struct seqlz_lengths seqlz_default_lengths;
-extern const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256];
+/* the work memory of seqlz_compress() */
+struct seqlz_state {
+	u64 mem[SEQLZ_MEM_COMPRESS / sizeof(u64)];
+};
 
 /* every sequence but the last covers at least 4 bytes of the block */
 #define SEQLZ_MAX_SEQUENCES (SEQLZ_BLOCK_SIZE / 4U + 1U)
 
 /**
  * seqlz_find() - The sequences of a block, as the compressor finds them
- * @st: the matcher's state
+ * @wrkmem: work memory, as for seqlz_compress()
  * @src: the block, SEQLZ_BLOCK_SIZE bytes
  * @seq: room for SEQLZ_MAX_SEQUENCES sequences
  *
@@ -52,12 +52,12 @@ extern const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256];
  *
  * Return: the number of sequences.
  */
-unsigned int seqlz_find(struct seqlz_state *st, const void *src,
+unsigned int seqlz_find(void *wrkmem, const void *src,
 			struct seqlz_sequence *seq);
 
 /**
  * seqlz_encode() - Write a compressed block from given sequences
- * @st: work memory, its content does not matter
+ * @wrkmem: work memory, as for seqlz_compress()
  * @seq: the sequences, the last one with match 0
  * @n: how many
  * @block: the block the sequences describe, which has their literals
@@ -73,8 +73,7 @@ unsigned int seqlz_find(struct seqlz_state *st, const void *src,
  * Return: the length of the compressed block, or 0 if the sequences do not
  * describe a block.
  */
-unsigned int seqlz_encode(struct seqlz_state *st,
-			  const struct seqlz_sequence *seq, unsigned int n,
-			  const void *block, void *dst);
+unsigned int seqlz_encode(void *wrkmem, const struct seqlz_sequence *seq,
+			  unsigned int n, const void *block, void *dst);
 
 #endif

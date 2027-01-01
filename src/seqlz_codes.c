@@ -20,6 +20,12 @@ static u16 length_entry(unsigned int s)
 	return (u16)(1U << 8 | (s - SEQLZ_LEN_LOG_BASE) << 4);
 }
 
+/* the arrays indexed by a code's length, 0 to 15 */
+#define CODE_LENGTHS 16U
+static_assert(SEQLZ_TOKEN_BITS < CODE_LENGTHS, "a token's code length");
+static_assert(SEQLZ_VALUE_BITS < CODE_LENGTHS, "a length value's code length");
+static_assert(SEQLZ_LIT_BITS < CODE_LENGTHS, "a literal's code length");
+
 /*
  * Canonical Huffman codes follow from the code lengths alone: the codes of one
  * length are consecutive numbers, in the order of the symbols, and each length
@@ -71,18 +77,18 @@ static int build_token(const u8 *len, u32 *enc, u32 *decode)
 		if (l == 0)
 			continue;
 		c = next[l]++;
-		enc[s] = c | l << TOK_ENC_LEN_AT;
+		enc[s] = c | l << ENC_LEN_AT;
 		for (k = c << (SEQLZ_TOKEN_BITS - l);
 		     k < (c + 1U) << (SEQLZ_TOKEN_BITS - l); k++)
 			decode[k] = token_entry(s, l);
 	}
 	/* a token without a code: the escape's code, then the token */
 	esc_len = len[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS;
-	esc = enc[SEQLZ_ESCAPE] & TOK_ENC_CODE_MASK;
+	esc = enc[SEQLZ_ESCAPE] & ENC_CODE_MASK;
 	for (s = 0; s < SEQLZ_TOKEN_SYMBOLS; s++)
 		if (len[s] == 0)
 			enc[s] = (esc << SEQLZ_ESCAPE_BITS | s) |
-				 esc_len << TOK_ENC_LEN_AT;
+				 esc_len << ENC_LEN_AT;
 	return 0;
 }
 
@@ -91,7 +97,7 @@ static int build_values(const u8 *len, u32 *enc, u16 *decode)
 {
 	unsigned int next[CODE_LENGTHS], s, k;
 
-	if (first_codes(len, SEQLZ_LEN_SYMBOLS, SEQLZ_MAX_BITS, next))
+	if (first_codes(len, SEQLZ_LEN_SYMBOLS, SEQLZ_VALUE_BITS, next))
 		return -EINVAL;
 	for (s = 0; s < SEQLZ_LEN_SYMBOLS; s++) {
 		unsigned int l = len[s], c;
@@ -99,9 +105,9 @@ static int build_values(const u8 *len, u32 *enc, u16 *decode)
 		if (l == 0)
 			continue;
 		c = next[l]++;
-		enc[s] = c | l << 16;
-		for (k = c << (SEQLZ_MAX_BITS - l);
-		     k < (c + 1U) << (SEQLZ_MAX_BITS - l); k++)
+		enc[s] = c | l << ENC_LEN_AT;
+		for (k = c << (SEQLZ_VALUE_BITS - l);
+		     k < (c + 1U) << (SEQLZ_VALUE_BITS - l); k++)
 			decode[k] = (u16)(length_entry(s) | l);
 	}
 	return 0;
@@ -131,47 +137,41 @@ static int build_lit(const u8 *len, struct lit_table *t)
 	return 0;
 }
 
-/*
- * The literal tables, which are not in struct seqlz_lengths, they are fixed:
- * seqlz_lit_sets. And each byte's code length in all of them, see lit_cost.
- */
-static int build_lit_sets(struct seqlz_tables *t)
+/* the literal tables, and each byte's code length in all of them, see lit_cost */
+static int build_lit_sets(const u8 (*len)[256], struct seqlz_tables *t)
 {
 	unsigned int k;
 
 	for (k = 0; k < SEQLZ_LIT_SETS; k++)
-		if (build_lit(seqlz_lit_sets[k], &t->lit[k]))
+		if (build_lit(len[k], &t->lit[k]))
 			return -EINVAL;
 	for (k = 0; k < 256U * SEQLZ_LIT_SETS; k++)
-		t->lit_cost[k % 256] |= (u64)seqlz_lit_sets[k / 256][k % 256]
+		t->lit_cost[k % 256] |= (u64)len[k / 256][k % 256]
 					<< (8U * (k / 256));
 	return 0;
 }
 
 /*
- * Whether the encoder can write every block: every token has a code or the
- * escape has one, every length value and every literal has one.
+ * Whether the encoder can write every block: the escape, every length value and
+ * every literal has a code
  */
 static bool has_all_symbols(const struct seqlz_lengths *lengths)
 {
 	unsigned int k, all = 1;
 
-	for (k = 0; k < SEQLZ_TOKEN_SYMBOLS; k++)
-		all &= lengths->token[k] != 0 ||
-		       lengths->token[SEQLZ_ESCAPE] != 0;
-	/* and the escape code fits, see SEQLZ_MAX_ESCAPE_LEN */
+	all &= lengths->token[SEQLZ_ESCAPE] != 0;
+	/* and the escape's fits, see SEQLZ_MAX_ESCAPE_LEN */
 	all &= lengths->token[SEQLZ_ESCAPE] <= SEQLZ_MAX_ESCAPE_LEN;
 	for (k = 0; k < SEQLZ_LEN_SYMBOLS; k++)
 		all &= lengths->value[k] != 0;
 	for (k = 0; k < 256 * SEQLZ_LIT_SETS; k++)
-		all &= seqlz_lit_sets[k / 256][k % 256] != 0;
+		all &= lengths->lit[k / 256][k % 256] != 0;
 	return all;
 }
 
 /*
- * The codes and decode tables of lengths and seqlz_lit_sets in t; -EINVAL if
- * one of them is not a complete prefix code, or if a symbol the encoder may have
- * to write has no code
+ * The codes and decode tables of lengths in t; -EINVAL if one of them is not a
+ * complete prefix code, or if a symbol the encoder may have to write has no code
  */
 int seqlz_tables_build(struct seqlz_tables *t,
 		       const struct seqlz_lengths *lengths)
@@ -185,5 +185,5 @@ int seqlz_tables_build(struct seqlz_tables *t,
 	    build_values(lengths->value, t->enc.value, t->decode.value) ||
 	    !has_all_symbols(lengths))
 		return -EINVAL;
-	return build_lit_sets(t);
+	return build_lit_sets(lengths->lit, t);
 }

@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /*
- * seqlz as a zram backend calls it, for the benchmarks. The tables are fixed,
- * part of the format (docs/format.md), so zram's dictionary is ignored, as lzo
- * ignores it.
+ * seqlz as a zram backend calls it, for the benchmarks. It has no levels and
+ * takes no dictionary, as the kernel's backend, backend_seqlz.c.
  */
 #include "seqlz.h"
 #include "zram_codec.h"
 
-/* the tables are one object for all devices, built in, as the kernel's */
 static int setup(struct bench_params *p)
 {
-	if (p->page_size != SEQLZ_BLOCK_SIZE)
+	if (p->page_size != SEQLZ_BLOCK_SIZE || p->dict_size ||
+	    p->level != BENCH_LEVEL_DEFAULT)
 		return -1;
 	return 0;
 }

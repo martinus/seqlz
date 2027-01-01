@@ -20,35 +20,23 @@ static unsigned long long next(void) {
     return rng_state;
 }
 
-/* the pages of make_page(), PAGES of its 6 kinds, then LETTER_PAGES of letters */
-#define PAGES 600U
-#define LETTER_PAGES 30U
+#define PAGES 630U
 
 /* page k: random bytes, a short pattern repeated (offsets 1 to 7 take the decoder's pattern copies),
  * 8-byte numbers counting up, few byte values with long runs, words from a small vocabulary (coded
- * literals and matches), or a page that is half zeros; from PAGES on letters without repeats, the
- * frequent ones more often: nearly all of the page is literals */
+ * literals and matches), letters without repeats, the frequent ones more often (nearly all of the page is
+ * literals), or a page that is half zeros */
 static void make_page(unsigned char* p, unsigned int k) {
     static const char letters[] = "eeeeettttaaaooiinnsshrdlu       \n";
     unsigned int i, j;
 
-    if (k >= PAGES) {
-        unsigned int n = sizeof(letters) - 1;
-
-        for (i = 0; i < SEQLZ_BLOCK_SIZE; i++) {
-            unsigned int most = 1 + (unsigned int)(next() % n);
-
-            p[i] = (unsigned char)(letters[next() % most] + k % 3);
-        }
-        return;
-    }
-    switch (k % 6) {
+    switch (k % 7) {
     case 0:
         for (i = 0; i < SEQLZ_BLOCK_SIZE; i++)
             p[i] = (unsigned char)next();
         break;
     case 1: {
-        unsigned int len = 1 + k / 6 % 7;
+        unsigned int len = 1 + k / 7 % 7;
         unsigned char pat[7];
 
         for (j = 0; j < len; j++)
@@ -92,6 +80,13 @@ static void make_page(unsigned char* p, unsigned int k) {
         }
         break;
     }
+    case 5:
+        for (i = 0; i < SEQLZ_BLOCK_SIZE; i++) {
+            unsigned int most = 1 + (unsigned int)(next() % (sizeof(letters) - 1));
+
+            p[i] = (unsigned char)(letters[next() % most] + k % 3);
+        }
+        break;
     default:
         memset(p, 0, SEQLZ_BLOCK_SIZE);
         for (i = 0; i < SEQLZ_BLOCK_SIZE / 2; i++)
@@ -105,7 +100,7 @@ int main(void) {
     unsigned long long hash = 0xcbf29ce484222325ULL;
     unsigned int k, i, coded = 0, deltas = 0, failed = 0;
 
-    for (k = 0; k < PAGES + LETTER_PAGES; k++) {
+    for (k = 0; k < PAGES; k++) {
         unsigned int n;
 
         make_page(page, k);
@@ -119,6 +114,6 @@ int main(void) {
         for (i = 0; i < n; i++)
             hash = (hash ^ dst[i]) * 0x100000001b3ULL;
     }
-    printf("pages %u, coded %u, deltas %u, failed %u, hash %016llx\n", PAGES + LETTER_PAGES, coded, deltas, failed, hash);
+    printf("pages %u, coded %u, deltas %u, failed %u, hash %016llx\n", PAGES, coded, deltas, failed, hash);
     return failed != 0 || coded == 0 || deltas == 0;
 }

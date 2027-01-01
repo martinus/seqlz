@@ -26,17 +26,16 @@
 #define ENC_LEN_SYMBOLS 32U
 static_assert(SEQLZ_LEN_SYMBOLS <= ENC_LEN_SYMBOLS,
 	      "the length values' enc[] is too small");
-/* the arrays indexed by a code's length, 0 to 15 */
-#define CODE_LENGTHS 16U
-static_assert(SEQLZ_TOKEN_BITS < CODE_LENGTHS, "a token's code length");
-static_assert(SEQLZ_MAX_BITS < CODE_LENGTHS, "a length value's code length");
 
-/* a token's code is below 1 << TOK_ENC_LEN_AT, its length above, 5 bits */
-#define TOK_ENC_LEN_AT 24U
-#define TOK_ENC_CODE_MASK ((1U << TOK_ENC_LEN_AT) - 1U)
-static_assert(SEQLZ_TOKEN_BITS + SEQLZ_ESCAPE_BITS <= TOK_ENC_LEN_AT,
+/*
+ * The entry of a token or a length value in the encoder's tables: the code,
+ * below 1 << ENC_LEN_AT, and its length above, 5 bits
+ */
+#define ENC_LEN_AT 24U
+#define ENC_CODE_MASK ((1U << ENC_LEN_AT) - 1U)
+static_assert(SEQLZ_TOKEN_BITS + SEQLZ_ESCAPE_BITS <= ENC_LEN_AT,
 	      "an escaped token's code fits below its length");
-static_assert(TOK_ENC_LEN_AT + 5U <= 32U, "a token's length fits enc[]'s u32");
+static_assert(ENC_LEN_AT + 5U <= 32U, "a token's length fits enc[]'s u32");
 
 static_assert((SEQLZ_TOKEN_BITS + SEQLZ_RAW_BITS(3) <= 31U &&
 	       SEQLZ_TOKEN_BITS + SEQLZ_RAW_BITS(5) <= 31U &&
@@ -92,8 +91,6 @@ static inline u32 token_entry(unsigned int s, unsigned int n)
 	       (u32)(ll == SEQLZ_LL_CAP || ml == SEQLZ_ML_CAP) << TOK_VALUE_AT;
 }
 
-static_assert(SEQLZ_LIT_BITS < CODE_LENGTHS, "a literal's code length");
-
 struct lit_table {
 	u16 decode[1U << SEQLZ_LIT_BITS]; /* code length | byte << 8 */
 	u32 enc[256]; /* code length | code << 8, see lit_put() */
@@ -111,16 +108,15 @@ struct lit_table {
 struct seqlz_tables {
 	struct {
 		u32 token[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
-		u16 value[1U << SEQLZ_MAX_BITS]; /* see above */
+		u16 value[1U << SEQLZ_VALUE_BITS]; /* see above */
 	} decode; /* of the sequences, all of it read at once */
 	struct {
 		/*
-		 * code | length << TOK_ENC_LEN_AT, 4 bytes per token, 12 KiB.
+		 * code | length << ENC_LEN_AT, 4 bytes per token, 12 KiB.
 		 * A token without a code has the escape's code followed by the
 		 * token, so that the encoder needs no branch for it.
 		 */
 		u32 token[SEQLZ_TOKEN_SYMBOLS + 1];
-		/* code | length << 16 */
 		u32 value[ENC_LEN_SYMBOLS];
 	} enc; /* the same symbols' codes, for the encoder */
 	struct lit_table lit[SEQLZ_LIT_SETS];

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /*
  * The compressor's literals: they stay raw, or they or their deltas to earlier
- * bytes of the block are coded with one of the fixed literal tables.
+ * bytes of the block are coded with one of the literal tables.
  */
 #include <linux/bits.h>
 #include <linux/build_bug.h>
 #include <linux/minmax.h>
 #include <linux/stddef.h>
 #include <linux/string.h>
-#include <linux/swab.h>
 #include <linux/unaligned.h>
 
 #include "seqlz_internal.h"
@@ -42,7 +41,7 @@ static __always_inline u8 *lit_flush(u8 *p, u64 acc, unsigned int *bits)
 {
 	unsigned int n = *bits & 255U;
 
-	put_unaligned_le64(swab64(acc << ((64U - n) & 63U)), p);
+	put_unaligned_be64(acc << ((64U - n) & 63U), p);
 	p += n >> 3;
 	*bits = n & 7U;
 	return p;
@@ -60,15 +59,15 @@ static_assert(7U + LIT_FLUSH_RUN * SEQLZ_LIT_BITS <= 64U,
  * Writes the n_literals literals into the 8 streams, in slots that start at
  * q[0] to q[7]. Literal k goes into stream k % 8, most significant bit first,
  * see seqlz_decode_literals(). Four streams at a time, each with an accumulator
- * of its own, so that their shifts run side by side. ends gets where each
- * stream ends, the partly used last byte included.
+ * of its own, so that their shifts run side by side. sizes gets the bytes of
+ * each stream, the partly used last one included.
  *
  * noinline: where the compiler knows enc's address as a constant plus a table's
  * number, clang adds the two again for every literal.
  */
 static noinline void lit_streams(const u32 *enc, const u8 *literals,
 				 unsigned int n_literals, u8 *const *q,
-				 u8 **ends)
+				 unsigned int *sizes)
 {
 	/* the literals between two flushes, of all 8 streams */
 	const unsigned int run = LIT_FLUSH_RUN * SEQLZ_LIT_STREAMS;
@@ -130,10 +129,10 @@ static noinline void lit_streams(const u32 *enc, const u8 *literals,
 		p2 = lit_flush(p2, a2, &b2);
 		p3 = lit_flush(p3, a3, &b3);
 		/* a stream's end: its last byte, partly used, counts */
-		ends[half] = p0 + (b0 != 0);
-		ends[half + 1] = p1 + (b1 != 0);
-		ends[half + 2] = p2 + (b2 != 0);
-		ends[half + 3] = p3 + (b3 != 0);
+		sizes[half] = (unsigned int)(p0 - q[half]) + (b0 != 0);
+		sizes[half + 1] = (unsigned int)(p1 - q[half + 1]) + (b1 != 0);
+		sizes[half + 2] = (unsigned int)(p2 - q[half + 2]) + (b2 != 0);
+		sizes[half + 3] = (unsigned int)(p3 - q[half + 3]) + (b3 != 0);
 	}
 }
 
@@ -163,7 +162,7 @@ static __always_inline void put_sizes(u8 *p, const unsigned int *sizes,
 #define LIT_CODED_SAVES 35U
 #define LIT_DELTA_SAVES 12U
 /*
- * Every LIT_SAMPLE_STEP-th literal is priced for the fixed tables, and the sum
+ * Every LIT_SAMPLE_STEP-th literal is priced for the literal tables, and the sum
  * decides all of this. A prime step, so that it does not price the same byte of
  * each 4- or 8-byte field.
  */
@@ -175,8 +174,8 @@ static __always_inline void put_sizes(u8 *p, const unsigned int *sizes,
  */
 #define LIT_SLOT(n) (SEQLZ_LIT_STREAM_MAX(n) + 8U)
 static_assert(SEQLZ_LIT_STREAMS * LIT_SLOT(SEQLZ_BLOCK_SIZE) <=
-		      sizeof_field(struct seqlz_state, slots),
-	      "the streams' slots fit the matcher's state");
+		      SEQLZ_MEM_COMPRESS,
+	      "the streams' slots fit the work memory");
 static_assert((SEQLZ_BLOCK_SIZE / LIT_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS <
 		      BIT(16),
 	      "the sampled bits fit a lane of pick_table()'s sums");
@@ -216,7 +215,7 @@ static __always_inline unsigned int lit_best_set(u64 even, u64 odd,
 
 /* how a block's literals are coded, if that is in fewer bytes than raw */
 struct lit_code {
-	unsigned int set; /* with which fixed table */
+	unsigned int set; /* with which table */
 	bool deltas; /* they, or their deltas */
 	unsigned int bytes; /* how many that takes, by the sample */
 };
@@ -274,15 +273,12 @@ static __always_inline u8 *code_streams(u8 *d, const u8 *literals,
 	const unsigned int slot = LIT_SLOT(n), width = seqlz_size_bits(n);
 	unsigned int k, j;
 	unsigned int sizes[SEQLZ_LIT_STREAMS];
-	/* where each stream starts, and where it ends */
-	u8 *q[SEQLZ_LIT_STREAMS], *ends[SEQLZ_LIT_STREAMS];
+	u8 *q[SEQLZ_LIT_STREAMS]; /* where each stream starts */
 	u8 *out = d + SEQLZ_LIT_HEADER(width);
 
 	for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
 		q[j] = slots + j * slot;
-	lit_streams(seqlz_tables.lit[c.set].enc, literals, n, q, ends);
-	for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-		sizes[j] = (unsigned int)(ends[j] - q[j]);
+	lit_streams(seqlz_tables.lit[c.set].enc, literals, n, q, sizes);
 	/* the header, see SEQLZ_LIT_HEADER */
 	put_unaligned_le16((u16)(SEQLZ_LIT_CODED | n), d);
 	d[SEQLZ_HEADER] = (u8)(c.set | (c.deltas ? SEQLZ_LIT_DELTA : 0U));
@@ -294,10 +290,13 @@ static __always_inline u8 *code_streams(u8 *d, const u8 *literals,
 	 * stay in its slot.
 	 */
 	for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
-		for (k = 0; k < sizes[j]; k += 8)
-			put_unaligned_le64(get_unaligned_le64(q[j] + k),
+		const u8 *from = q[j];
+		const unsigned int size = sizes[j];
+
+		for (k = 0; k < size; k += 8)
+			put_unaligned_le64(get_unaligned_le64(from + k),
 					   out + k);
-		out += sizes[j];
+		out += size;
 	}
 	return out;
 }

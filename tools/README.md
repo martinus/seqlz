@@ -52,7 +52,7 @@ The plot scripts need `matplotlib` and the Noto Sans font.
   `seqlz_compress()` and `seqlz_decompress()`, Kconfig, a zram backend `seqlz` without the experiments
   of `zram-vm/`, `docs/format.md` as `Documentation/staging/seqlz.rst` (`format_rst.py`), and the counts
   of `bench/seqlz_counts.txt` with `gen-seqlz-lengths.py`, which makes the code lengths from them.
-  `gen-seqlz-lengths.py --extern` writes `src/seqlz_lengths.h`.
+  `gen-seqlz-lengths.py` writes `src/seqlz_lengths.h`.
 - `check.sh`, run by CI for x86-64, arm64, 32-bit arm and big-endian s390, builds that in a copy of a
   tree with W=1, compares the generated tables with the ones of `gen-tables/`, and runs checkpatch and
   kernel-doc on it.

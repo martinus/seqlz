@@ -50,11 +50,11 @@ src/            codec, freestanding C11, kernel rules: seqlz_compress.c + seqlz_
                 seqlz_codes.c (builds the tables; tools/gen-tables/ prints them as C at build time),
                 headers seqlz_format.h (format), seqlz_tables.h (tables' layout), seqlz_internal.h
                 (what the codec's files share), seqlz.h (userspace API: harness, tests, tools),
-                seqlz_lengths.h (trained tables = format, generated) + seqlz_lengths.c,
+                seqlz_lengths.h (trained tables = format, generated),
                 zram_seqlz.c (zram call shape, harness); linux/seqlz.h = the kernel's interface,
                 linux/*.h the rest = kernel headers outside the kernel (u8, get_unaligned_le64(), ...)
 bench/          C++20 harness, zsmalloc cost model, table training (seqlz_train*.cpp; counts in
-                seqlz_counts_*.txt); kernel_codecs/ = zram lz4/lzo/zstd glue built from a kernel tree
+                seqlz_counts.txt); kernel_codecs/ = zram lz4/lzo/zstd glue built from a kernel tree
 test/           doctest, binary seqlz_test; seqlz_endian.c = CI same-bytes check
 fuzz/           libFuzzer/AFL++ targets, smoke.sh (CI), afl.sh (long runs); .clusterfuzzlite/ builds them
 tools/          see tools/README.md. seqlz-ref/ = reference decoders, kernel-port/ (port.py, KUnit,

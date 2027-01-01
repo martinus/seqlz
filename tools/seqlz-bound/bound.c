@@ -8,7 +8,7 @@
  *   tools/gen-tables/gen-tables.sh seqlz_tables.c
  *   cc -O2 -Isrc -o bound tools/seqlz-bound/bound.c src/seqlz_codes.c src/seqlz_compress.c \
  *      src/seqlz_compress_literals.c src/seqlz_decompress.c src/seqlz_decompress_literals.c \
- *      src/seqlz_harness.c src/seqlz_lengths.c seqlz_tables.c
+ *      src/seqlz_harness.c seqlz_tables.c
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,8 +110,8 @@ int main(int argc, char** argv) {
                     b ^= page[in + k - dist];
                 if (coded) {
                     lit_hist[set][b]++;
-                    b_lit += seqlz_lit_sets[set][b];
-                    sbits[nlit % 8] += seqlz_lit_sets[set][b];
+                    b_lit += seqlz_default_lengths.lit[set][b];
+                    sbits[nlit % 8] += seqlz_default_lengths.lit[set][b];
                 } else {
                     raw_hist[b]++;
                     b_rawlit += 8;

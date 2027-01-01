@@ -239,7 +239,7 @@ def main():
             for n in OTHERS:
                 if n in pts:
                     color, marker = plot_codecs.STYLE[n]
-                    main_codec = n in plot_codecs.MAIN
+                    main_codec = n == plot_codecs.MAIN
                     ax.plot(*pts[n], marker=marker, ms=11 if main_codec else 8, color=color, mec="white", mew=0.8,
                             ls="none", zorder=4, label=n)
                     labels.append((n, pts[n], dict(fontsize=9, color=color,

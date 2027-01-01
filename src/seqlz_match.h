@@ -15,6 +15,12 @@
 #include "seqlz_internal.h"
 
 /*
+ * The matcher's hash table: 1 << SEQLZ_HASH_BITS entries of 2 bytes, 8 KiB. A
+ * smaller one made blocks larger, a larger one writes slower.
+ */
+#define SEQLZ_HASH_BITS 12U
+
+/*
  * zstd's prime for hashing 5 bytes. hash_64() uses another constant, and
  * with it the table slots, and so the output bytes, would change.
  */

@@ -76,7 +76,7 @@ set(SEQLZ_TABLES ${CMAKE_BINARY_DIR}/seqlz_tables.c)
 add_custom_command(OUTPUT ${SEQLZ_TABLES}
     COMMAND ${CMAKE_SOURCE_DIR}/tools/gen-tables/gen-tables.sh ${SEQLZ_TABLES}
     DEPENDS tools/gen-tables/gen-tables.sh tools/gen-tables/gen_seqlz_tables.c src/seqlz_codes.c
-        src/seqlz_lengths.c ${SEQLZ_HEADERS}
+        ${SEQLZ_HEADERS}
     COMMENT "seqlz's tables"
     VERBATIM)
 # it includes seqlz_tables.h, and is not in src/ next to it
@@ -85,12 +85,12 @@ set_source_files_properties(${SEQLZ_TABLES} PROPERTIES INCLUDE_DIRECTORIES ${CMA
 # seqlz without kernel code, for the tests and tools. seqlz's sources, for every target that builds it:
 # this library, the kernel codecs, the fuzzers
 set(SEQLZ_SOURCES src/seqlz_codes.c src/seqlz_compress.c src/seqlz_compress_literals.c src/seqlz_decompress.c
-    src/seqlz_decompress_literals.c src/seqlz_harness.c src/seqlz_lengths.c ${SEQLZ_TABLES})
+    src/seqlz_decompress_literals.c src/seqlz_harness.c ${SEQLZ_TABLES})
 add_library(seqlz STATIC ${SEQLZ_SOURCES})
 target_include_directories(seqlz PUBLIC src)
 target_link_libraries(seqlz PRIVATE seqlz_warnings)
 
-# the tables' training, and building them from the counts of bench/seqlz_counts_*.txt
+# the tables' training, and building them from the counts of bench/seqlz_counts.txt
 add_library(seqlz_train STATIC bench/seqlz_train.cpp)
 target_include_directories(seqlz_train PUBLIC bench)
 target_link_libraries(seqlz_train PUBLIC seqlz PRIVATE seqlz_warnings)
@@ -203,7 +203,7 @@ if(BUILD_TESTING)
                                  test/seqlz_train_test.cpp test/seqlz_rules_test.cpp)
     target_link_libraries(seqlz_test PRIVATE seqlz_bench seqlz_collect seqlz seqlz_train seqlz_cleanroom_d seqlz_cleanroom_r
                                                 seqlz_warnings doctest::doctest)
-    # where the test finds bench/seqlz_counts_*.txt
+    # where the test finds bench/seqlz_counts.txt
     target_compile_definitions(seqlz_test PRIVATE SEQLZ_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_include_directories(seqlz_test PRIVATE tools/seqlz-ref)
     if(SEQLZ_HAVE_KERNEL_CODECS)

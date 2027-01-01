@@ -42,7 +42,7 @@ struct seqlz_encoder {
  * literal length value, 20 bits more, needs a flush of its own.
  */
 /* the most bits of a length value: its code and the bits below its top bit */
-#define ENC_VALUE_BITS (SEQLZ_MAX_BITS + SEQLZ_BLOCK_BITS)
+#define ENC_VALUE_BITS (SEQLZ_VALUE_BITS + SEQLZ_BLOCK_BITS)
 static_assert(7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS < 64U,
 	      "a token, its offset and a length value fit the accumulator");
 
@@ -66,23 +66,6 @@ static __always_inline void enc_put(struct seqlz_encoder *e, u64 v,
 }
 
 /*
- * appends a code from an enc[] entry, code | length << 16, and after it the
- * n_extra low bits of extra
- */
-static __always_inline void enc_put_code(struct seqlz_encoder *e, u32 entry,
-					 unsigned int extra,
-					 unsigned int n_extra)
-{
-	unsigned int len = entry >> 16 & 15U;
-
-	n_extra &= 31U;
-	enc_put(e,
-		(u64)(entry & 0xffffU) << n_extra |
-			(extra & ((1U << n_extra) - 1U)),
-		len + n_extra);
-}
-
-/*
  * Writes the whole bytes of the accumulator below p, the first bit as the top
  * bit of the byte right below p. The shift puts the cnt bits that count on top
  * (older bits fall out), and a little endian store puts the top byte last, at
@@ -95,26 +78,24 @@ static __always_inline void enc_flush(struct seqlz_encoder *e)
 	e->cnt &= 7U;
 }
 
-/* a length value: its symbol's code and its extra bits */
+/* the code of an enc[] entry, and its length */
+static __always_inline u32 enc_code(u32 entry, unsigned int *len)
+{
+	*len = entry >> ENC_LEN_AT;
+	return entry & ENC_CODE_MASK;
+}
+
+/* a length value: its symbol's code, then the n_extra low bits of it */
 static __always_inline void put_len_value(struct seqlz_encoder *e,
 					  unsigned int v)
 {
-	unsigned int n_extra,
+	unsigned int n_extra, len,
 		s = seqlz_len_symbol(v, &n_extra) & (ENC_LEN_SYMBOLS - 1U);
+	u32 code = enc_code(seqlz_tables.enc.value[s], &len);
 
-	enc_put_code(e, seqlz_tables.enc.value[s], v, n_extra);
-}
-
-/*
- * The code of a token and its length. For a token without a code, the table has
- * the escape's code followed by the token in SEQLZ_ESCAPE_BITS bits.
- */
-static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
-{
-	u32 te = seqlz_tables.enc.token[tok];
-
-	*len = te >> TOK_ENC_LEN_AT;
-	return te & TOK_ENC_CODE_MASK;
+	n_extra &= 31U;
+	enc_put(e, (u64)code << n_extra | (v & ((1U << n_extra) - 1U)),
+		len + n_extra);
 }
 
 /*
@@ -145,7 +126,7 @@ static const u16 enc_class[8] = { ENC_CLASS(0), ENC_CLASS(1), ENC_CLASS(2),
  */
 #define ENC_EXCESS (SEQLZ_BLOCK_SIZE / 19U * 7U / 8U + 1U)
 static_assert(SEQLZ_SEQ_BITS < 8U * SEQLZ_MIN_MATCH && SEQLZ_LL_CAP == 15U &&
-		      SEQLZ_MAX_BITS <= 8U,
+		      SEQLZ_VALUE_BITS <= 8U,
 	      "ENC_EXCESS counts with these");
 static_assert(SEQLZ_HEADER + ENC_REF_AT + SEQLZ_BLOCK_SIZE + ENC_EXCESS + 32U <=
 		      SEQLZ_COMPRESS_BOUND,
@@ -175,7 +156,7 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 		if (e->src_end - in <= SEQLZ_BLOCK_SIZE - SEQLZ_DELTA_FROM)
 			__builtin_memcpy(e->lit + ENC_REF_AT, ref, 16);
 		else
-			memset(e->lit + ENC_REF_AT, 0, 16);
+			__builtin_memset(e->lit + ENC_REF_AT, 0, 16);
 		k = 16;
 	}
 	if (k < ll) {
@@ -197,7 +178,8 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 	cls = seqlz_off_class(off, e->last);
 	class_bits = enc_class[cls & 7U];
 	raw_bits = class_bits & 63U;
-	code = token_code(seqlz_token(ll, ml, cls), &tlen);
+	code = enc_code(seqlz_tables.enc.token[seqlz_token(ll, ml, cls)],
+			&tlen);
 	/*
 	 * Token and offset in one put: classes 1 to 5 send off >>
 	 * SEQLZ_OFF_SHIFT(cls), below 1 << raw_bits, in raw_bits bits. Class 0
