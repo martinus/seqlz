@@ -1596,3 +1596,42 @@ It found that a block with more than 3824 literals can get larger where the samp
 byte 7 of the block on; the tests find them now.
 
 Not measured: app switching on the phone with this version, other architectures than x86-64 and arm64, 16 KiB blocks.
+
+## Every block with coded literals, no raw ones: 0.3% to 0.7% fewer bytes, 6% to 8% more cycles on the Mi 9T, not kept
+
+Status: not kept, 2027-01-01. Now: current.
+
+*A block has its literals raw or coded. Would one layout be simpler, with codes of 8 bits that store each byte as it is where coding does not pay? No: the raw layout is
+the fast path. Half of the pages use it, and their literals need no work in the decoder, it copies them from the block. With codes they all go through the streams, the
+table and the buffer. Such a page costs the same time as any other with coded literals and gets 6 to 7 bytes larger. If everything is coded, one of the 8 tables is the better choice, as it saves bytes.
+That is what was measured: 0.3% to 0.7% fewer bytes, 4% to 5% more cycles to write and 11% to 17% more to read on the Mi 9T, and a swap cost about 5% to 6% higher.* Code: one
+line in `seqlz_code_literals()`, `if (n >= 24U)` instead of the test whether coding saves enough, not committed.
+
+Blocks with fewer than 24 literals stay raw in this test, 1% to 8% of the pages: a block with coded literals has at least 16 bytes, so one layout would need a rule for short ones as well.
+Six samples of 20 000 pages, compressed bytes per page (a page that does not compress counts 4096). The last column is codes of 8 bits for the raw pages, counted from their
+headers and not built: byte 2 and the 8 stream sizes.
+
+| sample | raw pages | now | all coded | | 8-bit codes, counted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| p3 | 50.1% | 891.19 | 885.56 | -0.63% | +0.33% |
+| p5 | 51.8% | 856.52 | 850.17 | -0.74% | +0.36% |
+| phone-mi9t-2026-10-04 | 54.4% | 817.87 | 812.13 | -0.70% | +0.39% |
+| zram0 | 55.5% | 938.20 | 931.60 | -0.70% | +0.40% |
+| zram0-2026-09-24 | 44.6% | 1167.52 | 1163.67 | -0.33% | +0.26% |
+| zram0-2026-09-28 | 25.8% | 1156.83 | 1153.53 | -0.29% | +0.16% |
+
+Cycles per page on the Mi 9T in user space, NDK clang 9 `-O3`, 6000 pages, each seen once per run, mean of 4 runs:
+
+| | compress, now | all coded | | decompress, now | all coded | | both |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| p3, A55 | 40 176 | 41 899 | +4.3% | 14 512 | 16 418 | +13.1% | +6.6% |
+| p3, A76 | 17 334 | 18 041 | +4.1% | 6 676 | 7 429 | +11.3% | +6.1% |
+| phone-mi9t-2026-10-04, A55 | 40 427 | 42 225 | +4.4% | 13 808 | 16 113 | +16.7% | +7.6% |
+| phone-mi9t-2026-10-04, A76 | 17 085 | 17 930 | +4.9% | 6 444 | 7 412 | +15.0% | +7.7% |
+
+On x86-64 with gcc it is 5% more instructions to compress and 14% to 15% more to decompress (p3 and zram0-2026-09-24).
+
+What it would simplify is small: about 10 lines of the decoder and 5 of the compressor. The coded layout is the complicated one, and it stays. The same header for both, with a value of byte 2 that
+means raw, keeps the branch and adds a byte to each raw page, so it gains nothing either.
+
+Not measured: zram in the phone's own kernel, and the kernel VM. The swap cost above is from the cycles of the codec alone.
