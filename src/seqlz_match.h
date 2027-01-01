@@ -42,19 +42,21 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
 
 	/*
 	 * The first 16 bytes are compared without a branch between the two
-	 * halves of 8. x is the first half that differs, and its lowest set bit
-	 * is in the first byte that differs (little endian). The top bit set
-	 * keeps x from being 0, for which __builtin_ctzll() is undefined.
+	 * halves of 8: which half differs first is hard to predict. x is the
+	 * first half that differs, and its lowest set bit is in the first byte
+	 * that differs (little endian). A mask, not x1 ? x1 : x2, which gcc
+	 * makes a branch again.
 	 */
 	if (end - p >= 16) {
 		u64 x1 = get_unaligned_le64(p) ^ get_unaligned_le64(q);
 		u64 x2 = get_unaligned_le64(p + 8) ^ get_unaligned_le64(q + 8);
-		u64 x = x1 ? x1 : x2;
+		/* all ones if the first half is the same */
+		const u64 same = 0ULL - (x1 == 0);
+		const u64 x = x1 | (x2 & same);
 
-		if (x | x2)
-			return (x1 ? 0U : 8U) +
-			       ((unsigned int)__builtin_ctzll(x | 1ULL << 63) >>
-				3);
+		if (x)
+			return ((unsigned int)same & 8U) +
+			       ((unsigned int)__builtin_ctzll(x) >> 3);
 		p += 16;
 		q += 16;
 	}
@@ -96,14 +98,16 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 	 * No match starts in the last 8 bytes: every try reads 8 bytes, and at
 	 * pos < limit the repeated offset is tried at pos + 1.
 	 */
-	const unsigned int limit = SEQLZ_BLOCK_SIZE - 9U;
+	const size_t limit = SEQLZ_BLOCK_SIZE - 9U;
 	const u8 *const end = src + SEQLZ_BLOCK_SIZE;
 	/*
 	 * The byte after src: next + pos is the position after pos. A pointer
 	 * of its own, as with src + pos + 1 a compiler made the loop slower.
 	 */
 	const u8 *const next = src + 1;
-	unsigned int pos = 1, anchor = 0, last = 1, h, cand;
+	/* As wide as a pointer: in 32 bits every address takes an extension. */
+	size_t pos = 1;
+	unsigned int anchor = 0, last = 1, h, cand;
 	/* The repeated offset as a negative index: src + pos + back. */
 	long back = -1;
 	/*
@@ -157,16 +161,17 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 		/* the repeated offset matched at pos + 1: pos is a literal */
 		if (rep_hit) {
 			pos++;
-			m = pos - last;
+			m = (unsigned int)pos - last;
 		} else {
 			m = cand;
 		}
 		len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, end);
-		last = pos - m;
+		last = (unsigned int)pos - m;
 		back = -(long)last;
-		encode_seq(e, src + anchor, pos - anchor, len, last, with_rec);
+		encode_seq(e, src + anchor, (unsigned int)pos - anchor, len,
+			   last, with_rec);
 		pos += len;
-		anchor = pos;
+		anchor = (unsigned int)pos;
 		/*
 		 * The positions inside the match are skipped, but the one 2
 		 * bytes before its end goes into the table, as in lz4's fast
