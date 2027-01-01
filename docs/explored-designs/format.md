@@ -1454,7 +1454,7 @@ Status: kept, 2027-01-01. Now: current.
 *seqlz had three levels, and by the swap cost level 2 is the best of them for the phone and the PC ([level 3's parts](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)). Martin decided
 on 1st January 2027 that it gets one level. What can go from code and format when levels 1 and 3 are gone, without a worse swap cost? The literal table of a page's own, the second
 table for length values, the field with the width of the stream sizes, and the compressor's second check whether coded literals are smaller. Pages are 0.06% smaller
-to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.5% more to decompress. On the Mi 9T, in its own kernel, writes take about 3% less time and reads the same within the noise. The kernel's copy has 1351 lines
+to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.5% more to decompress. On the Mi 9T, in its own kernel, writes take 2% to 4% less time, and reads from the cache 2% more on the A76. The kernel's copy has 1351 lines
 of code instead of 2033, 2544 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
 
 **What changed in the format**, for blocks with coded literals only:
@@ -1506,31 +1506,32 @@ decoder its 0.3% to 0.5% of instructions.
 | decompress, zram0-2026-09-24 | 25 019 | 25 093 | +0.3% |
 
 **On the Mi 9T**, zram in its own kernel (4.14, NDK clang 9, `-O3`), 20 000 pages each, 3 rounds, cores and memory at a fixed clock, µs per page, mean and range.
-`control` is the code before, loaded a second time under another name:
+`control` is the code before, loaded a second time under another name. The A55 runs at 1.80 GHz, the A76 at 2.21 GHz on p3 and at 1.84 GHz on the other sample: the phone was too warm to keep 2.21 GHz there.
 
 | | | write | read, in the cache | read, not in the cache |
 | --- | --- | ---: | ---: | ---: |
-| p3, A55 | before | 31.90 (31.75 to 31.98) | 12.53 (12.50 to 12.58) | 33.43 (32.72 to 33.96) |
-| | control | 32.10 (31.97 to 32.23) | 12.66 (12.59 to 12.79) | 34.49 (34.09 to 35.01) |
-| | now | 31.88 (31.82 to 31.98) | 12.58 (12.55 to 12.64) | 33.48 (33.15 to 34.14) |
-| p3, A76 | before | 11.16 (11.12 to 11.19) | 4.81 (4.78 to 4.84) | 8.35 (8.25 to 8.53) |
-| | control | 11.24 (11.19 to 11.29) | 4.79 (4.75 to 4.84) | 8.31 (8.26 to 8.38) |
-| | now | 11.26 (11.24 to 11.28) | 4.89 (4.86 to 4.93) | 7.79 (7.50 to 8.08) |
-| phone-mi9t-2026-10-04, A55 | before | 30.18 (30.13 to 30.22) | 11.92 (11.89 to 11.97) | 32.63 (31.98 to 33.37) |
-| | control | 30.07 (30.00 to 30.14) | 11.85 (11.83 to 11.87) | 31.97 (31.86 to 32.18) |
-| | now | 29.98 (29.92 to 30.05) | 11.89 (11.86 to 11.90) | 32.26 (32.22 to 32.31) |
-| phone-mi9t-2026-10-04, A76 | before | 10.63 (10.60 to 10.66) | 4.52 (4.51 to 4.53) | 8.27 (8.20 to 8.33) |
-| | control | 10.62 (10.60 to 10.64) | 4.47 (4.44 to 4.50) | 7.86 (7.73 to 8.01) |
-| | now | 10.65 (10.60 to 10.67) | 4.57 (4.54 to 4.59) | 7.81 (7.71 to 7.99) |
+| p3, A55 | before | 32.09 (31.61 to 32.41) | 12.68 (12.63 to 12.71) | 34.19 (33.73 to 34.97) |
+| | control | 32.28 (32.12 to 32.38) | 12.64 (12.61 to 12.66) | 32.81 (32.16 to 33.25) |
+| | now | 31.12 (31.01 to 31.18) | 12.69 (12.65 to 12.71) | 33.15 (32.65 to 33.80) |
+| p3, A76 | before | 11.29 (11.23 to 11.33) | 4.78 (4.74 to 4.81) | 8.23 (8.16 to 8.35) |
+| | control | 11.41 (11.40 to 11.42) | 4.79 (4.78 to 4.80) | 8.21 (8.09 to 8.33) |
+| | now | 11.01 (10.98 to 11.03) | 4.90 (4.88 to 4.93) | 8.59 (8.30 to 8.96) |
+| phone-mi9t-2026-10-04, A55 | before | 29.96 (29.90 to 30.00) | 11.85 (11.79 to 11.95) | 32.78 (32.35 to 33.30) |
+| | control | 29.96 (29.87 to 30.11) | 11.78 (11.76 to 11.79) | 32.42 (31.68 to 33.07) |
+| | now | 28.86 (28.85 to 28.88) | 11.83 (11.80 to 11.86) | 32.20 (31.34 to 32.81) |
+| phone-mi9t-2026-10-04, A76, 1.84 GHz | before | 12.55 (12.50 to 12.58) | 5.25 (5.23 to 5.30) | 9.00 (8.93 to 9.10) |
+| | control | 12.52 (12.50 to 12.56) | 5.28 (5.26 to 5.29) | 8.27 (8.24 to 8.29) |
+| | now | 12.25 (12.22 to 12.27) | 5.37 (5.35 to 5.39) | 9.05 (8.88 to 9.17) |
 
-Reads in the cache are 1.4% slower on the A76, from the pages that have coded literals now and had raw ones before. Reads that are not in the cache are not slower.
+Against the mean of the two before, writes take 2.3% to 3.7% less time. Reads in the cache are the same on the A55 and 2.0% to 2.4% slower on the A76, from the pages that have coded literals now and had raw ones before.
+Reads that are not in the cache can't be told apart on the A76: the same code loaded twice differs by up to 9%.
 
 **The first version wrote 1% slower on the phone**, on both cores and both samples, although the same source needed 0.9% fewer instructions when built for user space. The kernel's flags made the difference:
 without position-independent code clang 9 knows the address of the literal tables as a constant, and with `lit_streams()` inlined it added the table's number to it again for every literal, 4125 instead of 3443
 instructions per page for the streams. Before, the table came through a pointer in a struct, which hid that. `lit_streams()` is `noinline` now and gets the table as an argument: 4981 instructions per page for the
 literals, 5219 before all of this. So count instructions for the phone with the kernel's flags, `-fno-pic -fno-PIE -mcmodel=large -fno-builtin`, not only with its compiler. x86-64 with gcc has the same count either way.
 
-**`__builtin_memset()` for the 16 bytes that stand for the reference bytes at the start of a page** came after the table above. The phone's kernel is built with `-fno-builtin`, so a plain `memset()` of 16 bytes is a call there. It runs only for a
+**`__builtin_memset()` for the 16 bytes that stand for the reference bytes at the start of a page** is what makes the writes faster. The phone's kernel is built with `-fno-builtin`, so a plain `memset()` of 16 bytes is a call there. It runs only for a
 sequence that starts in the first 8 bytes of the page, but a call in the encoder's loop takes registers from all of them.
 With the builtin a page takes 42 563 instead of 44 027 instructions to compress on arm64 (clang 9, the kernel's flags, p3), on x86-64 the same as before. The same blocks. In the Mi 9T's kernel, same setup, a run of its own:
 
