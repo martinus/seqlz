@@ -109,20 +109,20 @@ def items(block):
 
     def copy(k, last_sequence):
         nonlocal used
-        q, x = len(out), last if last % 8 == 0 else 8
+        q = len(out)
         for i in range(k):
-            b, p = lits[used + i], len(out)
-            if e and q < 8 and p < q + 16:
+            b, x = lits[used + i], seqlz_ref.delta_dist(q, len(out), last) if e else 0
+            if e and not x:
                 c["deltas: a literal as it is, its sequence starts before byte 8"] += 1
             elif e:
-                if from_match[p - x]:
+                if from_match[-x]:
                     c["deltas: out[p - x] a byte of a match"] += 1
                 if last_sequence:
                     c["deltas: in the last sequence"] += 1
                 if q < 8:
                     c["deltas: one in a sequence that starts before byte 8"] += 1
                 c[f"deltas: to {'the byte 8 before' if last % 8 else 'last 8' if last == 8 else 'a last above 8'}"] += 1
-                b ^= out[p - x]
+                b ^= out[-x]
             out.append(b)
             from_match.append(False)
         used += k

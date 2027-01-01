@@ -105,9 +105,9 @@ F:	scripts/gen-seqlz-lengths.py
 ZRAM_RST = "Documentation/admin-guide/blockdev/zram.rst"
 ZRAM_DOC = """seqlz (CONFIG_ZRAM_BACKEND_SEQLZ) is for 4 KiB pages only. It supports
 `level` 1 to 3, but no dictionary. Level 1 stores the literals as they are,
-level 2, the default, Huffman codes them, and level 3 can also store them as
-differences to earlier bytes and code them with a table of the page's own. Each
-level stores pages in less memory than the one before and takes more time::
+level 2, the default, Huffman codes them, or their exclusive or with an earlier
+byte, and level 3 can also do that with a table of the page's own. Each level
+stores pages in less memory than the one before and takes more time::
 
 	echo "algo=seqlz level=1" > /sys/block/zram0/algorithm_params
 
@@ -123,7 +123,8 @@ COUNTS_HEAD = [
         "seqlz's matcher."),
     (2, "The literal tables by k-means over the 963 723 pages with more than 64 literals."),
     (1, "token, ll and ml: how often each symbol occurred, by number."),
-    (2, "lit: the pages of a literal table, then how often each byte occurred as a literal on them."),
+    (2, "lit: the pages of a literal table, then how often each byte occurred as a literal on "
+        "them, or as a literal's delta on the pages coded with deltas."),
     (3, "own: how often each symbol occurred in the pages' own literal tables at level 3."),
 ]
 

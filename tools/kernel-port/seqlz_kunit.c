@@ -362,7 +362,7 @@ static void seqlz_test_delta_distances(struct kunit *test)
 	unsigned int p, r;
 	struct rnd_state rng;
 	struct bufs b;
-	int len, level;
+	int level;
 
 	get_bufs(test, &b);
 	prandom_seed_state(&rng, 240);
@@ -371,16 +371,11 @@ static void seqlz_test_delta_distances(struct kunit *test)
 			make_records(&rng, b.block, p, runs[r][0], runs[r][1]);
 			for (level = SEQLZ_LEVEL_CODED; level <= SEQLZ_LEVEL_MAX;
 			     level++) {
-				len = seqlz_compress(b.block, b.c,
-						     SEQLZ_COMPRESS_BOUND,
-						     b.cmem, level);
-				KUNIT_ASSERT_GT(test, len, 0);
-				KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len),
+				KUNIT_ASSERT_GT(test,
+						compress_into(&b,
+							      SEQLZ_COMPRESS_BOUND,
+							      level),
 						0);
-				KUNIT_ASSERT_MEMEQ_MSG(test, b.out, b.block,
-						       SEQLZ_BLOCK_SIZE,
-						       "p %u gap %u", p,
-						       runs[r][0]);
 				if (p % 8 == 0)
 					KUNIT_EXPECT_TRUE_MSG(
 						test, lits_delta(b.c),
@@ -402,7 +397,7 @@ static void seqlz_test_delta_room(struct kunit *test)
 	unsigned int ll, k;
 	struct rnd_state rng;
 	struct bufs b;
-	int len, level;
+	int level;
 
 	get_bufs(test, &b);
 	prandom_seed_state(&rng, 241);
@@ -413,20 +408,19 @@ static void seqlz_test_delta_room(struct kunit *test)
 			       b.block + prandom_u32_state(&rng) % (k - 5), 5);
 		for (level = SEQLZ_LEVEL_MIN; level <= SEQLZ_LEVEL_MAX;
 		     level++) {
-			len = seqlz_compress(b.block, b.c, SEQLZ_COMPRESS_BOUND,
-					     b.cmem, level);
-			KUNIT_ASSERT_GT(test, len, 0);
-			expect_block(&b, b.c, len, b.block);
+			KUNIT_ASSERT_GT(test,
+					compress_into(&b, SEQLZ_COMPRESS_BOUND,
+						      level),
+					0);
 		}
 	}
 	prandom_bytes_state(&rng, b.block, SEQLZ_BLOCK_SIZE);
 	for (k = 16; k < SEQLZ_BLOCK_SIZE; k += 7)
 		b.block[k] = b.block[k - 8];
 	for (level = SEQLZ_LEVEL_CODED; level <= SEQLZ_LEVEL_MAX; level++) {
-		len = seqlz_compress(b.block, b.c, SEQLZ_COMPRESS_BOUND, b.cmem,
-				     level);
-		KUNIT_ASSERT_EQ(test, len, SEQLZ_HEADER + SEQLZ_BLOCK_SIZE);
-		expect_block(&b, b.c, len, b.block);
+		KUNIT_ASSERT_EQ(test,
+				compress_into(&b, SEQLZ_COMPRESS_BOUND, level),
+				SEQLZ_HEADER + SEQLZ_BLOCK_SIZE);
 	}
 }
 

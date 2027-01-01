@@ -226,8 +226,7 @@ static __always_inline void
 undelta_literals(u8 *d, unsigned int at, unsigned int nl, unsigned long last)
 {
 	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
-	/* in the block's first 8 bytes, the first 16 are no deltas */
-	unsigned int k = at >= 8U ? 0 : 16U;
+	unsigned int k = at >= SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;
 
 	for (; k + 8U <= nl; k += 8)
 		undelta8(d + k, d + k, dist);
@@ -244,7 +243,7 @@ copy_undelta_fast(u8 *d, const u8 *lit, unsigned int at, unsigned long last)
 {
 	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
 
-	if (at < 8U) {
+	if (at < SEQLZ_DELTA_FROM) {
 		copy16(d, lit);
 	} else {
 		undelta8(d, lit, dist);

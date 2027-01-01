@@ -19,26 +19,17 @@ static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
 				   unsigned int level)
 {
 	struct seqlz_encoder e;
-	u8 *out;
 
 	/*
 	 * Less room is no room for a block: p - lit in encode_seq() would
-	 * start below 0. Checked in each caller, not once in
-	 * seqlz_compress_block(): there it made the matcher's code slower.
+	 * start below 0. Checked here, not in seqlz_compress_block(): there it
+	 * made the matcher's code slower.
 	 */
 	if (dst_cap < SEQLZ_HEADER + ENC_ROOM)
 		return 0;
 	encoder_init(&e, dst, dst_cap, src + SEQLZ_BLOCK_SIZE);
 	seqlz_match_block(st->table, src, false, &e);
-	if (encoder_failed(&e))
-		return 0;
-#if SEQLZ_LEVELS >= 2
-	if (level >= SEQLZ_LEVEL_CODED)
-		out = code_literals(dst, e.lit, NULL, st, level);
-	else
-#endif
-		out = raw_literals(dst, e.lit);
-	return encoder_finish(&e, dst, dst_cap, out);
+	return encoder_finish_block(&e, dst, dst_cap, st, level);
 }
 
 #if SEQLZ_LEVELS >= 2
@@ -46,7 +37,7 @@ static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
  * The block compressor of the levels with coded literals, for a dst of
  * SEQLZ_COMPRESS_BOUND bytes, where every block fits: the same matcher, and the
  * bytes that the literals' deltas are to, ENC_REF_AT behind the literals. Not
- * inlined: the code of the other levels stays as it is.
+ * inlined: level 1's code stays as it is.
  */
 static noinline unsigned int compress_refs(struct seqlz_state *st,
 					   const u8 *src, u8 *dst,

@@ -1230,9 +1230,8 @@ std::vector<std::vector<std::pair<unsigned, unsigned char>>> canonical_codes(uns
     return by_length;
 }
 
-// In a page with coded literals (docs/format.md): the width of its stream sizes, the bytes that say which
-// delta its literals are (1 with deltas, in byte 3), the length of its header, and the size of literal stream
-// st, width bits from bit st * width of the bytes behind those.
+// In a page with coded literals (docs/format.md): the width of its stream sizes, the length of its
+// header, and the size of literal stream st, width bits from bit st * width of the bytes from byte 3 on.
 unsigned size_width(std::vector<unsigned char> const& c) {
     return SEQLZ_SIZE_BITS_MIN + ((c[2] >> SEQLZ_LIT_WIDTH_AT) & 7U);
 }
@@ -1739,7 +1738,19 @@ std::vector<unsigned char> delta_page(std::mt19937_64& rng, delta_kind kind) {
     return page;
 }
 
-// page compressed at level, decompressed again with canary bytes around it
+// c has to decompress to page, and nothing may be written behind it
+void expect_page(std::vector<unsigned char> const& c, std::vector<unsigned char> const& page) {
+    constexpr unsigned char canary = 0x5a;
+    auto out = std::vector<unsigned char>(page_size + 16, canary);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
+    REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
+    CHECK(std::equal(page.begin(), page.end(), out.begin()));
+    CHECK(std::all_of(out.begin() + page_size, out.end(), [](unsigned char b) {
+        return b == canary;
+    }));
+}
+
+// page compressed at level, with canary bytes behind dst_cap, and decompressed again
 std::vector<unsigned char> compress_back(seqlz_state& st,
                                          std::vector<unsigned char> const& page,
                                          unsigned level,
@@ -1752,13 +1763,7 @@ std::vector<unsigned char> compress_back(seqlz_state& st,
         return b == canary;
     }));
     c.resize(len);
-    auto out = std::vector<unsigned char>(page_size + 16, canary);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
-    CHECK(std::equal(page.begin(), page.end(), out.begin()));
-    CHECK(std::all_of(out.begin() + page_size, out.end(), [](unsigned char b) {
-        return b == canary;
-    }));
+    expect_page(c, page);
     return c;
 }
 
@@ -1825,8 +1830,6 @@ TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone
     // with and without that room. The page comes back, and the bytes after it stay as they were.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(97);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    constexpr unsigned char canary = 0x5a;
     constexpr unsigned off = 64;
     auto deltas = 0;
     auto rounds = 0;
@@ -1853,12 +1856,7 @@ TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone
             REQUIRE(!c.empty());
             deltas += lit_deltas(c);
             ++rounds;
-            auto out = std::vector<unsigned char>(page_size + 16, canary);
-            REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
-            CHECK(std::equal(page.begin(), page.end(), out.begin()));
-            CHECK(std::all_of(out.begin() + page_size, out.end(), [](unsigned char b) {
-                return b == canary;
-            }));
+            expect_page(c, page);
         }
     }
     CHECK(deltas == rounds);
@@ -1920,10 +1918,7 @@ TEST_CASE("seqlz: the bytes the deltas are to stay below the bitstream, also wit
                 compress_back(*st, page, level);
                 auto const c = encode_page(*st, page, seq, level, true);
                 REQUIRE(!c.empty());
-                auto out = std::vector<unsigned char>(page_size);
-                auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-                REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
-                CHECK(out == page);
+                expect_page(c, page);
             }
         }
     }
@@ -1952,10 +1947,7 @@ TEST_CASE("seqlz: pages with about as many literals as have room for the bytes t
         auto const c = encode_page(*st, page, seq, 2, true);
         REQUIRE(lit_deltas(c));
         CHECK(((c[0] | c[1] << 8) & 0x7fff) == static_cast<int>(n <= 3824 ? n : page_size));
-        auto out = std::vector<unsigned char>(page_size);
-        auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-        REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
-        CHECK(out == page);
+        expect_page(c, page);
     }
 }
 

@@ -7,7 +7,6 @@
  */
 #include <linux/bits.h>
 #include <linux/build_bug.h>
-#include <linux/limits.h>
 #include <linux/math64.h>
 #include <linux/minmax.h>
 #include <linux/stddef.h>
@@ -189,20 +188,29 @@ static void lit_sizes(u8 *p, const unsigned int *sizes, unsigned int width)
 	}
 }
 
+/* how a block's literals are coded, for code_slots() */
+struct lit_code {
+	unsigned int n_literals;
+	const u32 *enc; /* the codes, of a fixed table or the block's own */
+	unsigned int set; /* the fixed table's number, or SEQLZ_LIT_OWN */
+	unsigned int coded_min; /* see lit_stays_raw() */
+	bool deltas; /* whether the literals are their deltas */
+	const u8 *desc; /* the description of a table of the block's own */
+	unsigned int n_desc; /* its bytes, 0 with a fixed table */
+};
+
 /* coded literals must save 1/16 of the literals, a shift of 4 */
 #define LIT_SAVES_SHIFT 4
 
 /*
- * Whether the literals stay raw: the coded ones, with coded_min bytes and
- * margin more, must save 1/16 of the literals.
+ * Whether the literals stay raw: coded in so many bytes, with c->coded_min and
+ * margin more, they must save 1/16 of the literals.
  */
-static __always_inline bool lit_stays_raw(unsigned int n_literals,
-					  unsigned int coded,
-					  unsigned int coded_min,
-					  unsigned int margin)
+static __always_inline bool
+lit_stays_raw(const struct lit_code *c, unsigned int coded, unsigned int margin)
 {
-	return coded + coded_min >=
-	       n_literals - (n_literals >> LIT_SAVES_SHIFT) + margin;
+	return coded + c->coded_min >=
+	       c->n_literals - (c->n_literals >> LIT_SAVES_SHIFT) + margin;
 }
 
 /*
@@ -248,17 +256,6 @@ static unsigned int size_width(const unsigned int *sizes)
 	return 32U - (unsigned int)__builtin_clz(all);
 }
 
-/* how a block's literals are coded, for code_slots() */
-struct lit_code {
-	unsigned int n_literals;
-	const u32 *enc; /* the codes, of a fixed table or the block's own */
-	unsigned int set; /* the fixed table's number, or SEQLZ_LIT_OWN */
-	unsigned int coded_min; /* see lit_stays_raw() */
-	bool deltas; /* whether the literals are their deltas */
-	const u8 *desc; /* the description of a table of the block's own */
-	unsigned int n_desc; /* its bytes, 0 with a fixed table */
-};
-
 /*
  * Picks the fixed table that codes the literals in the fewest bits, or their
  * deltas, to the bytes at refs, if there are any and that saves
@@ -271,7 +268,7 @@ pick_table(const u8 *literals, const u8 *refs, unsigned int n_literals,
 {
 	/* the sampled bits of the literals and of their deltas, see lit_best_set() */
 	u64 even = 0, odd = 0, deven = 0, dodd = 0;
-	unsigned int k, j, set, bits, coded;
+	unsigned int k, j, set, bits, coded, delta_coded;
 
 	for (k = 0; k < n_literals; k += LIT_COST_RUN * step) {
 		unsigned int end = min(n_literals, k + LIT_COST_RUN * step);
@@ -291,12 +288,12 @@ pick_table(const u8 *literals, const u8 *refs, unsigned int n_literals,
 	if (!refs)
 		return coded;
 	set = lit_best_set(deven, dodd, &bits);
-	bits = (bits * step + 7U) / 8U;
-	if (bits + SEQLZ_DELTA_SAVES >= coded)
+	delta_coded = (bits * step + 7U) / 8U;
+	if (delta_coded + SEQLZ_DELTA_SAVES >= coded)
 		return coded;
 	c->set = set;
 	c->deltas = true;
-	return bits;
+	return delta_coded;
 }
 
 /* writes the n deltas of the literals to the bytes at refs, up to 7 more */
@@ -340,7 +337,7 @@ static noinline u8 *code_slots(u8 *d, const u8 *literals, u8 *slots,
 		sizes[j] = (unsigned int)(ends[j] - q[j]);
 		coded += sizes[j];
 	}
-	if (lit_stays_raw(n_literals, c->n_desc + coded, c->coded_min, 0))
+	if (lit_stays_raw(c, c->n_desc + coded, 0))
 		return NULL;
 	width = size_width(sizes);
 	/*
@@ -390,8 +387,7 @@ u8 *seqlz_code_literals(u8 *d, unsigned int n_literals, u8 *refs, u8 *slots)
 		pick_table(literals, refs, n_literals, LIT_SAMPLE_STEP, &c);
 
 	/* raw by the sample, with the margin: no streams */
-	if (lit_stays_raw(n_literals, coded, SEQLZ_LIT_CODED_MIN,
-			  LIT_SAMPLE_MARGIN))
+	if (lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
 		return NULL;
 	c.enc = seqlz_tables.lit[c.set].enc;
 	if (c.deltas) {
@@ -413,16 +409,16 @@ u8 *seqlz_code_page(u8 *d, const u8 *src, u8 *slots)
 	struct lit_code c = { .n_literals = SEQLZ_BLOCK_SIZE,
 			      .coded_min = SEQLZ_LIT_CODED_MIN };
 	u8 *literals = d + SEQLZ_HEADER, *out;
-	/* the first 16 are as they are, see seqlz_delta_dist() */
-	unsigned int coded = pick_table(
-		src + 16, src + 8, SEQLZ_BLOCK_SIZE - 16, LIT_SAMPLE_STEP, &c);
+	/* the literals with deltas, and the bytes those are to */
+	const u8 *in = src + SEQLZ_DELTA_PLAIN, *refs = in - 8;
+	const unsigned int n = SEQLZ_BLOCK_SIZE - SEQLZ_DELTA_PLAIN;
+	unsigned int coded = pick_table(in, refs, n, LIT_SAMPLE_STEP, &c);
 
-	if (!c.deltas || lit_stays_raw(SEQLZ_BLOCK_SIZE, coded,
-				       SEQLZ_LIT_CODED_MIN, LIT_SAMPLE_MARGIN))
+	if (!c.deltas || lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
 		return NULL;
 	c.enc = seqlz_tables.lit[c.set].enc;
-	memcpy(literals, src, 16);
-	write_deltas(literals + 16, src + 16, src + 8, SEQLZ_BLOCK_SIZE - 16);
+	memcpy(literals, src, SEQLZ_DELTA_PLAIN);
+	write_deltas(literals + SEQLZ_DELTA_PLAIN, in, refs, n);
 	out = code_slots(d, literals, slots, &c);
 	if (out)
 		return out;
@@ -455,10 +451,8 @@ static __always_inline void lit_count(const u8 *literals,
 
 /*
  * A literal table of the block's own, see SEQLZ_LIT_OWN: what the encoder needs
- * for it, in the last OWN_WORK bytes of the matcher's state.
+ * for it, struct own_work at the end of the matcher's state.
  */
-#define OWN_WORK 4096U
-#define OWN_WORK_AT (sizeof_field(struct seqlz_state, work) - OWN_WORK)
 /*
  * The room for the description. It takes at most 256 bytes, 8 bits for each of
  * the 256 byte values: a byte with a code takes a symbol of at most
@@ -517,9 +511,8 @@ struct own_work {
 	u8 desc[OWN_DESC_ROOM + 8];
 };
 
-static_assert((sizeof(struct own_work) <= OWN_WORK &&
-	       sizeof_field(struct seqlz_state, work) >= OWN_WORK),
-	      "the matcher's state holds the work of a block's own table");
+#define OWN_WORK_AT \
+	(sizeof_field(struct seqlz_state, work) - sizeof(struct own_work))
 
 /*
  * The code lengths of the n >= 2 bytes in w->bytes, of n_literals literals,
@@ -706,12 +699,12 @@ static void own_present(struct own_work *w, u64 present[4])
  * in *coded those of the description and the literals with the code, or returns
  * 0 if it does not pay: fewer than 2 different bytes, or the literals' entropy,
  * or their bits with the code and the description, say it cannot save
- * OWN_SAVES_MIN bytes against *coded, or that the literals would stay raw with
- * SEQLZ_LIT_CODED_MIN_OWN, see seqlz_code_own().
+ * OWN_SAVES_MIN bytes against *coded, or that the literals would stay raw.
  */
-static unsigned int own_code(struct own_work *w, unsigned int n_literals,
+static unsigned int own_code(struct own_work *w, const struct lit_code *c,
 			     unsigned int *coded)
 {
+	const unsigned int n_literals = c->n_literals;
 	unsigned int count[CODE_LENGTHS] = { 0 };
 	unsigned int next[CODE_LENGTHS];
 	/* the bytes with a code, and the bits of the literals with it */
@@ -752,8 +745,7 @@ static unsigned int own_code(struct own_work *w, unsigned int n_literals,
 	 */
 	entropy = n_literals * log2_256(n_literals) - sum_flogf;
 	est = entropy / (256U * 8U) + n * OWN_DESC_BYTES_PER_CODE_256 / 256U;
-	if (est + OWN_EST_SAVES_MIN > *coded ||
-	    lit_stays_raw(n_literals, est, SEQLZ_LIT_CODED_MIN_OWN, 0))
+	if (est + OWN_EST_SAVES_MIN > *coded || lit_stays_raw(c, est, 0))
 		return 0;
 	own_lengths(w, n, n_literals);
 
@@ -822,7 +814,7 @@ u8 *seqlz_code_own(u8 *d, unsigned int n_literals, u8 *refs,
 	if (n_literals >= OWN_LITERALS_MIN) {
 		memset(own->freq, 0, sizeof(own->freq));
 		lit_count(literals, n_literals, own->freq);
-		c.n_desc = own_code(own, n_literals, &coded);
+		c.n_desc = own_code(own, &c, &coded);
 		if (c.n_desc) {
 			c.set = SEQLZ_LIT_OWN;
 			c.enc = own->enc;
@@ -830,8 +822,7 @@ u8 *seqlz_code_own(u8 *d, unsigned int n_literals, u8 *refs,
 		}
 	}
 	/* raw by the sample, with the margin: no streams */
-	if (lit_stays_raw(n_literals, coded, SEQLZ_LIT_CODED_MIN_OWN,
-			  LIT_SAMPLE_MARGIN))
+	if (lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
 		return NULL;
 	return code_slots(d, literals, st->slots, &c);
 }

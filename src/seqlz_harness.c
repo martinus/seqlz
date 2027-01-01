@@ -117,26 +117,14 @@ unsigned int seqlz_encode(struct seqlz_state *st,
 	for (i = 0; i < n; i++) {
 		unsigned int ml = i + 1 == n ? 0U : seq[i].match;
 
-		/* two calls: encode_seq() takes a constant */
-		if (refs)
-			encode_seq(&e, in, seq[i].literals, ml, seq[i].offset,
-				   true);
-		else
-			encode_seq(&e, in, seq[i].literals, ml, seq[i].offset,
-				   false);
+		encode_seq(&e, in, seq[i].literals, ml, seq[i].offset, refs);
 		in += seq[i].literals + (refs ? ml : 0U);
 	}
-	if (encoder_failed(&e))
-		return 0;
 #if SEQLZ_LEVELS >= 2
 	if (!st)
 		st = &no_state;
 	if (refs)
 		return encoder_finish_refs(&e, block, dst, st, level);
-	if (level >= SEQLZ_LEVEL_CODED)
-		return encoder_finish(&e, dst, dst_cap,
-				      code_literals(dst, e.lit, NULL, st,
-						    level));
 #endif
-	return encoder_finish(&e, dst, dst_cap, raw_literals(dst, e.lit));
+	return encoder_finish_block(&e, dst, dst_cap, st, level);
 }

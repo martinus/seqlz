@@ -37,8 +37,10 @@ struct seqlz_encoder {
  * was: the first moves it down by at most 7 bytes (at most 58 bits, see the
  * accumulator below), the second writes 8 bytes below that. 16 + 15 bytes fit
  * into ENC_ROOM. Before each sequence, encode_seq() checks that its literals
- * and ENC_ROOM bytes more are free between the literals and the bitstream. A
- * block that does not fit stops writing there, see encoder_failed().
+ * and ENC_ROOM bytes more are free between the literals and the bitstream,
+ * except with deltas: those are only written in two blocks of dst, which are
+ * always room enough, see ENC_BITSTREAM_MAX. A block that does not fit stops
+ * writing there, see encoder_failed().
  */
 #define ENC_ROOM 32U
 
@@ -195,9 +197,10 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 
 	/*
 	 * The block does not fit: no more writes. With p at lit, every later
-	 * sequence ends here too, and encoder_failed() sees it.
+	 * sequence ends here too, and encoder_failed() sees it. Never with
+	 * deltas, see ENC_ROOM.
 	 */
-	if ((unsigned long)(e->p - e->lit) < ll + ENC_ROOM) {
+	if (!with_deltas && (unsigned long)(e->p - e->lit) < ll + ENC_ROOM) {
 		e->p = e->lit;
 		return;
 	}
@@ -210,7 +213,8 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 		__builtin_memcpy(e->lit, in, 16);
 #if SEQLZ_LEVELS >= 2
 		if (with_deltas) {
-			if (e->src_end - in <= SEQLZ_BLOCK_SIZE - 8)
+			if (e->src_end - in <=
+			    SEQLZ_BLOCK_SIZE - SEQLZ_DELTA_FROM)
 				__builtin_memcpy(e->lit + ENC_REF_AT, ref, 16);
 			else
 				memset(e->lit + ENC_REF_AT, 0, 16);
@@ -374,5 +378,26 @@ static __always_inline unsigned int encoder_finish_refs(struct seqlz_encoder *e,
 	return encoder_finish(e, d, SEQLZ_COMPRESS_BOUND, out);
 }
 #endif
+
+/*
+ * Finishes the block in d, dst_cap bytes, without deltas. Returns its length, or
+ * 0 if it did not fit.
+ */
+static __always_inline unsigned int
+encoder_finish_block(struct seqlz_encoder *e, u8 *d, unsigned int dst_cap,
+		     struct seqlz_state *st, unsigned int level)
+{
+	u8 *out;
+
+	if (encoder_failed(e))
+		return 0;
+#if SEQLZ_LEVELS >= 2
+	if (level >= SEQLZ_LEVEL_CODED)
+		out = code_literals(d, e->lit, NULL, st, level);
+	else
+#endif
+		out = raw_literals(d, e->lit);
+	return encoder_finish(e, d, dst_cap, out);
+}
 
 #endif

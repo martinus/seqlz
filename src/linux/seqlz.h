@@ -79,7 +79,8 @@
  * another @level. With less room, -E2BIG can also come for a block that would
  * fit: the compressor needs up to 32 bytes beyond the block while it writes it,
  * and at levels 2 and 3 room for the block with raw literals, which it writes
- * first.
+ * first. These levels also code deltas only with SEQLZ_COMPRESS_BOUND bytes:
+ * with less, a block can take more bytes.
  */
 int seqlz_compress(const void *src, void *dst, unsigned int dst_len,
 		   void *wrkmem, int level);

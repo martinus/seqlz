@@ -15,7 +15,8 @@
 # "ml", each followed by the number of symbols and how often each occurred.
 #if SEQLZ_LEVELS >= 2
 # Then 8 times "lit", each followed by 257 and the number of pages that literal
-# table codes, then how often each byte occurred as a literal on them.
+# table codes, then how often each byte occurred as a literal on them, or as a
+# literal's delta on the pages coded with deltas.
 #endif
 #if SEQLZ_LEVELS >= 3
 # Then "own", followed by 19 and how often each symbol of the description of a

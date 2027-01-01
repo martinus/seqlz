@@ -75,13 +75,13 @@ def count(block):
 
     def copy(k):
         nonlocal used
-        q, x = len(out), last if last % 8 == 0 else 8
+        q = len(out)
         for i in range(k):
-            b, p = lits[used + i], len(out)
-            if e and not (q < 8 and p < q + 16):
+            b, x = lits[used + i], seqlz_ref.delta_dist(q, len(out), last) if e else 0
+            if x:
                 c["delta_literals"] += 1
                 c["delta_zero"] += b == 0
-                b ^= out[p - x]
+                b ^= out[-x]
                 c["delta_zero_without"] += b == 0
             out.append(b)
             c["literals"] += 1

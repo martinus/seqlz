@@ -196,8 +196,8 @@ static_assert((SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN == 7U &&
 /*
  * With bit 7 of byte 2 set, each literal was coded as its delta, the exclusive
  * or with the byte seqlz_delta_dist() before it in the block. Where a
- * sequence's literals start in the block's first 8 bytes, the first 16 of them
- * are coded as they are.
+ * sequence's literals start before byte SEQLZ_DELTA_FROM of the block, the
+ * first SEQLZ_DELTA_PLAIN of them are coded as they are.
  *
  * The distance is the offset of the sequence before, if that is a multiple of
  * 8, else 8: a literal after a match differs little from the byte the match
@@ -206,6 +206,8 @@ static_assert((SEQLZ_SIZE_BITS_MAX - SEQLZ_SIZE_BITS_MIN == 7U &&
  * made and undone at a time. An offset is never 0: last is 1 at the block's
  * start, and the decoder refuses a match with offset 0.
  */
+#define SEQLZ_DELTA_FROM 8U
+#define SEQLZ_DELTA_PLAIN 16U
 static inline unsigned int seqlz_delta_dist(unsigned int last)
 {
 	/* a mask, not ?:, which gcc makes a branch: it is hard to predict */

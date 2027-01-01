@@ -135,6 +135,14 @@ def own_table(block, at, own_codes):
     return canonical(lengths, 10), d
 
 
+def delta_dist(q, p, last):
+    """how far before byte p the byte is that its literal's delta is to, in a sequence that starts at byte q,
+    or 0 for a literal as it is"""
+    if q < 8 and p < q + 16:
+        return 0
+    return last if last % 8 == 0 else 8
+
+
 def decode(block, tables):
     tok_codes, ll_codes, ml_codes, lit_codes, own_codes = tables
     size = 1 << P
@@ -184,12 +192,9 @@ def decode(block, tables):
         """the next k literals to out, deltas undone as "Literals as deltas" says"""
         nonlocal used
         q = len(out)
-        x = last if last % 8 == 0 else 8
         for i in range(k):
-            b, p = lits[used + i], len(out)
-            if e and not (q < 8 and p < q + 16):
-                b ^= out[p - x]
-            out.append(b)
+            b, x = lits[used + i], delta_dist(q, len(out), last) if e else 0
+            out.append(b ^ out[-x] if x else b)
         used += k
 
     while n - used != size - len(out):

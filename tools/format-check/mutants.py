@@ -55,11 +55,11 @@ MUTANTS = [
     ("the last offset starts at 0", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 0;"),
     ("the last offset starts at 2", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 2;"),
     ("15 literals as they are at the block's start, not 16", "deltas", D,
-     "unsigned int k = at >= 8U ? 0 : 16U;", "unsigned int k = at >= 8U ? 0 : 15U;"),
+     "unsigned int k = at >= SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;", "unsigned int k = at >= SEQLZ_DELTA_FROM ? 0 : 15U;"),
     ("slow path: no delta for 16 literals from byte 8 on", "deltas", D,
-     "unsigned int k = at >= 8U ? 0 : 16U;", "unsigned int k = at > 8U ? 0 : 16U;"),
-    ("fast path: no delta for 16 literals from byte 8 on", "deltas", D, "\tif (at < 8U) {", "\tif (at <= 8U) {"),
-    ("fast path: a delta from byte 7 on", "deltas", D, "\tif (at < 8U) {", "\tif (at < 7U) {"),
+     "unsigned int k = at >= SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;", "unsigned int k = at > SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;"),
+    ("fast path: no delta for 16 literals from byte 8 on", "deltas", D, "\tif (at < SEQLZ_DELTA_FROM) {", "\tif (at <= SEQLZ_DELTA_FROM) {"),
+    ("fast path: a delta from byte 7 on", "deltas", D, "\tif (at < SEQLZ_DELTA_FROM) {", "\tif (at < 7U) {"),
     ("a last offset of 4 taken as the distance", "deltas", F, "far = !(last & 7U);", "far = !(last & 3U);"),
     ("a delta's distance always 8", "deltas", F, "far = !(last & 7U);", "far = !(last | 1U);"),
     ("8 deltas added, not exclusive or", "deltas", D,
@@ -149,10 +149,10 @@ class Copy:
         return ok
 
     def failed(self):
-        """the names of the checks that fail, or run for 15 minutes, as a mutant can loop forever"""
+        """the names of the checks that fail, or run for a minute, as a mutant can loop forever"""
         failed = []
         for cmd in self.checks:
-            code = run(cmd, self.src, self.log, timeout=900)
+            code = run(cmd, self.src, self.log, timeout=60)
             if code != 0:
                 failed.append(Path(cmd[0]).name + (" (timed out)" if code is None else ""))
         return failed

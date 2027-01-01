@@ -391,33 +391,22 @@ int main(int argc, char** argv) {
                 continue;
             }
             auto const sequences = std::span(buffer.data(), seqlz_find(state.get(), src.data(), buffer.data(), 2));
-            // the literal bytes and their deltas, for pages with coded literals
-            {
-                auto in = std::size_t{0};
-                auto h = lit_page{};
-                auto n = std::size_t{0};
-                auto last = 1U;
-                for (auto const& s : sequences) {
-                    auto const dist = seqlz_delta_dist(last);
-                    // in the block's first 8 bytes, the first 16 literals are no deltas
-                    auto const plain = in < 8 ? std::size_t{16} : std::size_t{0};
-                    for (std::size_t k = 0; k < s.literals; ++k) {
-                        auto const x = static_cast<unsigned char>(src[in + k]);
-                        ++h[0][x];
-                        ++h[1][k < plain ? x : x ^ static_cast<unsigned char>(src[in + k - dist])];
-                    }
-                    n += s.literals;
-                    in += s.literals + s.match;
-                    last = s.offset;
-                }
-                if (n > 64) {
-                    page_lits.push_back(h);
-                }
-            }
-            // the same symbols and the same repeat offset as seqlz_encode()
+            // the same symbols, deltas and repeat offset as seqlz_encode()
+            auto in = std::size_t{0};
+            auto h = lit_page{}; // the literal bytes and their deltas
+            auto n = std::size_t{0};
             auto last = 1U;
             auto extra = 0U;
             for (auto const& s : sequences) {
+                auto const dist = seqlz_delta_dist(last);
+                auto const plain = std::size_t{in < SEQLZ_DELTA_FROM ? SEQLZ_DELTA_PLAIN : 0U};
+                for (std::size_t k = 0; k < s.literals; ++k) {
+                    auto const x = static_cast<unsigned char>(src[in + k]);
+                    ++h[0][x];
+                    ++h[1][k < plain ? x : x ^ static_cast<unsigned char>(src[in + k - dist])];
+                }
+                n += s.literals;
+                in += s.literals + s.match;
                 // the last sequence, without a match, has no token and no length value
                 if (s.match == 0) {
                     continue;
@@ -431,6 +420,10 @@ int main(int argc, char** argv) {
                     counts.ml[seqlz_len_symbol(s.match - 4U - SEQLZ_ML_CAP, &extra)] += 1;
                 }
                 last = s.offset;
+            }
+            // for pages with coded literals
+            if (n > 64) {
+                page_lits.push_back(h);
             }
         }
         auto const what = "trained on " + std::to_string(pages) + " pages of " + base;
