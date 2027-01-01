@@ -51,7 +51,7 @@ extern const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS];
  * @st: the matcher's state
  * @src: the block, SEQLZ_BLOCK_SIZE bytes
  * @seq: room for SEQLZ_MAX_SEQUENCES sequences
- * @level: a level of seqlz_compress_block(); all of them find the same sequences
+ * @level: a level of seqlz_compress_block(); all find the same sequences
  *
  * For tests and tools. The last sequence has no match; the literals are the
  * bytes of the block no match covers.
@@ -69,8 +69,8 @@ unsigned int seqlz_find(struct seqlz_state *st, const void *src,
  * @n: how many
  * @literals: the literals of all sequences, one after the other
  * @n_literals: how many
- * @block: the block the sequences describe, for the deltas of SEQLZ_LEVEL_OWN,
- *        or NULL: then the literals are not coded as deltas
+ * @block: the block the sequences describe, for the literals' deltas, or NULL:
+ *        then the literals are not coded as deltas
  * @dst: where the compressed block goes
  * @dst_cap: the bytes at @dst
  * @level: what to do with the literals, as seqlz_compress_block() at that level
@@ -106,10 +106,9 @@ unsigned int seqlz_encode(struct seqlz_state *st,
  * can happen up to 32 bytes before @dst_cap is full.
  * The block is written with raw literals first, so it has to fit that way; the
  * coded literals then go over the raw ones. Meanwhile the coded ones are in
- * @st, and with deltas at SEQLZ_LEVEL_OWN also in @dst behind the block. Deltas
- * need that room, and 6 bytes per sequence with literals before; without it the
- * block is written without them. The same bytes as seqlz_encode() for the
- * sequences of seqlz_find() and @src, at the same level.
+ * @st. Literals are coded as deltas only with all of SEQLZ_COMPRESS_BOUND, as
+ * the bytes that the deltas are to are in @dst behind them. The same bytes as
+ * seqlz_encode() for the sequences of seqlz_find() and @src, at the same level.
  *
  * Return: the length of the compressed block, or 0 if it does not fit into
  * @dst_cap bytes, or @level is not one.

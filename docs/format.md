@@ -10,9 +10,9 @@ in the book [seqlz, line by line](https://martin.ankerl.com/seqlz/), the result 
 [why.md](why.md).
 
 `seqlz-1`, `seqlz-2` and `seqlz-3`, the levels of `seqlz_compress()`, are the same format: level 1
-always stores the literals as they are, level 2 codes them with one of 8 fixed tables where that pays,
-level 3 also with a table of the block's own, and stores them as deltas to earlier bytes of the block
-first where that pays. A decoder for one decodes all of them.
+always stores the literals as they are, level 2 codes them or their deltas to earlier bytes of the block
+with one of 8 fixed tables where that pays, level 3 also with a table of the block's own. A decoder for
+one decodes all of them.
 
 `tools/seqlz-ref/seqlz_ref.py` and `tools/seqlz-ref/seqlz_ref.c` are decoders written from this
 file, slow on purpose, and checked against `seqlz_decompress()`, see
@@ -26,17 +26,16 @@ copy" have text only for that copy.
 seqlz compresses one block, for zram a memory page, into one compressed block. This document describes the
 bytes, so that a decoder can be written from it alone, and it says which compressed blocks are valid.
 
-At level 1 the compressor stores the literals as they are, at level 2 it codes them with one of 8 fixed
-tables where that pays, at level 3 also with a table of the block's own, and stores them as deltas to
-earlier bytes of the block first where that pays. It is one format, and the
-decoder decodes all of them.
+At level 1 the compressor stores the literals as they are, at level 2 it codes them or their deltas to
+earlier bytes of the block with one of 8 fixed tables where that pays, at level 3 also with a table of the
+block's own. It is one format, and the decoder decodes all of them.
 -->
 
 <!-- not in the kernel's copy -->
 ## Status
 
 > [!IMPORTANT]
-> This is the format of 31st December 2026 for 4 KiB pages, and nobody uses it yet. Until seqlz has users
+> This is the format of 1st January 2027 for 4 KiB pages, and nobody uses it yet. Until seqlz has users
 > it may still change, the tables included, and such a change updates this file: its rules, the hashes
 > of the tables and the example. Once seqlz is in a kernel, zram's pages still live only as long as the
 > kernel that wrote them, so a change needs no new name in zram, see
@@ -108,18 +107,17 @@ layouts.
 | offset | size | content |
 | --- | --- | --- |
 | 0 | 2 | `h`, which is `0x8000 + n` |
-| 2 | 1 | `t`: `code = t & 15` is how the literals are coded, `w = 5 + ((t >> 4) & 7)` the bits of each stream size, `e = t >> 7` whether they are deltas |
-| 3 | `e` | with `e = 1` the byte `dt`, which delta the literals are, see [Literals as deltas](#literals-as-deltas), else nothing |
-| `3 + e` | `w` | `s[0]` to `s[7]`, the size of each literal stream, `w` bits each |
-| `3 + w + e` | `d` | with `code = 8` the block's own literal table, see [A block's own literal table](#a-blocks-own-literal-table), else nothing, `d = 0` |
-| `3 + w + e + d` | `s[0] + ... + s[7]` | the 8 literal streams, one after the other |
-| `3 + w + e + d + s[0] + ... + s[7]` | up to `len` | `B`, the bitstream of the sequences |
+| 2 | 1 | `t`: `code = t & 15` is how the literals are coded, `w = 5 + ((t >> 4) & 7)` the bits of each stream size, `e = t >> 7` whether the literals are deltas, see [Literals as deltas](#literals-as-deltas) |
+| 3 | `w` | `s[0]` to `s[7]`, the size of each literal stream, `w` bits each |
+| `3 + w` | `d` | with `code = 8` the block's own literal table, see [A block's own literal table](#a-blocks-own-literal-table), else nothing, `d = 0` |
+| `3 + w + d` | `s[0] + ... + s[7]` | the 8 literal streams, one after the other |
+| `3 + w + d + s[0] + ... + s[7]` | up to `len` | `B`, the bitstream of the sequences |
 
 `code` 0 to 7 is fixed literal table `code`, the 256 code lengths at bytes `256 * code` to
 `256 * code + 255` of `LIT`, see [The tables](#the-tables). `code` 8 is a table of the block's own, and
 9 to 15 are invalid.
 
-The `w` bytes from byte `3 + e` on are one number `S` of `8 * w` bits, little endian, and
+The `w` bytes from byte 3 on are one number `S` of `8 * w` bits, little endian, and
 `s[j] = (S >> (j * w)) & ((1 << w) - 1)`: 8 sizes of `w` bits fill exactly `w` bytes, so `w` counts
 both, the bits of one size and the bytes of all 8. `w` is 5 to 12, `S` has 40 to 96 bits.
 *Why:* a stream holds at most every 8th literal, of at most 10 bits, so at most `BLOCK * 10 / 64`
@@ -128,16 +126,16 @@ do, and 2 bytes each would make a block with coded literals about 9 bytes larger
 are kept for later.
 
 The coded literals are split into 8 **streams**: literal 0 goes to stream 0, literal 1 to stream 1, ...,
-literal 8 to stream 0 again. Stream `j` starts at byte `start[j] = 3 + w + e + d + s[0] + ... + s[j-1]`,
-so `start[0] = 3 + w + e + d`. *Why:* in one stream each literal's code can only be found once the one before is
+literal 8 to stream 0 again. Stream `j` starts at byte `start[j] = 3 + w + d + s[0] + ... + s[j-1]`,
+so `start[0] = 3 + w + d`. *Why:* in one stream each literal's code can only be found once the one before is
 decoded, a chain of table lookups; 8 streams are 8 chains, which a CPU works on side by side.
 
 A block is invalid if
 
 - `len < 2`, or `n > BLOCK`;
 - with raw literals `2 + n > len`;
-- with coded literals `len < 3`, which leaves no byte 2, or `len < 3 + w + e`, with `e = 1` `dt` is not
-  1, 2 or 3, `code > 8`, the block's own table is invalid, or `3 + w + e + d + s[0] + ... + s[7] > len`.
+- with coded literals `len < 3`, which leaves no byte 2, or `len < 3 + w`, `code > 8`, the block's own
+  table is invalid, or `3 + w + d + s[0] + ... + s[7] > len`.
 
 ## Prefix codes
 
@@ -202,7 +200,7 @@ codes and decode tables are built from them when the kernel is built. The counts
 token, `ll` and `ml` symbol occurred on the training pages, for each literal table, how often each
 byte occurred as a literal on the pages that table codes best, and how often each symbol of `OWN`
 occurred in the descriptions of the blocks' own tables. The pages are 1 091 983 memory pages of a desktop and a phone. They are not published, because memory pages hold keys and passwords. The counts
-can't give those back: they are sums over all pages, each literal table's over 13 547 pages or more, and
+can't give those back: they are sums over all pages, each literal table's over 11 727 pages or more, and
 they don't say which symbol came after which or on which page.
 -->
 <!-- not in the kernel's copy -->
@@ -219,7 +217,7 @@ the test `seqlz_train` checks that it gives the same tables. The kernel gets the
 The tables are counted on 1 091 983 pages: three sessions of a Xiaomi Mi 9T under memory pressure, the
 resident pages of a desktop and 200 000 pages of its zram dump of 28th September 2026. Those pages are
 not published, because memory dumps hold keys and passwords. The counts can't give those back: they are
-sums over all pages, each literal table's over 13 547 pages or more, and they don't say which symbol came
+sums over all pages, each literal table's over 11 727 pages or more, and they don't say which symbol came
 after which or on which page. `seqlz-train --corpus <pages> --counts <file>` counts other pages the same
 way.
 <!-- end -->
@@ -232,8 +230,8 @@ so that a decoder can check that it has the right ones:
 | `TOK` | `d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289` |
 | `LL` | `ce0b70bdefdad678f22ef1139cf8284c48b61f720adb007b0a28b0ad3777bf16` |
 | `ML` | `7b822c6b7f19a04fb6ff29050932af45174bba660d9e90e5023d212e60bc59b1` |
-| `LIT` | `3ce6049c8aeaabb14c1c3367cfdea5ebcc7205d10543d926f65ebfd227904abc` |
-| `OWN` | `aa8047c4dd477237393dae05266f7d365040c2fa1831a19bbdd80d37e3b9103e` |
+| `LIT` | `fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29` |
+| `OWN` | `13954dba48432099ee6eeefd396197467982818509ea44e362494aa733a0e47c` |
 
 <!-- not in the kernel's copy -->
 `tools/seqlz-ref/seqlz_ref.py` checks them. How the tables were trained is in
@@ -398,35 +396,36 @@ rules; the result is the same.
 
 ## Literals as deltas
 
-With `e = 1` each literal was stored as its delta to the byte `x` before it in the block, the literal minus
-that byte modulo 256, before it was coded, and `copy()` adds the byte back. Take a literal that `copy()`
-writes to byte `p` of the block, where `out` is the block as far as it is written, so `out[p - x]` is the
-byte `x` before it. If `p >= x`, the block stores the literal as `(literal - out[p - x]) mod 256`, and
-`copy()` writes `(stored + out[p - x]) mod 256`; if `p < x`, there is no such byte, and the literal is
-stored as it is. `x` depends on `dt`:
+With `e = 1` each literal was stored as its delta to an earlier byte of the block, the exclusive or of the
+two, before it was coded, and `copy()` undoes that. For the literals of one sequence, `q = |out|` is where
+`copy()` starts to write, and `last` the offset of the sequence before, 1 for the first. The distance `x`
+is the same for all of them: `x = last` if `last` is a multiple of 8, else `x = 8`. The literal that
+`copy()` writes to byte `p` of the block is
 
-- `dt = 1`: `x = 4`;
-- `dt = 2`: `x = 8`;
-- `dt = 3`: `x` the smallest multiple of `last` that is 4 or more, where `last` is the offset of the
-  sequence before, 1 for the first: `x = 4` for `last` 1 or 2, 6 for `last = 3`, else `last`. In
-  [Decoding](#decoding) `copy(ll)` comes before `last = off`, so a sequence's literals use the offset
-  of the sequence before, as class 0 does, and the last sequence's literals the offset of the last
-  match, 1 in a block without one.
+- the stored byte as it is, if `q < 8` and `p < q + 16`;
+- else the stored byte, exclusive or `out[p - x]`.
+
+In [Decoding](#decoding) `copy(ll)` comes before `last = off`, so a sequence's literals use the offset
+of the sequence before, as class 0 does, and the last sequence's literals the offset of the last
+match, 1 in a block without one. In a valid block `last` is never 0 and never more than `q`, or it is the
+1 of the start, so the byte `x` before `p` is always there.
 
 `out[p - x]` is any byte already written, of a match or a literal, of this sequence or an earlier one,
-as it is in the block, i.e. a literal with its delta already added back. The last sequence is no
-different. *Why:* memory pages are full of 4- and 8-byte fields, whose bytes are often those of the
-field before or differ from them by a little, as counters, sizes and addresses of objects in a row do,
+as it is in the block, i.e. a literal with its delta already undone. The last sequence is no
+different. *Why:* memory pages are full of 8-byte fields, whose bytes are often those of the
+field before or differ from them in a few bits, as counters, sizes and addresses of objects in a row do,
 and a literal after a match often differs only a little from the byte the match would have copied. As
 deltas, such literals are many zeros and few other values, which the literal tables code in fewer bits.
-With `x` at least 4, the bytes a word of 4 adds are all written before it, and a decoder can add 4 bytes
-at a time.
+With `x` at least 8, the bytes that 8 deltas are to are all written before them, so a decoder can undo 8
+at a time. It can also undo 16 for every sequence, however many literals that has. For a sequence that
+starts before byte 8 some of them would need a byte before the block, so its first 16 are stored as they
+are.
 
 ## A block's own literal table
 
-With `code = 8` the literals are coded with a table that the block brings. It starts at byte `3 + w + e`,
-right after `dt` and the sizes, and is read most significant bit first, as a literal stream: bit `i`
-of it is bit `7 - (i mod 8)` of byte `3 + w + e + i div 8`. It is a list of symbols of the table `OWN`, which say
+With `code = 8` the literals are coded with a table that the block brings. It starts at byte `3 + w`,
+right after the sizes, and is read most significant bit first, as a literal stream: bit `i`
+of it is bit `7 - (i mod 8)` of byte `3 + w + i div 8`. It is a list of symbols of the table `OWN`, which say
 the code length of each byte value with a code, in the order of the byte values, from 0 on:
 
 - symbol `l - 1`, for `l` from 1 to 10: the next byte value has a code of `l` bits;
@@ -440,9 +439,9 @@ follow from the lengths as in [Prefix codes](#prefix-codes), the byte value bein
 
 The block is invalid if the sum goes above 1, a byte value with a code is above 255, a run of byte
 values without a code goes past 255, a bit after the last symbol in its byte is not 0, or
-`3 + w + e + d > len`. A run past 255 makes the block invalid at once, the list does not go on after it.
+`3 + w + d > len`. A run past 255 makes the block invalid at once, the list does not go on after it.
 Each symbol is for at least one byte value, so a table has at most 256 symbols, and a 257th always makes
-the block invalid: the list always ends. Bits past `len` are read as 0, and `3 + w + e + d > len` then
+the block invalid: the list always ends. Bits past `len` are read as 0, and `3 + w + d > len` then
 makes the block invalid. Symbol 18 (`k = 9`), a run of 256 byte values or more, is in no valid block: a
 complete table has at least two byte values with a code. *Why:* the description is in the order of the
 byte values, so a byte value takes no bits of its own, and the long lengths, which most bytes of a
@@ -486,12 +485,12 @@ with lz4 or zstd. For reference, `seqlz_compress()` writes:
   description take at least 32 bytes less than the best fixed table, tried only where an estimate from
   the literals' entropy says it saves 80 bytes. Its code lengths are close to a Huffman code's, at
   most 10 bits;
-- at level 3, the literals as deltas or as they are, whichever takes fewer bits: it sums the code
-  lengths of every 29th literal of the block in each fixed literal table, once as it is and once as
-  the delta of each `dt`, adds 16 bits to each delta's sum, so that it has to save about 58 bytes, and
-  takes the choice with the fewest bits. When that is a delta, but the literals are then stored raw,
-  they are stored as they are. In a buffer of less than two pages without room for the deltas'
-  streams they are coded as they are.
+- at levels 2 and 3, deltas where the best table codes them in more than 12 bytes less than the literals
+  as they are, counted on the same literals. In a buffer of less than two pages there are none;
+- at levels 2 and 3, a block with more than 3824 literals without its matches: all its bytes as one run of
+  literals, as deltas, where the sample says that those code well enough, with level 2's tables, sample and
+  `m` at level 3 too. Where the sample was wrong, all its bytes as raw literals. Else its literals are as
+  above, without deltas.
 
 The compressed block fits the buffer the compressor is given, or the compressor fails. zram gives it two
 pages, which every block fits, and stores a page that does not compress well enough as it is, so that
@@ -505,8 +504,7 @@ code, also the ones it wrote back to a backing device, and no page meets a newer
 the format needs a new kernel, not a new algorithm name in zram, which would be visible to users in
 `comp_algorithm` and in the Kconfig default. Two things would change that: another user of the codec
 that keeps pages longer, or zram's pages kept across a kexec by live update (`kernel/liveupdate/`),
-which zram does not do. The values of byte 2 with a code above 8, and the values of `dt` other
-than 1 to 3, are invalid now and free for a format that has to tell itself apart.
+which zram does not do. The values of byte 2 with a code above 8 are invalid now and free for a format that has to tell itself apart.
 
 <!-- not in the kernel's copy -->
 ## How this file was checked
@@ -517,9 +515,8 @@ is the same in C, fast enough to be fuzzed: `fuzz/seqlz_diff_fuzz.c` gives any i
 `fuzz/smoke.sh` runs it for a minute in CI, `fuzz/afl.sh` for longer.
 
 `test/seqlz_ref_test.cpp` checks the example above, the compressor's blocks at every level, damaged
-blocks, blocks whose literals are deltas of each kind, and blocks made by hand for the rules that damage
-rarely reaches: the codes above 8 and the values of `dt` other than 1 to 3, a literal code outside its
-stream, a block of literals only, bits after the last sequence that are not 0, e.g. a token, which is
+blocks, blocks whose literals are deltas, and blocks made by hand for the rules that damage
+rarely reaches: the codes above 8, a literal code outside its stream, a block of literals only, bits after the last sequence that are not 0, e.g. a token, which is
 invalid, and blocks' own tables that overfill the code space, name a byte value above 255 or have bits
 after their end. `test/seqlz_rules_test.cpp` has a valid and an invalid block for each rule of the
 clean-room list of rules.
@@ -529,5 +526,7 @@ checks this file again with programs written in a clean room, by agents that nev
 November 2026 two decoders, one from this file and one from the kernel's copy, and a writer that makes
 every block this file allows, against `seqlz_decompress()` and `seqlz_ref.c`: 25 billion inputs on
 x86-64, 32-bit x86 and s390x, no difference. On the way 26 places of this file changed, none of them the
-format. [format-check-results.md](format-check-results.md) has the numbers.
+format. [format-check-results.md](format-check-results.md) has the numbers. That was the format before
+1st January 2027, when the rule for the deltas changed: the clean-room programs were changed by hand for
+it, from this file, and no new clean room has read it yet.
 <!-- end -->

@@ -261,16 +261,6 @@ static void test_invalids(void)
         check(cr_decode(in, 2, out) == -1, "coded len < 3 invalid");
     }
     {
-        /* coded, dt not 1..3 (e = 1, dt = 0) */
-        unsigned char in[16];
-        memset(in, 0, sizeof(in));
-        in[0] = 0x01;
-        in[1] = 0x80;
-        in[2] = 0x80; /* e = 1, w = 5, code = 0 */
-        in[3] = 0;    /* dt = 0 -> invalid */
-        check(cr_decode(in, 16, out) == -1, "dt = 0 invalid");
-    }
-    {
         /* coded, code = 9 > 8 */
         unsigned char in[16];
         memset(in, 0, sizeof(in));
@@ -370,80 +360,66 @@ static void test_match_too_long(void)
     check(cr_decode(in, pos, out) == -1, "match past block end invalid");
 }
 
-/* delta literals: e = 1, dt = 1 (x = 4), coded table 0.
- * Build a block of n literals only is impossible with delta alone unless
- * matches exist; instead build: 8 literals coded, then a match filling rest,
- * and verify the deltas are added back. */
+/* delta literals: e = 1, coded table 0: 24 literals, then a match that fills the
+ * rest. The sequence starts at byte 0, so the first 16 are as they are, and the
+ * other 8 are deltas to the byte 8 before, as last is 1. */
 static void test_delta_roundtrip(void)
 {
-    /* Plan: 4 literals stored as deltas with dt=1 (x=4). With |out| < 4 for
-     * the first 4 bytes, they are stored as-is. Then a match, then the rest.
-     * We make out start with 4 known bytes, then 4 delta literals that each
-     * refer 4 back. */
     unsigned char buf[256];
     unsigned char out[BLOCK];
     bitw lit[8], seq;
-    size_t s[8], pos, i, nb, stotal;
-    unsigned token1, token2;
+    size_t s[8], pos, i, nb;
     int j;
-    /* literals: 8 of them, one per stream, values chosen so bytes 0..3 are
-     * stored as-is (p<4) and bytes 4..7 are deltas to bytes 0..3. */
-    unsigned char want[8] = {10, 20, 30, 40, 15, 25, 35, 45};
-    unsigned char stored[8];
-    for (i = 0; i < 4; i++)
-        stored[i] = want[i];
-    for (i = 4; i < 8; i++)
-        stored[i] = (unsigned char)((want[i] - want[i - 4]) & 0xff);
+    unsigned char want[24], stored[24];
+    for (i = 0; i < 24; i++) {
+        want[i] = (unsigned char)(10 * i + 3);
+        stored[i] = i < 16 ? want[i] : (unsigned char)(want[i] ^ want[i - 8]);
+    }
 
     for (j = 0; j < 8; j++) {
         bw_init(&lit[j]);
-        bw_sym(&lit[j], seqlz_lit_len[0], 256, stored[j]);
+        for (i = (size_t)j; i < 24; i += 8)
+            bw_sym(&lit[j], seqlz_lit_len[0], 256, stored[i]);
         s[j] = bw_bytes(&lit[j]);
     }
 
-    /* sequence: ll=8 copies the 8 delta literals; then a match off=1 fills
-     * the remaining 4088 bytes. Need the first match off <= |out| = 8. */
-    /* token1: ll=8, mlf=31, class 2 (off read(8)) */
-    token1 = 8u | (31u << 4) | (2u << 9);
-    (void)token2;
+    /* ll = 24 (15 + 9) copies the literals, then a match with off = 1 fills the
+     * other 4072 bytes: class 2, off read(8) */
 
     bw_init(&seq);
-    bw_token(&seq, token1);
+    bw_token(&seq, 15u | (31u << 4) | (2u << 9));
     bw_bits(&seq, 1, 8);                  /* off = 1 */
-    bw_value(&seq, seqlz_ml_len, 24, 4096 - 8 - 35); /* ml = 4088 */
+    bw_value(&seq, seqlz_ll_len, 24, 24 - 15);
+    bw_value(&seq, seqlz_ml_len, 24, 4096 - 24 - 35); /* ml = 4072 */
     nb = bw_bytes(&seq);
 
-    buf[0] = 0x08;
-    buf[1] = 0x80; /* h = 0x8000 + 8, coded, n = 8 */
+    buf[0] = 24;
+    buf[1] = 0x80; /* h = 0x8000 + 24, coded, n = 24 */
     buf[2] = 0x80; /* e = 1, w = 5, code = 0 */
-    buf[3] = 1;    /* dt = 1 -> x = 4 */
     /* S: w=5 bytes, each s[j] in 5 bits little endian across 40 bits */
     {
         uint64_t S = 0;
         for (j = 0; j < 8; j++)
             S |= (uint64_t)(s[j] & 0x1f) << (j * 5);
         for (i = 0; i < 5; i++)
-            buf[4 + i] = (unsigned char)((S >> (i * 8)) & 0xff);
+            buf[3 + i] = (unsigned char)((S >> (i * 8)) & 0xff);
     }
-    pos = 9;
-    stotal = 0;
+    pos = 8;
     for (j = 0; j < 8; j++) {
         memcpy(buf + pos, lit[j].buf, s[j]);
         pos += s[j];
-        stotal += s[j];
     }
-    (void)stotal;
     memcpy(buf + pos, seq.buf, nb);
     pos += nb;
 
     int r = cr_decode(buf, pos, out);
     int ok = (r == 0);
-    for (i = 0; i < 8 && ok; i++)
+    for (i = 0; i < 24 && ok; i++)
         ok = out[i] == want[i];
-    /* the match copies byte 7 (off=1) forward */
-    for (i = 8; i < BLOCK && ok; i++)
-        ok = out[i] == want[7];
-    check(ok, "delta literals dt=1 decode with deltas added back");
+    /* the match copies byte 23 (off=1) forward */
+    for (i = 24; i < BLOCK && ok; i++)
+        ok = out[i] == want[23];
+    check(ok, "delta literals decode with the deltas undone");
 }
 
 /* a block's own literal table (code = 8): two byte values 'A','B' each a

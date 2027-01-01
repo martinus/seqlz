@@ -158,7 +158,7 @@ what was left open. Names and numbers of older entries can be from before a chan
 seqlz has three levels now, and in the end there will be one. `--level` chooses which one is measured, by default 2.
 The levels share the matcher, so a change there also changes levels 1 and 3. Measure those too, they may not get worse.
 
-The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, last time
+The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, in two minutes on 32 threads. On 31st December
 that was worth another 0.5% to 1.6%. Try it last, and measure the change without new tables first: they need a large set of training pages, and those must not be the ones you measure with.
 [format.md](format.md) is the format, [the book](https://martin.ankerl.com/seqlz/) explains every line of `src/`.
 

@@ -15,85 +15,55 @@
 #include "seqlz_match.h"
 
 static unsigned int compress_block(struct seqlz_state *st, const u8 *src,
-				   void *dst, unsigned int dst_cap)
+				   u8 *dst, unsigned int dst_cap,
+				   unsigned int level)
 {
 	struct seqlz_encoder e;
 
 	/*
 	 * Less room is no room for a block: p - lit in encode_seq() would
-	 * start below 0. Checked in each caller, not once in
-	 * seqlz_compress_block(): there it made the matcher's code slower.
+	 * start below 0. Checked here, not in seqlz_compress_block(): there it
+	 * made the matcher's code slower.
 	 */
 	if (dst_cap < SEQLZ_HEADER + ENC_ROOM)
 		return 0;
 	encoder_init(&e, dst, dst_cap, src + SEQLZ_BLOCK_SIZE);
 	seqlz_match_block(st->table, src, false, &e);
-	return encoder_finish(&e, dst, dst_cap);
+	return encoder_finish_block(&e, dst, dst_cap, st, level);
 }
 
-#if SEQLZ_LEVELS >= 3
+#if SEQLZ_LEVELS >= 2
 /*
- * The block compressor of SEQLZ_LEVEL_OWN: the same matcher, with the records
- * for the deltas, and without them if the block does not fit with them. *delta
- * gets the delta. Not inlined: the code of the other levels stays as it is.
+ * The block compressor of the levels with coded literals, for a dst of
+ * SEQLZ_COMPRESS_BOUND bytes, where every block fits: the same matcher, and the
+ * bytes that the literals' deltas are to, ENC_REF_AT behind the literals. Not
+ * inlined: level 1's code stays as it is.
  */
-static noinline unsigned int compress_own(struct seqlz_state *st, const u8 *src,
-					  void *dst, unsigned int dst_cap,
-					  unsigned int *delta)
+static noinline unsigned int compress_refs(struct seqlz_state *st,
+					   const u8 *src, u8 *dst,
+					   unsigned int level)
 {
 	struct seqlz_encoder e;
 
-	*delta = 0;
-	if (dst_cap < SEQLZ_HEADER + ENC_ROOM)
-		return 0;
-	encoder_init(&e, dst, dst_cap, src + SEQLZ_BLOCK_SIZE);
-	e.rec = dst_cap >= ENC_REC_AT + ENC_ROOM;
-	e.recs = (u8 *)dst + ENC_REC_AT;
-	/*
-	 * A block that does not fit with records is written again without:
-	 * encoder_init() clears e.rec. A loop, so the inlined matcher is there
-	 * once.
-	 */
-	for (;;) {
-		seqlz_match_block(st->table, src, true, &e);
-		if (e.p != e.lit || !e.rec)
-			break;
-		encoder_init(&e, dst, dst_cap, src + SEQLZ_BLOCK_SIZE);
-	}
-	if (e.rec)
-		*delta = seqlz_delta_literals((u8 *)dst + ENC_REC_AT, e.recs,
-					      src, st->literals);
-	return encoder_finish(&e, dst, dst_cap);
+	encoder_init(&e, dst, SEQLZ_COMPRESS_BOUND, src + SEQLZ_BLOCK_SIZE);
+	seqlz_match_block(st->table, src, true, &e);
+	return encoder_finish_refs(&e, src, dst, st, level);
 }
-#endif /* SEQLZ_LEVELS >= 3 */
+#endif
 
 unsigned int seqlz_compress_block(struct seqlz_state *st, const void *src,
 				  void *dst, unsigned int dst_cap,
 				  unsigned int level)
 {
-	unsigned int len;
-#if SEQLZ_LEVELS >= 3
-	unsigned int delta;
-#endif
-
 	if (level < 1 || level > SEQLZ_LEVEL_MAX)
 		return 0;
-	/* the bitstream is written down from the end of dst: more is no use */
-	dst_cap = min(dst_cap, SEQLZ_COMPRESS_BOUND);
-#if SEQLZ_LEVELS >= 3
-	if (level >= SEQLZ_LEVEL_OWN) {
-		len = compress_own(st, src, dst, dst_cap, &delta);
-		return len ? seqlz_code_own(dst, len, dst_cap, st, delta) : 0;
-	}
-#endif
-	len = compress_block(st, src, dst, dst_cap);
 #if SEQLZ_LEVELS >= 2
-	if (len == 0 || level < SEQLZ_LEVEL_CODED)
-		return len;
-	return seqlz_code_literals(dst, len, st->literals);
-#else
-	return len;
+	if (level >= SEQLZ_LEVEL_CODED && dst_cap >= SEQLZ_COMPRESS_BOUND)
+		return compress_refs(st, src, dst, level);
 #endif
+	/* the bitstream is written down from the end of dst: more is no use */
+	return compress_block(st, src, dst, min(dst_cap, SEQLZ_COMPRESS_BOUND),
+			      level);
 }
 
 static_assert(sizeof(struct seqlz_state) == SEQLZ_MEM_COMPRESS,

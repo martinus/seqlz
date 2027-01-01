@@ -39,7 +39,7 @@ def items(block):
     c = collections.Counter()
     tokens = (set(), set())
     h = block[0] | block[1] << 8
-    n, dt = h & 0x7FFF, 0
+    n, e = h & 0x7FFF, 0
     if n in (1, 7, 8, 9, BLOCK - 4, BLOCK):
         c[f"layout: n = {n}"] += 1
     if h & 0x8000:
@@ -49,12 +49,9 @@ def items(block):
         c[f"layout: code {code}"] += 1
         c[f"layout: w {w}"] += 1
         c[f"layout: e {e}"] += 1
-        if e:
-            dt = block[3]
-            c[f"layout: dt {dt}"] += 1
         d = 0
         if code == 8:
-            at = 3 + w + e
+            at = 3 + w
             r = Bits(block, at)
             value, space = 0, 0
             while space < 1024:
@@ -80,13 +77,13 @@ def items(block):
             c[f"own table: ends at bit {(r.pos - 8 * at - 1) % 8 + 1} of its last byte"] += 1
         else:
             codes = lit_codes[code]
-        sizes = int.from_bytes(block[3 + e : 3 + e + w], "little")
+        sizes = int.from_bytes(block[3 : 3 + w], "little")
         s = [sizes >> (j * w) & ((1 << w) - 1) for j in range(8)]
         if w > max(5, max(s).bit_length()):
             c["layout: w larger than the sizes need"] += 1
         if n < 8:
             c["layout: streams with no literal"] += 1
-        start = [3 + w + e + d]
+        start = [3 + w + d]
         for j in range(8):
             start.append(start[-1] + s[j])
         lits = [0] * n
@@ -112,21 +109,20 @@ def items(block):
 
     def copy(k, last_sequence):
         nonlocal used
+        q = len(out)
         for i in range(k):
-            b, p = lits[used + i], len(out)
-            x = {1: 4, 2: 8, 3: last}.get(dt, 0)
-            while 0 < x < 4:
-                x += last
-            if dt and p < x:
-                c["deltas: a literal before x, as it is"] += 1
-            elif dt:
-                if from_match[p - x]:
+            b, x = lits[used + i], seqlz_ref.delta_dist(q, len(out), last) if e else 0
+            if e and not x:
+                c["deltas: a literal as it is, its sequence starts before byte 8"] += 1
+            elif e:
+                if from_match[-x]:
                     c["deltas: out[p - x] a byte of a match"] += 1
                 if last_sequence:
                     c["deltas: in the last sequence"] += 1
-                if dt == 3:
-                    c[f"deltas: dt 3 with last {last if last <= 8 else 'above 8'}"] += 1
-                b = (b + out[p - x]) & 255
+                if q < 8:
+                    c["deltas: one in a sequence that starts before byte 8"] += 1
+                c[f"deltas: to {'the byte 8 before' if last % 8 else 'last 8' if last == 8 else 'a last above 8'}"] += 1
+                b ^= out[-x]
             out.append(b)
             from_match.append(False)
         used += k
@@ -205,7 +201,6 @@ def main():
            "layout: e 0", "layout: e 1", "layout: streams with no literal"]
         + [f"layout: code {k}" for k in range(9)]
         + [f"layout: w {w}" for w in range(5, 13)]
-        + [f"layout: dt {k}" for k in (1, 2, 3)]
         + [f"layout: a stream ends at bit {k} of its last byte" for k in range(1, 9)]
         + [f"ll: {v}" for v in (0, 14, 15, 16)]
         + [f"ll: an edge of a range, {15 + v}" for v in sorted(edges(LL_MAX))]
@@ -217,8 +212,10 @@ def main():
         + ["offsets: class 0 in the first sequence", "offsets: class 3 for an offset of fewer bits",
            "offsets: offset |out|"]
         + [f"offsets: off {k} below ml" for k in (1, 2, 3, 8)]
-        + [f"deltas: dt 3 with last {k}" for k in (1, 2, 3, 4, 5, 7, 8, "above 8")]
-        + ["deltas: a literal before x, as it is", "deltas: out[p - x] a byte of a match", "deltas: in the last sequence"]
+        + ["deltas: to the byte 8 before", "deltas: to last 8", "deltas: to a last above 8",
+           "deltas: a literal as it is, its sequence starts before byte 8",
+           "deltas: one in a sequence that starts before byte 8", "deltas: out[p - x] a byte of a match",
+           "deltas: in the last sequence"]
         + [f"own table: code length {k}" for k in range(1, 11)]
         + [f"own table: run k {k}, {e} x" for k in range(1, 9) for e in ("smallest", "largest")]
         + ["own table: last code byte value 255", "own table: two byte values, 1 bit each"]

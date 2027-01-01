@@ -161,7 +161,7 @@ static int read_own_table(const unsigned char *src, size_t len, size_t at, entry
     }
     size_t used = (b.pos + 7) / 8;
     if (used > b.n)
-        return -1;                  /* 3 + w + e + d > len */
+        return -1;                  /* 3 + w + d > len */
     unsigned rest = (unsigned)(8 * used - b.pos);
     if (rest && (src[at + used - 1] & ((1u << rest) - 1)))
         return -1;                  /* bits after the last symbol in its byte are not 0 */
@@ -175,15 +175,15 @@ static int read_own_table(const unsigned char *src, size_t len, size_t at, entry
 /* copy(k) of format.md "Decoding": appends lits[*used .. *used + k) to out at *o, as they are or,
  * with e = 1, as deltas to the byte x before (format.md "Literals as deltas"). */
 static void copy_lits(unsigned char *out, size_t *o, const unsigned char *lits, size_t *used,
-                      size_t k, unsigned e, unsigned dt, unsigned last)
+                      size_t k, unsigned e, unsigned last)
 {
     size_t p = *o;
     if (!e) {
         memcpy(out + p, lits + *used, k);
     } else {
-        size_t x = dt == 1 ? 4 : dt == 2 ? 8 : last <= 2 ? 4 : last == 3 ? 6 : last;
+        size_t q = p, x = last % 8 == 0 ? last : 8;
         for (size_t i = 0; i < k; i++, p++)
-            out[p] = (unsigned char)(lits[*used + i] + (p >= x ? out[p - x] : 0));
+            out[p] = (unsigned char)(lits[*used + i] ^ (q < 8 && p < q + 16 ? 0 : out[p - x]));
     }
     *o += k;
     *used += k;
@@ -194,7 +194,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
     unsigned char lits_coded[BLOCK];
     const unsigned char *lits;
     size_t bstart;
-    unsigned e = 0, dt = 0;
+    unsigned e = 0;
 
     if (!initialized)
         init_tables();
@@ -219,28 +219,23 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         unsigned t = src[2];
         unsigned code = t & 15, w = 5 + ((t >> 4) & 7);
         e = t >> 7;
-        if (len < 3 + w + e)
+        if (len < 3 + w)
             return -1;
-        if (e) {
-            dt = src[3];
-            if (dt < 1 || dt > 3)
-                return -1;
-        }
         if (code > 8)
             return -1;
 
-        /* S: w bytes from 3 + e, little endian; s[j] = (S >> (j * w)) & ((1 << w) - 1) */
+        /* S: w bytes from 3, little endian; s[j] = (S >> (j * w)) & ((1 << w) - 1) */
         size_t s[8];
         for (unsigned j = 0; j < 8; j++) {
             unsigned v = 0;
             for (unsigned k = 0; k < w; k++) {
                 unsigned bit = j * w + k;
-                v |= ((src[3 + e + bit / 8] >> (bit % 8)) & 1u) << k;
+                v |= ((src[3 + bit / 8] >> (bit % 8)) & 1u) << k;
             }
             s[j] = v;
         }
 
-        size_t at = 3 + w + e, dsize = 0;
+        size_t at = 3 + w, dsize = 0;
         entry own[1 << LIT_BITS];
         const entry *lut;
         if (code == 8) {
@@ -283,7 +278,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
 
     for (;;) {
         if (n - used == BLOCK - o) {    /* the last sequence */
-            copy_lits(out, &o, lits, &used, n - used, e, dt, last);
+            copy_lits(out, &o, lits, &used, n - used, e, last);
             break;
         }
         unsigned token = symbol(&b, lut_tok, TOK_BITS);
@@ -307,7 +302,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             ll = 15 + value(&b, lut_ll, LL_BITS);
         if (ll > n - used || ll > BLOCK - o)
             return -1;
-        copy_lits(out, &o, lits, &used, ll, e, dt, last);
+        copy_lits(out, &o, lits, &used, ll, e, last);
         size_t ml = mlf + 4;
         if (mlf == 31)
             ml = 35 + value(&b, lut_ml, ML_BITS);

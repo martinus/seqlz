@@ -20,6 +20,7 @@ extern "C" {
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -34,6 +35,8 @@ extern "C" {
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -42,159 +45,168 @@ namespace {
 // where no page moves, after 9 to 17 rounds on the training corpora; which start wins moves the
 // result on other pages by up to 5%, so it takes many (docs/explored-designs.md)
 struct lit_search {
-    unsigned seeds = 32;
+    unsigned seeds = 128;
     unsigned first_seed = 1;
     unsigned rounds = 60;
 };
 
-// SEQLZ_LIT_SETS literal tables for pages with coded literals, one chosen per page: k-means over the
-// pages' literal histograms. Each page goes to the table that codes its literals in the fewest bits,
-// each table is the code of its pages' literals. A page whose literals no table codes in 1/16 fewer
-// bytes, as seqlz_encode_coded() wants, stays raw and counts for no table: otherwise the pages with
-// the flattest literals got tables that never paid. The most used table first.
-// the literal tables, the histogram each one is built from and its pages, the most used table first
+// how often each byte occurs in a page's literals, and in their deltas, see seqlz_delta_dist()
+using lit_histogram = std::array<std::uint16_t, 256>;
+using lit_page = std::array<lit_histogram, 2>;
+
+// the literal tables, the histogram each one is built from and its pages
 struct lit_result {
     std::vector<std::vector<unsigned char>> sets;
     std::vector<std::array<double, 256>> sources;
     std::vector<double> pages;
 };
 
-lit_result lit_sets(std::vector<std::array<double, 256>> const& pages, lit_search const& opt) {
+// what every start of the k-means shares
+struct lit_input {
+    std::vector<lit_page> const& pages;
+    std::vector<double> weights;                 // each page's number of literals
+    std::array<std::array<double, 256>, 2> mean; // of the pages' histograms
+};
+
+// the table and the form, literals or deltas, that the encoder takes for a page
+struct lit_choice {
+    std::size_t set = 0;
+    std::size_t deltas = 0;
+    unsigned bits = ~0U; // of the literals, without what the encoder wants the deltas to save
+};
+
+lit_choice choose(lit_page const& page, std::vector<std::vector<unsigned char>> const& sets) {
+    auto best = lit_choice{};
+    auto best_cost = ~0U;
+    for (std::size_t deltas = 0; deltas < 2; ++deltas) {
+        for (std::size_t k = 0; k < sets.size(); ++k) {
+            auto const* const h = page[deltas].data();
+            auto const* const l = sets[k].data();
+            auto b = 0U;
+            for (std::size_t s = 0; s < 256; ++s) {
+                b += static_cast<unsigned>(h[s]) * l[s];
+            }
+            auto const cost = b + static_cast<unsigned>(deltas) * 8U * SEQLZ_DELTA_SAVES;
+            if (cost < best_cost) {
+                best = {k, deltas, b};
+                best_cost = cost;
+            }
+        }
+    }
+    return best;
+}
+
+// One start of the k-means, and its bits on the pages.
+std::pair<lit_result, double> lit_start(lit_input const& in, std::uint64_t seed, unsigned rounds) {
     auto const k_sets = std::size_t{SEQLZ_LIT_SETS};
-    if (pages.size() < k_sets) {
+    auto const& pages = in.pages;
+    auto r = lit_result{};
+    // a table from one page: smoothed with a tenth of the mean histogram
+    auto from_page = [&](std::size_t i, std::size_t deltas) {
+        auto h = std::array<double, 256>{};
+        for (std::size_t s = 0; s < 256; ++s) {
+            h[s] = pages[i][deltas][s] + in.mean[deltas][s] / 10.0;
+        }
+        return h;
+    };
+    // the start: pages drawn by their number of literals, for every second table their deltas
+    auto rng = std::mt19937_64(seed);
+    auto draw = std::discrete_distribution<std::size_t>(in.weights.begin(), in.weights.end());
+    for (std::size_t k = 0; k < k_sets; ++k) {
+        r.sources.push_back(from_page(draw(rng), k % 2));
+        r.sets.push_back(bench::seqlz_lit_lengths(r.sources.back()));
+    }
+    auto assign = std::vector<std::size_t>(pages.size());
+    auto total = 0.0;
+    for (unsigned round = 0; round < rounds; ++round) {
+        auto const before = assign;
+        auto sums = std::vector<std::array<double, 256>>(k_sets, std::array<double, 256>{});
+        // a table no page wants starts again from the page whose literals cost most per byte
+        auto worst = std::pair<std::size_t, std::size_t>{};
+        auto worst_rate = -1.0;
+        r.pages.assign(k_sets, 0.0);
+        total = 0.0;
+        for (std::size_t i = 0; i < pages.size(); ++i) {
+            auto const best = choose(pages[i], r.sets);
+            // the encoder's rule
+            auto const n = in.weights[i];
+            auto const coded = std::ceil(best.bits / 8.0) + SEQLZ_LIT_CODED_MIN;
+            if (coded >= n - std::floor(n / 16.0)) {
+                assign[i] = 2 * k_sets;
+                total += 8.0 * n;
+                continue;
+            }
+            assign[i] = 2 * best.set + best.deltas;
+            total += 8.0 * coded;
+            ++r.pages[best.set];
+            for (std::size_t s = 0; s < 256; ++s) {
+                sums[best.set][s] += pages[i][best.deltas][s];
+            }
+            if (best.bits / n > worst_rate) {
+                worst = {i, best.deltas};
+                worst_rate = best.bits / n;
+            }
+        }
+        for (std::size_t k = 0; k < k_sets; ++k) {
+            r.sources[k] = r.pages[k] > 0.0 ? sums[k] : from_page(worst.first, worst.second);
+            r.sets[k] = bench::seqlz_lit_lengths(r.sources[k]);
+        }
+        if (round > 0 && assign == before) {
+            break;
+        }
+    }
+    std::fprintf(stderr, "seed %llu: %.0f bits\n", static_cast<unsigned long long>(seed), total);
+    return {std::move(r), total};
+}
+
+// SEQLZ_LIT_SETS literal tables for pages with coded literals, one chosen per page: k-means over the
+// pages' histograms. Each page goes to the table that codes its literals or their deltas in the fewest
+// bits, each table is the code of what its pages gave it. A page whose literals no table codes in 1/16
+// fewer bytes, as seqlz_code_literals() wants, stays raw and counts for no table: otherwise the pages
+// with the flattest literals got tables that never paid. The start with the fewest bits on these pages
+// wins. The most used table first.
+lit_result lit_sets(std::vector<lit_page> const& pages, lit_search const& opt) {
+    if (pages.size() < SEQLZ_LIT_SETS) {
         throw std::runtime_error("too few pages with literals for the literal tables");
     }
-    auto code = [](std::array<double, 256> const& h) {
-        return bench::seqlz_lit_lengths(h);
-    };
-    auto bits = [](std::array<double, 256> const& h, std::vector<unsigned char> const& l) {
-        auto b = 0.0;
-        for (std::size_t s = 0; s < 256; ++s) {
-            b += h[s] * l[s];
-        }
-        return b;
-    };
-    // start: pages drawn by their number of literals, each smoothed with a tenth of the mean histogram;
-    // the start with the fewest bits on these pages wins
-    auto weights = std::vector<double>();
-    auto mean = std::array<double, 256>{};
-    for (auto const& h : pages) {
+    auto in = lit_input{pages, {}, {}};
+    for (auto const& page : pages) {
         auto n = 0.0;
         for (std::size_t s = 0; s < 256; ++s) {
-            n += h[s];
-            mean[s] += h[s] / static_cast<double>(pages.size());
+            n += page[0][s];
+            in.mean[0][s] += page[0][s] / static_cast<double>(pages.size());
+            in.mean[1][s] += page[1][s] / static_cast<double>(pages.size());
         }
-        weights.push_back(n);
+        in.weights.push_back(n);
     }
-    auto sets = std::vector<std::vector<unsigned char>>();
-    auto sources = std::vector<std::array<double, 256>>();
-    auto assign = std::vector<std::size_t>(pages.size());
-    auto best_total = 0.0;
-    for (std::uint64_t seed = opt.first_seed; seed < opt.first_seed + opt.seeds; ++seed) {
-        auto rng = std::mt19937_64(seed);
-        auto draw = std::discrete_distribution<std::size_t>(weights.begin(), weights.end());
-        auto s_sets = std::vector<std::vector<unsigned char>>();
-        // the histogram each table is built from
-        auto s_sources = std::vector<std::array<double, 256>>();
-        for (std::size_t k = 0; k < k_sets; ++k) {
-            auto h = pages[draw(rng)];
-            for (std::size_t s = 0; s < 256; ++s) {
-                h[s] += mean[s] / 10.0;
-            }
-            s_sets.push_back(code(h));
-            s_sources.push_back(h);
-        }
-        auto s_assign = std::vector<std::size_t>(pages.size());
-        auto total = 0.0;
-        for (unsigned round = 0; round < opt.rounds; ++round) {
-            auto const before = s_assign;
-            auto sums = std::vector<std::array<double, 256>>(k_sets, std::array<double, 256>{});
-            auto used = std::vector<std::size_t>(k_sets);
-            total = 0.0;
-            for (std::size_t i = 0; i < pages.size(); ++i) {
-                auto best = std::size_t{0};
-                auto best_bits = bits(pages[i], s_sets[0]);
-                for (std::size_t k = 1; k < k_sets; ++k) {
-                    auto const b = bits(pages[i], s_sets[k]);
-                    if (b < best_bits) {
-                        best = k;
-                        best_bits = b;
-                    }
+    // the starts do not depend on each other
+    auto starts = std::vector<std::pair<lit_result, double>>(opt.seeds);
+    auto next = std::atomic<unsigned>{0};
+    {
+        auto threads = std::vector<std::jthread>();
+        for (unsigned t = 0; t < std::max(1U, std::thread::hardware_concurrency() / 2); ++t) {
+            threads.emplace_back([&] {
+                for (auto i = next++; i < opt.seeds; i = next++) {
+                    starts[i] = lit_start(in, std::uint64_t{opt.first_seed} + i, opt.rounds);
                 }
-                // the encoder's rule
-                auto const n = weights[i];
-                auto const coded = std::ceil(best_bits / 8.0) + SEQLZ_LIT_CODED_MIN;
-                s_assign[i] = best;
-                if (coded >= n - std::floor(n / 16.0)) {
-                    s_assign[i] = k_sets;
-                    total += 8.0 * n;
-                    continue;
-                }
-                total += 8.0 * coded;
-                ++used[best];
-                for (std::size_t s = 0; s < 256; ++s) {
-                    sums[best][s] += pages[i][s];
-                }
-            }
-            for (std::size_t k = 0; k < k_sets; ++k) {
-                if (used[k] != 0) {
-                    s_sets[k] = code(sums[k]);
-                    s_sources[k] = sums[k];
-                    continue;
-                }
-                // a table no page wants starts again from the page whose literals cost most per byte
-                auto worst = std::size_t{0};
-                auto worst_rate = -1.0;
-                for (std::size_t i = 0; i < pages.size(); ++i) {
-                    auto b = bits(pages[i], s_sets[0]);
-                    for (std::size_t j = 1; j < k_sets; ++j) {
-                        b = std::min(b, bits(pages[i], s_sets[j]));
-                    }
-                    if (b / weights[i] > worst_rate && s_assign[i] < k_sets) {
-                        worst = i;
-                        worst_rate = b / weights[i];
-                    }
-                }
-                auto h = pages[worst];
-                for (std::size_t sym = 0; sym < 256; ++sym) {
-                    h[sym] += mean[sym] / 10.0;
-                }
-                s_sets[k] = code(h);
-                s_sources[k] = h;
-            }
-            if (round > 0 && s_assign == before) {
-                std::fprintf(stderr,
-                             "seed %llu: no page moved after round %u, %.0f bits\n",
-                             static_cast<unsigned long long>(seed),
-                             round,
-                             total);
-                break;
-            }
-        }
-        std::fprintf(stderr, "seed %llu: %.0f bits\n", static_cast<unsigned long long>(seed), total);
-        if (sets.empty() || total < best_total) {
-            sets = s_sets;
-            sources = s_sources;
-            assign = s_assign;
-            best_total = total;
+            });
         }
     }
-    auto used = std::vector<std::size_t>(k_sets + 1);
-    for (auto a : assign) {
-        ++used[a];
-    }
-    auto order = std::vector<std::size_t>(k_sets);
-    for (std::size_t k = 0; k < k_sets; ++k) {
+    auto const& best = std::min_element(starts.begin(), starts.end(), [](auto const& a, auto const& b) {
+                           return a.second < b.second;
+                       })->first;
+    auto order = std::vector<std::size_t>(SEQLZ_LIT_SETS);
+    for (std::size_t k = 0; k < order.size(); ++k) {
         order[k] = k;
     }
     std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
-        return used[a] > used[b];
+        return best.pages[a] > best.pages[b];
     });
     auto sorted = lit_result{};
     for (auto k : order) {
-        sorted.sets.push_back(sets[k]);
-        sorted.sources.push_back(sources[k]);
-        sorted.pages.push_back(static_cast<double>(used[k]));
+        sorted.sets.push_back(best.sets[k]);
+        sorted.sources.push_back(best.sources[k]);
+        sorted.pages.push_back(best.pages[k]);
     }
     return sorted;
 }
@@ -261,7 +273,7 @@ void usage() {
                  "Counts seqlz's symbols over the matches of its own matcher on every page. Prints the code\n"
                  "lengths as a C initializer.\n"
                  "--lit-sets prints the literal tables of src/seqlz_lengths.h instead, from\n"
-                 "the pages with more than 64 literals: k-means from --seeds starts (32), seeds --first-seed (1)\n"
+                 "the pages with more than 64 literals: k-means from --seeds starts (128), seeds --first-seed (1)\n"
                  "on, each at most --rounds rounds (60).\n"
                  "--counts also writes the counts both kinds of tables are built from to <file>, e.g.\n"
                  "bench/seqlz_counts.txt; --from-counts builds the tables from such a file.\n"
@@ -323,7 +335,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--first-seed" && has_value) {
             search.first_seed = static_cast<unsigned>(std::stoul(argv[++i]));
         } else if (arg == "--rounds" && has_value) {
-            search.rounds = static_cast<unsigned>(std::stoul(argv[++i]));
+            search.rounds = std::max(1U, static_cast<unsigned>(std::stoul(argv[++i])));
         } else {
             usage();
             return 2;
@@ -363,7 +375,7 @@ int main(int argc, char** argv) {
         auto state = std::make_unique<seqlz_state>();
         auto buffer = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
         auto pages = std::size_t{0};
-        auto page_lits = std::vector<std::array<double, 256>>(); // per page with more than 64 literals
+        auto page_lits = std::vector<lit_page>(); // per page with more than 64 literals
         for (std::size_t i = 0; i < c.size(); ++i) {
             auto const src = c.page(i);
             if (bench::analyze_page(src).same_filled) {
@@ -379,26 +391,22 @@ int main(int argc, char** argv) {
                 continue;
             }
             auto const sequences = std::span(buffer.data(), seqlz_find(state.get(), src.data(), buffer.data(), 2));
-            // the literal bytes, for pages with coded literals
-            {
-                auto in = std::size_t{0};
-                auto h = std::array<double, 256>{};
-                auto n = std::size_t{0};
-                for (auto const& s : sequences) {
-                    for (std::size_t k = 0; k < s.literals; ++k) {
-                        h[static_cast<unsigned char>(src[in + k])] += 1;
-                    }
-                    n += s.literals;
-                    in += s.literals + s.match;
-                }
-                if (n > 64) {
-                    page_lits.push_back(h);
-                }
-            }
-            // the same symbols and the same repeat offset as seqlz_encode()
+            // the same symbols, deltas and repeat offset as seqlz_encode()
+            auto in = std::size_t{0};
+            auto h = lit_page{}; // the literal bytes and their deltas
+            auto n = std::size_t{0};
             auto last = 1U;
             auto extra = 0U;
             for (auto const& s : sequences) {
+                auto const dist = seqlz_delta_dist(last);
+                auto const plain = std::size_t{in < SEQLZ_DELTA_FROM ? SEQLZ_DELTA_PLAIN : 0U};
+                for (std::size_t k = 0; k < s.literals; ++k) {
+                    auto const x = static_cast<unsigned char>(src[in + k]);
+                    ++h[0][x];
+                    ++h[1][k < plain ? x : x ^ static_cast<unsigned char>(src[in + k - dist])];
+                }
+                n += s.literals;
+                in += s.literals + s.match;
                 // the last sequence, without a match, has no token and no length value
                 if (s.match == 0) {
                     continue;
@@ -412,6 +420,10 @@ int main(int argc, char** argv) {
                     counts.ml[seqlz_len_symbol(s.match - 4U - SEQLZ_ML_CAP, &extra)] += 1;
                 }
                 last = s.offset;
+            }
+            // for pages with coded literals
+            if (n > 64) {
+                page_lits.push_back(h);
             }
         }
         auto const what = "trained on " + std::to_string(pages) + " pages of " + base;
@@ -453,7 +465,7 @@ int main(int argc, char** argv) {
                                    " to " + std::to_string(search.first_seed + search.seeds - 1) +
                                    ". token, ll and ml: how often",
                                "each symbol occurred, by number; lit: a literal table's pages, then how often each byte",
-                               "occurred as a literal on them.",
+                               "occurred as a literal on them, or as a literal's delta on the pages coded with deltas.",
                                own_comment};
             auto out = std::ofstream(counts_out);
             bench::write_seqlz_counts(out, counts);

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /*
- * The compressor's literals: they stay raw, or are coded with one of the
- * fixed literal tables at SEQLZ_LEVEL_CODED, and at SEQLZ_LEVEL_OWN also with
- * a table of the block's own, and as deltas to earlier bytes of the block
- * first. Level 3's code follows level 2's, which it builds on.
+ * The compressor's literals: they stay raw, or they or their deltas to earlier
+ * bytes of the block are coded, with one of the fixed literal tables at
+ * SEQLZ_LEVEL_CODED, and at SEQLZ_LEVEL_OWN also with a table of the block's
+ * own. Level 3's code follows level 2's, which it builds on.
  */
 #include <linux/bits.h>
 #include <linux/build_bug.h>
-#include <linux/limits.h>
 #include <linux/math64.h>
 #include <linux/minmax.h>
 #include <linux/stddef.h>
@@ -25,19 +24,16 @@
 static __always_inline unsigned int lit_best_set(u64 even, u64 odd,
 						 unsigned int *bits)
 {
-	unsigned int best = ~0U, set = 0, k;
+	unsigned int best = ~0U, k;
 
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		u64 lanes = k & 1U ? odd : even;
-		unsigned int b = lanes >> (16U * (k / 2)) & U16_MAX;
+		unsigned int v = (u16)(lanes >> (16U * (k / 2)));
 
-		if (b < best) {
-			best = b;
-			set = k;
-		}
+		best = min(best, v << 4 | k);
 	}
-	*bits = best;
-	return set;
+	*bits = best >> 4;
+	return best & 15U;
 }
 
 /*
@@ -69,20 +65,6 @@ static __always_inline u64 lit_put(u64 acc, unsigned int *bits, const u32 *enc,
 	acc = acc << (e & 63U) | e >> 8;
 	*bits += e;
 	return acc;
-}
-
-/*
- * the first n bytes of w as put_unaligned_le64() would write them, n < 8: at
- * the end of a stream, where 8 bytes would run into the next one
- */
-static void store_tail(u8 *p, u64 w, unsigned int n)
-{
-	u8 b[8];
-	unsigned int k;
-
-	put_unaligned_le64(w, b);
-	for (k = 0; k < n; k++)
-		p[k] = b[k];
 }
 
 /*
@@ -206,20 +188,29 @@ static void lit_sizes(u8 *p, const unsigned int *sizes, unsigned int width)
 	}
 }
 
+/* how a block's literals are coded, for code_slots() */
+struct lit_code {
+	unsigned int n_literals;
+	const u32 *enc; /* the codes, of a fixed table or the block's own */
+	unsigned int set; /* the fixed table's number, or SEQLZ_LIT_OWN */
+	unsigned int coded_min; /* see lit_stays_raw() */
+	bool deltas; /* whether the literals are their deltas */
+	const u8 *desc; /* the description of a table of the block's own */
+	unsigned int n_desc; /* its bytes, 0 with a fixed table */
+};
+
 /* coded literals must save 1/16 of the literals, a shift of 4 */
 #define LIT_SAVES_SHIFT 4
 
 /*
- * Whether the literals stay raw: the coded ones, with coded_min bytes and
- * margin more, must save 1/16 of the literals.
+ * Whether the literals stay raw: coded in so many bytes, with c->coded_min and
+ * margin more, they must save 1/16 of the literals.
  */
-static __always_inline bool lit_stays_raw(unsigned int n_literals,
-					  unsigned int coded,
-					  unsigned int coded_min,
-					  unsigned int margin)
+static __always_inline bool
+lit_stays_raw(const struct lit_code *c, unsigned int coded, unsigned int margin)
 {
-	return coded + coded_min >=
-	       n_literals - (n_literals >> LIT_SAVES_SHIFT) + margin;
+	return coded + c->coded_min >=
+	       c->n_literals - (c->n_literals >> LIT_SAVES_SHIFT) + margin;
 }
 
 /*
@@ -241,21 +232,16 @@ static __always_inline bool lit_stays_raw(unsigned int n_literals,
  */
 #define LIT_SLOT(n) \
 	(((n) / SEQLZ_LIT_STREAMS + 1U) * SEQLZ_LIT_BITS / 8U + 1U + 8U)
-/*
- * The slots are in two parts, the first LIT_SLOTS_LOW of them and the others:
- * with deltas in the matcher's state it has room for the first part only, see
- * seqlz_code_own().
- */
-#define LIT_SLOTS_LOW 3U
 static_assert(SEQLZ_LIT_STREAMS * LIT_SLOT(SEQLZ_BLOCK_SIZE) <=
-		      sizeof(struct seqlz_state),
+		      sizeof_field(struct seqlz_state, slots),
 	      "the streams' slots fit the matcher's state");
-static_assert(SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) <=
-		      SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN,
-	      "the coded literals fit before the bitstream");
+static_assert(
+	SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) + 7U <=
+		SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN,
+	"the coded literals and the 7 bytes after them fit before the bitstream");
 static_assert((SEQLZ_BLOCK_SIZE / LIT_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS <
 		      BIT(16),
-	      "the sampled bits fit a lane of lit_sample()'s sums");
+	      "the sampled bits fit a lane of pick_table()'s sums");
 
 /*
  * The bits the stream sizes are written in: as many as the largest needs, at
@@ -271,351 +257,178 @@ static unsigned int size_width(const unsigned int *sizes)
 }
 
 /*
- * The fixed table that codes every step-th literal in the fewest bits. *coded
- * gets the bytes of all literals with it, by the sample. LIT_COST_RUN samples
- * at a time, as lanes_spill() needs them.
+ * Picks the fixed table that codes the literals in the fewest bits, or their
+ * deltas, to the bytes at refs, if there are any and that saves
+ * SEQLZ_DELTA_SAVES bytes: by every step-th one. The table and the choice go to
+ * c. Returns the bytes of the coded literals, by the sample.
  */
-static __always_inline unsigned int lit_sample(const u8 *literals,
-					       unsigned int n_literals,
-					       unsigned int step,
-					       unsigned int *coded)
+static __always_inline unsigned int
+pick_table(const u8 *literals, const u8 *refs, unsigned int n_literals,
+	   unsigned int step, struct lit_code *c)
 {
-	/* the sampled bits in all tables, in the lanes of lanes_spill() */
-	u64 even = 0, odd = 0;
-	unsigned int k, j, set, bits;
+	/* the sampled bits of the literals and of their deltas */
+	u64 even = 0, odd = 0, deven = 0, dodd = 0;
+	unsigned int k, j, set, bits, coded, delta_coded;
 
 	for (k = 0; k < n_literals; k += LIT_COST_RUN * step) {
 		unsigned int end = min(n_literals, k + LIT_COST_RUN * step);
-		u64 x = 0;
+		u64 x = 0, y = 0;
 
-		for (j = k; j < end; j += step)
+		for (j = k; j < end; j += step) {
 			x += seqlz_tables.lit_cost[literals[j]];
+			if (refs)
+				y += seqlz_tables
+					     .lit_cost[literals[j] ^ refs[j]];
+		}
 		lanes_spill(x, &even, &odd);
+		lanes_spill(y, &deven, &dodd);
 	}
-	set = lit_best_set(even, odd, &bits);
-	*coded = (bits * step + 7U) / 8U;
-	return set;
+	c->set = lit_best_set(even, odd, &bits);
+	coded = (bits * step + 7U) / 8U;
+	if (!refs)
+		return coded;
+	set = lit_best_set(deven, dodd, &bits);
+	delta_coded = (bits * step + 7U) / 8U;
+	if (delta_coded + SEQLZ_DELTA_SAVES >= coded)
+		return coded;
+	c->set = set;
+	c->deltas = true;
+	return delta_coded;
 }
 
-/* how a block's literals are coded, for code_slots() */
-struct lit_code {
-	const u32 *enc; /* the codes, of a fixed table or the block's own */
-	unsigned int set; /* the fixed table's number, or SEQLZ_LIT_OWN */
-	unsigned int coded_min; /* see lit_stays_raw() */
-	unsigned int delta; /* the literals' delta, 0 for none */
-	const u8 *desc; /* the description of a table of the block's own */
-	unsigned int n_desc; /* its bytes, 0 with a fixed table */
-};
+/* writes the n deltas of the literals to the bytes at refs, up to 7 more */
+static __always_inline void write_deltas(u8 *out, const u8 *literals,
+					 const u8 *refs, unsigned int n)
+{
+	unsigned int k;
+
+	for (k = 0; k < n; k += 8)
+		put_unaligned_le64(get_unaligned_le64(literals + k) ^
+					   get_unaligned_le64(refs + k),
+				   out + k);
+}
 
 /*
- * Codes the literals of the block of len bytes in d as c says. literals are the
- * raw ones in d, or with a delta their deltas. The streams are written into
- * slots of LIT_SLOT bytes, LIT_SLOTS_LOW of them at low and the others at high,
- * and moved over the raw literals once all are read. The bitstream stays behind
- * the raw literals until it moves down behind the coded ones at the end.
- * Returns the new length, or len if the literals stay raw.
+ * Codes the literals, or their deltas, as c says, and writes the block's header
+ * and them to d, over the raw literals there. The streams are written into
+ * slots of LIT_SLOT bytes at slots first. Returns the end of the coded
+ * literals, where the bitstream goes, or NULL, with d as it was, if the
+ * literals stay raw.
+ *
+ * Not inlined: one copy of it, and its arrays not in seqlz_code_own()'s stack
+ * frame. The number of literals is in c for the same reason: gcc makes another
+ * copy for a constant argument.
  */
-/* noinline: one copy, and the arrays not in seqlz_code_own()'s stack frame */
-static noinline unsigned int code_slots(u8 *d, unsigned int len,
-					const u8 *literals, u8 *low, u8 *high,
-					const struct lit_code *c)
+static noinline u8 *code_slots(u8 *d, const u8 *literals, u8 *slots,
+			       const struct lit_code *c)
 {
-	const unsigned int n_literals = get_unaligned_le16(d);
-	const unsigned int bitstream = len - SEQLZ_HEADER - n_literals;
+	const unsigned int n_literals = c->n_literals;
 	const unsigned int slot = LIT_SLOT(n_literals);
-	const unsigned int delta_byte = c->delta != 0;
 	unsigned int k, j, width, coded = 0;
 	unsigned int sizes[SEQLZ_LIT_STREAMS];
 	/* where each stream starts, and where it ends */
 	u8 *q[SEQLZ_LIT_STREAMS], *ends[SEQLZ_LIT_STREAMS];
 	u8 *out;
 
-	for (j = 0; j < LIT_SLOTS_LOW; j++)
-		q[j] = low + j * slot;
-	for (; j < SEQLZ_LIT_STREAMS; j++)
-		q[j] = high + (j - LIT_SLOTS_LOW) * slot;
+	for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
+		q[j] = slots + j * slot;
 	lit_streams(c->enc, literals, n_literals, q, ends);
 	for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
 		sizes[j] = (unsigned int)(ends[j] - q[j]);
 		coded += sizes[j];
 	}
-	if (lit_stays_raw(n_literals, c->n_desc + coded, c->coded_min, 0))
-		return len;
+	if (lit_stays_raw(c, c->n_desc + coded, 0))
+		return NULL;
 	width = size_width(sizes);
 	/*
 	 * The header. byte 2: the literals' code in bits 0 to 3,
 	 * width - SEQLZ_SIZE_BITS_MIN in bits 4 to 6, in bit 7 whether they are
-	 * deltas, whose byte is before the sizes.
+	 * deltas.
 	 */
 	put_unaligned_le16((u16)(SEQLZ_LIT_CODED | n_literals), d);
 	d[2] = (u8)(c->set |
 		    (width - SEQLZ_SIZE_BITS_MIN) << SEQLZ_LIT_WIDTH_AT |
-		    delta_byte << SEQLZ_LIT_DELTA_AT);
-	out = d + SEQLZ_LIT_HEADER(0);
-	if (delta_byte)
-		*out++ = (u8)c->delta;
-	lit_sizes(out, sizes, width);
-	out = d + SEQLZ_LIT_HEADER(width) + delta_byte;
+		    (unsigned int)c->deltas << SEQLZ_LIT_DELTA_AT);
+	lit_sizes(d + SEQLZ_LIT_HEADER(0), sizes, width);
+	out = d + SEQLZ_LIT_HEADER(width);
 	if (c->n_desc)
 		memcpy(out, c->desc, c->n_desc);
 	out += c->n_desc;
 	/*
 	 * The streams into place, 8 bytes at a time, up to 7 past a stream's
-	 * end into the next one's place, which is written next; the last
-	 * stream's tail exactly, the bitstream may start right after it. Reads
-	 * past a stream's end stay in its slot.
+	 * end: into the next one's place, which is written next, or after the
+	 * last one into what the coded literals save. Reads past a stream's end
+	 * stay in its slot.
 	 */
-	for (j = 0; j < SEQLZ_LIT_STREAMS - 1U; j++) {
+	for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
 		for (k = 0; k < sizes[j]; k += 8)
 			put_unaligned_le64(get_unaligned_le64(q[j] + k),
 					   out + k);
 		out += sizes[j];
 	}
-	for (k = 0; k + 8U <= sizes[j]; k += 8)
-		put_unaligned_le64(get_unaligned_le64(q[j] + k), out + k);
-	store_tail(out + k, get_unaligned_le64(q[j] + k), sizes[j] - k);
-	out += sizes[j];
-	memmove(out, d + SEQLZ_HEADER + n_literals, bitstream);
-	return (unsigned int)(out - d) + bitstream;
+	return out;
 }
 
 /*
- * The literals at SEQLZ_LEVEL_CODED. Turns the block of len bytes in d, with
- * raw literals as the encoder wrote it, into one with Huffman coded literals,
- * where that saves more than 1/16 of them plus SEQLZ_LIT_CODED_MIN bytes, not
- * counting the header of the coded literals, 8 to 15 bytes. Decoding coded
- * literals costs time per byte, so a block is coded only where that saves
- * enough. The code is the fixed table that codes every LIT_SAMPLE_STEP-th
- * literal in the fewest bits. The slots are in the matcher's state, so a block
- * is coded in any dst it fits into raw. Returns the new length, or len if the
- * literals stay raw.
+ * The literals at SEQLZ_LEVEL_CODED: codes the n_literals raw ones in d with a
+ * fixed table, or their deltas, where that saves more than 1/16 of them plus
+ * SEQLZ_LIT_CODED_MIN bytes, not counting the header of the coded literals, 8
+ * to 15 bytes. Decoding coded literals costs time per byte, so they are coded
+ * only where that saves enough. refs has the bytes that the deltas are to, or
+ * is NULL, and is overwritten. The slots are in the matcher's state, so a block
+ * is coded in any dst it fits into raw. Returns what code_slots() does.
  */
-unsigned int seqlz_code_literals(u8 *d, unsigned int len, u8 *slots)
+u8 *seqlz_code_literals(u8 *d, unsigned int n_literals, u8 *refs, u8 *slots)
 {
-	const unsigned int n_literals = get_unaligned_le16(d);
+	struct lit_code c = { .n_literals = n_literals,
+			      .coded_min = SEQLZ_LIT_CODED_MIN };
 	const u8 *literals = d + SEQLZ_HEADER;
-	struct lit_code c = { .coded_min = SEQLZ_LIT_CODED_MIN };
-	unsigned int coded;
+	unsigned int coded =
+		pick_table(literals, refs, n_literals, LIT_SAMPLE_STEP, &c);
 
-	c.set = lit_sample(literals, n_literals, LIT_SAMPLE_STEP, &coded);
 	/* raw by the sample, with the margin: no streams */
-	if (lit_stays_raw(n_literals, coded, SEQLZ_LIT_CODED_MIN,
-			  LIT_SAMPLE_MARGIN))
-		return len;
+	if (lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
+		return NULL;
 	c.enc = seqlz_tables.lit[c.set].enc;
-	return code_slots(d, len, literals, slots,
-			  slots + LIT_SLOTS_LOW * LIT_SLOT(n_literals), &c);
+	if (c.deltas) {
+		write_deltas(refs, literals, refs, n_literals);
+		literals = refs;
+	}
+	return code_slots(d, literals, slots, &c);
+}
+
+/*
+ * A block with more than ENC_REF_MAX literals: all its bytes as literals, coded
+ * as their deltas to the byte 8 before, where that pays. At every level with a
+ * fixed table: such a block is rare, and its matches save little. Returns
+ * the end of the block in d, or NULL, with d as it was. Once the deltas are in
+ * d, over the raw literals there, it returns a whole block in any case.
+ */
+u8 *seqlz_code_page(u8 *d, const u8 *src, u8 *slots)
+{
+	struct lit_code c = { .n_literals = SEQLZ_BLOCK_SIZE,
+			      .coded_min = SEQLZ_LIT_CODED_MIN };
+	u8 *literals = d + SEQLZ_HEADER, *out;
+	/* the literals with deltas, and the bytes those are to */
+	const u8 *in = src + SEQLZ_DELTA_PLAIN, *refs = in - 8;
+	const unsigned int n = SEQLZ_BLOCK_SIZE - SEQLZ_DELTA_PLAIN;
+	unsigned int coded = pick_table(in, refs, n, LIT_SAMPLE_STEP, &c);
+
+	if (!c.deltas || lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
+		return NULL;
+	c.enc = seqlz_tables.lit[c.set].enc;
+	memcpy(literals, src, SEQLZ_DELTA_PLAIN);
+	write_deltas(literals + SEQLZ_DELTA_PLAIN, in, refs, n);
+	out = code_slots(d, literals, slots, &c);
+	if (out)
+		return out;
+	/* the sample was wrong: a block of raw literals only */
+	put_unaligned_le16(SEQLZ_BLOCK_SIZE, d);
+	memcpy(literals, src, SEQLZ_BLOCK_SIZE);
+	return literals + SEQLZ_BLOCK_SIZE;
 }
 
 #if SEQLZ_LEVELS >= 3
-/*
- * delta_sums() prices the deltas with every DELTA_STEP-th literal; a prime, as
- * LIT_SAMPLE_STEP is.
- */
-#define DELTA_STEP 29U
-/*
- * A policy knob: the bits a delta has to save in the sample, about 58 bytes of
- * the block. That pays for its byte in the header, and for the time to write
- * the deltas and to undo them; and a smaller saving is often only the sample's
- * error.
- */
-#define DELTA_SAVES_BITS 16U
-/* the choices pick_delta() prices: no delta, and SEQLZ_DELTA_4 to _LAST */
-#define DELTA_CHOICES (SEQLZ_DELTA_LAST + 1U)
-
-/* lanes_spill() of the DELTA_CHOICES sums s, which are cleared */
-static __always_inline void delta_spill(u64 *s, u64 *even, u64 *odd)
-{
-	unsigned int x;
-
-	for (x = 0; x < DELTA_CHOICES; x++) {
-		lanes_spill(s[x], &even[x], &odd[x]);
-		s[x] = 0;
-	}
-}
-
-/*
- * Each byte of a minus the byte of b at the same place, modulo 256, with no
- * borrow from one byte to the next: the top bit of each byte computed apart
- */
-static __always_inline u64 sub_bytes(u64 a, u64 b)
-{
-	const u64 high = 0x8080808080808080ULL; /* bit 7 of each byte */
-
-	return ((a | high) - (b & ~high)) ^ ((a ^ ~b) & high);
-}
-
-/*
- * A record of LIT_REC bytes for a sequence's literals: where they start in
- * the block, how many there are, and how far before each literal the byte is
- * that SEQLZ_DELTA_LAST takes its delta to
- */
-static __always_inline void read_rec(const u8 *p, unsigned int *pos,
-				     unsigned int *ll, unsigned int *last)
-{
-	*pos = get_unaligned_le16(p);
-	*ll = get_unaligned_le16(p + 2);
-	*last = seqlz_delta_last(get_unaligned_le16(p + 4));
-}
-
-/*
- * The bits of every DELTA_STEP-th literal of the records recs up to end in
- * every fixed table, as it is and with each delta, into the 16-bit lanes of
- * even and odd, see lanes_spill()
- */
-static __always_inline void delta_sums(const u8 *recs, const u8 *end,
-				       const u8 *block, u64 *even, u64 *odd)
-{
-	u64 s[DELTA_CHOICES] = { 0 };
-	unsigned int j = 0;
-	unsigned int n = 0;
-	unsigned int k, pos, ll, last;
-	const u8 *p;
-
-	/*
-	 * Each literal's length in all fixed tables, as it is and with each
-	 * delta, in the 8-bit lanes of s, LIT_COST_RUN at a time, then in the
-	 * 16-bit lanes of even and odd
-	 */
-	for (p = recs; p < end; p += LIT_REC) {
-		pos = get_unaligned_le16(p);
-		ll = get_unaligned_le16(p + 2);
-		/* no sample in this sequence: the step goes on */
-		if (j >= ll) {
-			j -= ll;
-			continue;
-		}
-		last = seqlz_delta_last(get_unaligned_le16(p + 4));
-		for (k = j; k < ll; k += DELTA_STEP) {
-			const unsigned int at = pos + k;
-			const unsigned int b = block[at];
-			unsigned int b4, b8, bl;
-
-			if (n == LIT_COST_RUN) {
-				delta_spill(s, even, odd);
-				n = 0;
-			}
-			if (at >= 8U && at >= last) {
-				b4 = block[at - 4];
-				b8 = block[at - 8];
-				bl = block[at - last];
-			} else {
-				/* the block's first bytes */
-				b4 = at >= 4U ? block[at - 4] : 0U;
-				b8 = at >= 8U ? block[at - 8] : 0U;
-				bl = at >= last ? block[at - last] : 0U;
-			}
-			s[0] += seqlz_tables.lit_cost[b];
-			s[SEQLZ_DELTA_4] += seqlz_tables.lit_cost[(u8)(b - b4)];
-			s[SEQLZ_DELTA_8] += seqlz_tables.lit_cost[(u8)(b - b8)];
-			s[SEQLZ_DELTA_LAST] +=
-				seqlz_tables.lit_cost[(u8)(b - bl)];
-			n++;
-		}
-		/* the next sequence's literals go on with the step */
-		j = k - ll;
-	}
-	delta_spill(s, even, odd);
-}
-
-/*
- * The delta of the literals whose records are recs up to end, see LIT_REC and
- * SEQLZ_LIT_DELTA_AT: the one whose best fixed table takes the fewest bits, 0
- * for none.
- *
- * Each delta is priced with the code lengths of seqlz_tables.lit_cost on every
- * DELTA_STEP-th literal, see delta_sums(), and has to save DELTA_SAVES_BITS.
- * The fixed tables' bits also tell which delta suits a table of the block's
- * own.
- */
-static unsigned int pick_delta(const u8 *recs, const u8 *end, const u8 *block)
-{
-	u64 even[DELTA_CHOICES] = { 0 };
-	u64 odd[DELTA_CHOICES] = { 0 };
-	unsigned int best = ~0U;
-	unsigned int pick = 0;
-	unsigned int x;
-
-	delta_sums(recs, end, block, even, odd);
-	for (x = 0; x < DELTA_CHOICES; x++) {
-		unsigned int b;
-
-		lit_best_set(even[x], odd[x], &b);
-		b += x ? DELTA_SAVES_BITS : 0U;
-		if (b < best) {
-			best = b;
-			pick = x;
-		}
-	}
-	return pick;
-}
-
-/*
- * Writes the ll literals at pin = block + pos to out, each minus the byte x
- * before it, ll > 0. The literals near the block's start, whose byte x before
- * is not in the block, stay as they are. 8 bytes at a time, also up to 7 bytes
- * past the sequence's last literal, which the next sequence's deltas overwrite.
- * out - deltas <= pos. Returns out + ll.
- */
-static __always_inline u8 *delta_record(u8 *out, const u8 *pin,
-					unsigned int pos, unsigned int ll,
-					unsigned int x)
-{
-	unsigned int k = 0;
-
-	/* the loads read up to 7 bytes past ll: they stay in the block */
-	if (pos >= x && pos + ll + 8U <= SEQLZ_BLOCK_SIZE) {
-		do {
-			u64 a = get_unaligned_le64(pin + k);
-			u64 r = get_unaligned_le64(pin + k - x);
-
-			put_unaligned_le64(sub_bytes(a, r), out + k);
-			k += 8;
-		} while (k < ll);
-	} else {
-		/* a block's first and last sequences */
-		for (; k < ll; k++)
-			out[k] = pos + k < x ? pin[k] :
-					       (u8)(pin[k] - *(pin + k - x));
-	}
-	return out + ll;
-}
-
-/*
- * Picks the delta of the literals from their records, recs up to recs_end, see
- * LIT_REC and SEQLZ_LIT_DELTA_AT, and with a delta writes the literals' deltas
- * to deltas. Returns the delta, 0 for none.
- */
-unsigned int seqlz_delta_literals(const u8 *recs, const u8 *recs_end,
-				  const u8 *block, u8 *deltas)
-{
-	const unsigned int pick = pick_delta(recs, recs_end, block);
-	const u8 *p;
-	u8 *out = deltas;
-	unsigned int pos, ll, last;
-
-	if (!pick)
-		return 0;
-	/* one loop per delta, so that its distance is a constant */
-	if (pick == SEQLZ_DELTA_4) {
-		for (p = recs; p < recs_end; p += LIT_REC) {
-			read_rec(p, &pos, &ll, &last);
-			out = delta_record(out, block + pos, pos, ll, 4U);
-		}
-	} else if (pick == SEQLZ_DELTA_8) {
-		for (p = recs; p < recs_end; p += LIT_REC) {
-			read_rec(p, &pos, &ll, &last);
-			out = delta_record(out, block + pos, pos, ll, 8U);
-		}
-	} else {
-		for (p = recs; p < recs_end; p += LIT_REC) {
-			read_rec(p, &pos, &ll, &last);
-			out = delta_record(out, block + pos, pos, ll, last);
-		}
-	}
-	return pick;
-}
-
 /*
  * Counts the literals' bytes, for a table of the block's own: the even literals
  * in freq[0], the odd ones in freq[1], so that a run of one byte does not wait
@@ -638,12 +451,8 @@ static __always_inline void lit_count(const u8 *literals,
 
 /*
  * A literal table of the block's own, see SEQLZ_LIT_OWN: what the encoder needs
- * for it, in the matcher's state behind the literals' deltas. So a block gets
- * one only if they leave OWN_WORK bytes of the state free, which all blocks of
- * 4 KiB do.
+ * for it, struct own_work at the end of the matcher's state.
  */
-#define OWN_WORK 4096U
-#define OWN_LITERALS_MAX (sizeof_field(struct seqlz_state, work) - OWN_WORK)
 /*
  * The room for the description. It takes at most 256 bytes, 8 bits for each of
  * the 256 byte values: a byte with a code takes a symbol of at most
@@ -702,9 +511,8 @@ struct own_work {
 	u8 desc[OWN_DESC_ROOM + 8];
 };
 
-static_assert((sizeof(struct own_work) <= OWN_WORK &&
-	       sizeof_field(struct seqlz_state, work) >= OWN_WORK),
-	      "the matcher's state holds the work of a block's own table");
+#define OWN_WORK_AT \
+	(sizeof_field(struct seqlz_state, work) - sizeof(struct own_work))
 
 /*
  * The code lengths of the n >= 2 bytes in w->bytes, of n_literals literals,
@@ -891,12 +699,12 @@ static void own_present(struct own_work *w, u64 present[4])
  * in *coded those of the description and the literals with the code, or returns
  * 0 if it does not pay: fewer than 2 different bytes, or the literals' entropy,
  * or their bits with the code and the description, say it cannot save
- * OWN_SAVES_MIN bytes against *coded, or that the literals would stay raw with
- * SEQLZ_LIT_CODED_MIN_OWN, see seqlz_code_own().
+ * OWN_SAVES_MIN bytes against *coded, or that the literals would stay raw.
  */
-static unsigned int own_code(struct own_work *w, unsigned int n_literals,
+static unsigned int own_code(struct own_work *w, const struct lit_code *c,
 			     unsigned int *coded)
 {
+	const unsigned int n_literals = c->n_literals;
 	unsigned int count[CODE_LENGTHS] = { 0 };
 	unsigned int next[CODE_LENGTHS];
 	/* the bytes with a code, and the bits of the literals with it */
@@ -937,8 +745,7 @@ static unsigned int own_code(struct own_work *w, unsigned int n_literals,
 	 */
 	entropy = n_literals * log2_256(n_literals) - sum_flogf;
 	est = entropy / (256U * 8U) + n * OWN_DESC_BYTES_PER_CODE_256 / 256U;
-	if (est + OWN_EST_SAVES_MIN > *coded ||
-	    lit_stays_raw(n_literals, est, SEQLZ_LIT_CODED_MIN_OWN, 0))
+	if (est + OWN_EST_SAVES_MIN > *coded || lit_stays_raw(c, est, 0))
 		return 0;
 	own_lengths(w, n, n_literals);
 
@@ -964,70 +771,50 @@ static unsigned int own_code(struct own_work *w, unsigned int n_literals,
 }
 
 /* the guards of the coded literals' sizes and sums */
-static_assert(SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) + 1U <=
-		      SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN_OWN,
-	      "own coded literals fit before the bitstream");
+static_assert(
+	SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS_MAX) + 7U <=
+		SEQLZ_HEADER + SEQLZ_LIT_CODED_MIN_OWN + 1U,
+	"own coded literals and the 7 bytes after them fit before the bitstream");
 static_assert((SEQLZ_BLOCK_SIZE / OWN_SAMPLE_STEP + 1U) * SEQLZ_LIT_BITS <
 		      BIT(16),
-	      "the sampled bits fit a lane of lit_sample()'s sums");
+	      "the sampled bits fit a lane of pick_table()'s sums");
 static_assert(SEQLZ_LIT_STREAMS * LIT_SLOT(SEQLZ_BLOCK_SIZE) <=
-		      OWN_LITERALS_MAX + offsetof(struct own_work, enc),
+		      OWN_WORK_AT + offsetof(struct own_work, enc),
 	      "the slots end before the own table's codes and description");
-static_assert(LIT_SLOTS_LOW * LIT_SLOT(SEQLZ_BLOCK_SIZE) <=
-		      offsetof(struct own_work, enc),
-	      "with deltas, so do the slots behind them");
-static_assert((SEQLZ_BLOCK_SIZE / DELTA_STEP + 1U) * SEQLZ_LIT_BITS < BIT(16),
-	      "the bits of one delta fit a lane of delta_sums()");
-static_assert(OWN_LITERALS_MAX < 1U << 15,
+static_assert(SEQLZ_BLOCK_SIZE < 1U << 15,
 	      "own_code() takes the counts' top bit for its presence test");
 
-/* the own table's work: behind the deltas in the state, see OWN_WORK */
 static struct own_work *state_own_work(struct seqlz_state *st)
 {
-	return (struct own_work *)((u8 *)st->work + OWN_LITERALS_MAX);
+	return (struct own_work *)((u8 *)st->work + OWN_WORK_AT);
 }
 
 /*
- * The literals at SEQLZ_LEVEL_OWN: the literals' deltas, as
- * seqlz_delta_literals() left them in the matcher's state, or with delta 0 the
- * literals as they are. Coded as seqlz_code_literals() codes them, but where
- * that saves more than 1/16 of them plus SEQLZ_LIT_CODED_MIN_OWN bytes, and
- * with the fixed table that codes every OWN_SAMPLE_STEP-th literal in the
- * fewest bits, or a table of the block's own, where that and its description
- * take at least OWN_SAVES_MIN bytes less, by the sample's bits.
- *
- * With deltas they are coded instead of the literals, and the header says so;
- * if they stay raw, d keeps the literals as they are. Where the deltas stay
- * raw, the plain literals are not tried: that would price every such block
- * again, for little.
+ * The literals at SEQLZ_LEVEL_OWN: coded as seqlz_code_literals() codes them,
+ * but where that saves more than 1/16 of them plus SEQLZ_LIT_CODED_MIN_OWN
+ * bytes, and with the fixed table that codes every OWN_SAMPLE_STEP-th literal
+ * in the fewest bits, or a table of the block's own, where that and its
+ * description take at least OWN_SAVES_MIN bytes less, by the sample's bits.
  */
-unsigned int seqlz_code_own(u8 *d, unsigned int len, unsigned int dst_cap,
-			    struct seqlz_state *st, unsigned int delta)
+u8 *seqlz_code_own(u8 *d, unsigned int n_literals, u8 *refs,
+		   struct seqlz_state *st)
 {
-	const unsigned int n_literals = get_unaligned_le16(d);
-	const unsigned int low = LIT_SLOTS_LOW * LIT_SLOT(n_literals);
-	const unsigned int all = SEQLZ_LIT_STREAMS * LIT_SLOT(n_literals);
-	const u8 *literals = d + SEQLZ_HEADER;
 	struct own_work *own = state_own_work(st);
-	struct lit_code c = { .coded_min = SEQLZ_LIT_CODED_MIN_OWN };
-	unsigned int coded;
+	struct lit_code c = { .n_literals = n_literals,
+			      .coded_min = SEQLZ_LIT_CODED_MIN_OWN };
+	const u8 *literals = d + SEQLZ_HEADER;
+	unsigned int coded =
+		pick_table(literals, refs, n_literals, OWN_SAMPLE_STEP, &c);
 
-	/*
-	 * The deltas leave the state room for the low slots only, the others go
-	 * into dst behind the block. A dst of SEQLZ_COMPRESS_BOUND has the room
-	 * for them, in a smaller one without it the literals are coded as they
-	 * are.
-	 */
-	if (delta && dst_cap - len >= all - low) {
-		literals = st->literals;
-		c.delta = delta;
+	if (c.deltas) {
+		write_deltas(refs, literals, refs, n_literals);
+		literals = refs;
 	}
-	c.set = lit_sample(literals, n_literals, OWN_SAMPLE_STEP, &coded);
 	c.enc = seqlz_tables.lit[c.set].enc;
-	if (n_literals >= OWN_LITERALS_MIN && n_literals <= OWN_LITERALS_MAX) {
+	if (n_literals >= OWN_LITERALS_MIN) {
 		memset(own->freq, 0, sizeof(own->freq));
 		lit_count(literals, n_literals, own->freq);
-		c.n_desc = own_code(own, n_literals, &coded);
+		c.n_desc = own_code(own, &c, &coded);
 		if (c.n_desc) {
 			c.set = SEQLZ_LIT_OWN;
 			c.enc = own->enc;
@@ -1035,13 +822,9 @@ unsigned int seqlz_code_own(u8 *d, unsigned int len, unsigned int dst_cap,
 		}
 	}
 	/* raw by the sample, with the margin: no streams */
-	if (lit_stays_raw(n_literals, coded, SEQLZ_LIT_CODED_MIN_OWN,
-			  LIT_SAMPLE_MARGIN))
-		return len;
-	if (c.delta)
-		return code_slots(d, len, literals, (u8 *)own, d + len, &c);
-	return code_slots(d, len, literals, st->literals, st->literals + low,
-			  &c);
+	if (lit_stays_raw(&c, coded, LIT_SAMPLE_MARGIN))
+		return NULL;
+	return code_slots(d, literals, st->slots, &c);
 }
 #endif /* SEQLZ_LEVELS >= 3 */
 #endif /* SEQLZ_LEVELS >= 2 */

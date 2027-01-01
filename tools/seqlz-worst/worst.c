@@ -332,7 +332,7 @@ static const char* build(unsigned int kind, struct built* b) {
     }
 }
 
-/* the page of b as seqlz_encode() writes it at --level; level 3 needs a state and the page for its deltas */
+/* the page of b as seqlz_encode() writes it at --level; level 3 needs a state, the deltas need the page */
 static unsigned int encode_built(struct built* b, unsigned char* c, unsigned int cap) {
     static struct seqlz_state st;
 

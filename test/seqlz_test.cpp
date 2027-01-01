@@ -725,11 +725,15 @@ TEST_CASE("seqlz: compress into a dst of any size, an error where the page does 
             for (unsigned cap = 0; cap <= page_size + 64; ++cap) {
                 auto d = std::vector<unsigned char>(cap);
                 auto const len = seqlz_compress_block(st.get(), page.data(), d.data(), cap, level);
-                // a page that fits with raw literals and 32 bytes more is the page of two pages, coded literals
-                // too: they go over the raw ones
+                // a page that fits with raw literals and 32 bytes more fits with coded ones too, which go over
+                // the raw ones, and is the page of two pages, if that has no deltas: they need the two pages
                 if (cap >= rlen + 32) {
-                    CHECK(len == len2);
-                    CHECK(std::equal(d.begin(), d.begin() + std::min(len, len2), two.begin()));
+                    CHECK(len > 0);
+                    CHECK(lits_coded(d) == lits_coded(two));
+                    if (level == 1 || !lits_coded(two) || two[2] >> SEQLZ_LIT_DELTA_AT == 0) {
+                        CHECK(len == len2);
+                        CHECK(std::equal(d.begin(), d.begin() + std::min(len, len2), two.begin()));
+                    }
                 }
                 if (len == 0) {
                     continue;
@@ -1226,26 +1230,21 @@ std::vector<std::vector<std::pair<unsigned, unsigned char>>> canonical_codes(uns
     return by_length;
 }
 
-// In a page with coded literals (docs/format.md): the width of its stream sizes, the bytes that say which
-// delta its literals are (1 with deltas, in byte 3), the length of its header, and the size of literal stream
-// st, width bits from bit st * width of the bytes behind those.
+// In a page with coded literals (docs/format.md): the width of its stream sizes, the length of its
+// header, and the size of literal stream st, width bits from bit st * width of the bytes from byte 3 on.
 unsigned size_width(std::vector<unsigned char> const& c) {
     return SEQLZ_SIZE_BITS_MIN + ((c[2] >> SEQLZ_LIT_WIDTH_AT) & 7U);
 }
 
-unsigned delta_bytes(std::vector<unsigned char> const& c) {
-    return c[2] >> SEQLZ_LIT_DELTA_AT;
-}
-
 std::size_t lit_header(std::vector<unsigned char> const& c) {
-    return SEQLZ_LIT_HEADER(size_width(c)) + delta_bytes(c);
+    return SEQLZ_LIT_HEADER(size_width(c));
 }
 
 unsigned stream_size(std::vector<unsigned char> const& c, unsigned st) {
     auto v = 0U;
     for (unsigned i = 0; i < size_width(c); ++i) {
         auto const bit = st * size_width(c) + i;
-        v |= ((c[3 + delta_bytes(c) + bit / 8] >> (bit % 8)) & 1U) << i;
+        v |= ((c[3 + bit / 8] >> (bit % 8)) & 1U) << i;
     }
     return v;
 }
@@ -1254,17 +1253,17 @@ void set_stream_size(std::vector<unsigned char>& c, unsigned st, unsigned size) 
     for (unsigned i = 0; i < size_width(c); ++i) {
         auto const bit = st * size_width(c) + i;
         auto const mask = static_cast<unsigned char>(1U << (bit % 8));
-        auto& b = c[3 + delta_bytes(c) + bit / 8];
+        auto& b = c[3 + bit / 8];
         b = static_cast<unsigned char>((size >> i) & 1U ? b | mask : b & ~mask);
     }
 }
 
 // the page c with its stream sizes written in width bits instead
 std::vector<unsigned char> with_size_width(std::vector<unsigned char> const& c, unsigned width) {
-    auto out = std::vector<unsigned char>(c.begin(), c.begin() + 3 + delta_bytes(c));
+    auto out = std::vector<unsigned char>(c.begin(), c.begin() + 3);
     out[2] = static_cast<unsigned char>((c[2] & (SEQLZ_LIT_CODE_MASK | 1U << SEQLZ_LIT_DELTA_AT)) |
                                         (width - SEQLZ_SIZE_BITS_MIN) << SEQLZ_LIT_WIDTH_AT);
-    out.resize(SEQLZ_LIT_HEADER(width) + delta_bytes(c));
+    out.resize(SEQLZ_LIT_HEADER(width));
     for (unsigned st = 0; st < 8; ++st) {
         set_stream_size(out, st, stream_size(c, st));
     }
@@ -1470,7 +1469,7 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
             // any byte 2, a quarter with deltas, and the codes above SEQLZ_LIT_OWN
             auto const b2 = static_cast<unsigned char>(rng() % 4 == 0 ? rng() : rng() & 0x7fU);
             auto const width = SEQLZ_SIZE_BITS_MIN + ((b2 >> SEQLZ_LIT_WIDTH_AT) & 7U);
-            auto const header = SEQLZ_LIT_HEADER(width) + (b2 >> SEQLZ_LIT_DELTA_AT);
+            auto const header = SEQLZ_LIT_HEADER(width);
             if (c.size() >= header) {
                 auto const n_lit = static_cast<unsigned>(rng() % (page_size + 1));
                 auto const rest = static_cast<unsigned>(c.size() - header);
@@ -1707,123 +1706,130 @@ TEST_CASE("seqlz: a page without matches but with literals that code well gets t
 
 namespace {
 
-// The delta of a compressed page's literals (docs/format.md): 0 for raw literals or coded ones without it.
-unsigned lit_delta(std::vector<unsigned char> const& c) {
-    return lits_coded(c) && delta_bytes(c) != 0 ? c[SEQLZ_LIT_HEADER(0)] : 0U;
+// Whether a compressed page's literals are deltas (docs/format.md).
+bool lit_deltas(std::vector<unsigned char> const& c) {
+    return lits_coded(c) && c[2] >> SEQLZ_LIT_DELTA_AT != 0;
 }
 
-// Pages whose literals one delta turns into many zeros, for SEQLZ_DELTA_4, SEQLZ_DELTA_8 or SEQLZ_DELTA_LAST.
-// 4: fields of 4 bytes, a random low byte and 3 high bytes that every second field repeats from the one
-// before; 8: fields of 8 bytes, 5 random low bytes and 3 high ones that are the same in every field. So
-// the other delta finds no zeros, and no 4 bytes repeat: the page is literals, and the matcher's match at
-// the last offset finds nothing either. LAST: records of 16 bytes, each the one before with a byte
-// or two a bit off, from 16 random bytes at the page's start: matches 16 back with literals between them
-// that differ from the byte 16 before in one bit. The random bytes make deltas that wrap around 256.
-std::vector<unsigned char> delta_page(std::mt19937_64& rng, unsigned kind) {
+enum class delta_kind { fields, records };
+
+// Pages whose literals are mostly zeros as deltas. Fields of 8 bytes, 5 of them random and 3 that are the
+// same in every field: no 4 bytes repeat, so the page is literals, and the deltas are to the byte 8 before.
+// Records of 16 bytes, each the one before with a bit or two flipped: matches 16 back with literals between
+// them that differ from the byte 16 before in one bit.
+std::vector<unsigned char> delta_page(std::mt19937_64& rng, delta_kind kind) {
     auto page = std::vector<unsigned char>(page_size);
-    auto const field = kind == SEQLZ_DELTA_8 ? 8U : 4U;
-    auto const low = kind == SEQLZ_DELTA_8 ? 5U : 1U;
-    if (kind == SEQLZ_DELTA_LAST) {
-        for (unsigned k = 0; k < 16; ++k) {
-            page[k] = static_cast<unsigned char>(rng());
-        }
-        for (unsigned k = 16; k < page_size; k += 16) {
-            std::copy_n(page.begin() + k - 16, 16, page.begin() + k);
-            for (auto n = 1 + rng() % 2; n-- > 0;) {
-                auto const at = k + rng() % 16;
-                page[at] = static_cast<unsigned char>(page[at] ^ 1U << rng() % 8);
-            }
+    for (auto& b : page) {
+        b = static_cast<unsigned char>(rng());
+    }
+    if (kind == delta_kind::fields) {
+        for (unsigned k = 8; k < page_size; k += 8) {
+            std::copy_n(page.begin() + 5, 3, page.begin() + k + 5);
         }
         return page;
     }
-    auto high = std::vector<unsigned char>(field - low);
-    for (unsigned k = 0; k < page_size; k += field) {
-        if (k == 0 || (kind == SEQLZ_DELTA_4 && k / field % 2 == 0)) {
-            for (auto& b : high) {
-                b = static_cast<unsigned char>(rng());
-            }
+    for (unsigned k = 16; k < page_size; k += 16) {
+        std::copy_n(page.begin() + k - 16, 16, page.begin() + k);
+        for (auto n = 1 + rng() % 2; n-- > 0;) {
+            auto const at = k + rng() % 16;
+            page[at] = static_cast<unsigned char>(page[at] ^ 1U << rng() % 8);
         }
-        for (unsigned i = 0; i < low; ++i) {
-            page[k + i] = static_cast<unsigned char>(rng());
-        }
-        std::copy(high.begin(), high.end(), page.begin() + k + low);
     }
     return page;
 }
 
+// c has to decompress to page, and nothing may be written behind it
+void expect_page(std::vector<unsigned char> const& c, std::vector<unsigned char> const& page) {
+    constexpr unsigned char canary = 0x5a;
+    auto out = std::vector<unsigned char>(page_size + 16, canary);
+    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
+    REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
+    CHECK(std::equal(page.begin(), page.end(), out.begin()));
+    CHECK(std::all_of(out.begin() + page_size, out.end(), [](unsigned char b) {
+        return b == canary;
+    }));
+}
+
+// page compressed at level, with canary bytes behind dst_cap, and decompressed again
+std::vector<unsigned char> compress_back(seqlz_state& st,
+                                         std::vector<unsigned char> const& page,
+                                         unsigned level,
+                                         unsigned dst_cap = SEQLZ_COMPRESS_BOUND) {
+    constexpr unsigned char canary = 0x5a;
+    auto c = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND, canary);
+    auto const len = seqlz_compress_block(&st, page.data(), c.data(), dst_cap, level);
+    REQUIRE(len > 0);
+    CHECK(std::all_of(c.begin() + dst_cap, c.end(), [](unsigned char b) {
+        return b == canary;
+    }));
+    c.resize(len);
+    expect_page(c, page);
+    return c;
+}
+
+// seqlz_encode() of page's sequences seq at level, with the page, for deltas, or without
+std::vector<unsigned char> encode_page(seqlz_state& st,
+                                       std::vector<unsigned char> const& page,
+                                       std::vector<seqlz_sequence> const& seq,
+                                       unsigned level,
+                                       bool with_page,
+                                       unsigned dst_cap = SEQLZ_COMPRESS_BOUND) {
+    auto const n = static_cast<unsigned>(seq.size());
+    auto const lits = literals_of(page, seq.data(), n);
+    auto c = std::vector<unsigned char>(dst_cap);
+    c.resize(seqlz_encode(&st,
+                          seq.data(),
+                          n,
+                          lits.data(),
+                          static_cast<unsigned>(lits.size()),
+                          with_page ? page.data() : nullptr,
+                          c.data(),
+                          dst_cap,
+                          level));
+    return c;
+}
+
+std::vector<seqlz_sequence> sequences_of(seqlz_state& st, std::vector<unsigned char> const& page, unsigned level) {
+    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
+    seq.resize(seqlz_find(&st, page.data(), seq.data(), level));
+    return seq;
+}
+
 } // namespace
 
-TEST_CASE("seqlz: level 3 codes the literals as deltas to the bytes that make them cheapest, and they come back") {
+TEST_CASE("seqlz: levels 2 and 3 code the literals as deltas where that is cheaper, and they come back") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(71);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    for (unsigned kind : {SEQLZ_DELTA_4, SEQLZ_DELTA_8, SEQLZ_DELTA_LAST}) {
-        CAPTURE(kind);
-        auto picked = 0;
+    for (auto const kind : {delta_kind::fields, delta_kind::records}) {
+        CAPTURE(static_cast<int>(kind));
         for (int round = 0; round < 20; ++round) {
             CAPTURE(round);
             auto const page = delta_page(rng, kind);
-            auto c = std::vector<unsigned char>(2 * page_size);
-            auto const len = seqlz_compress_block(st.get(), page.data(), c.data(), 2 * page_size, 3);
-            REQUIRE(len > 0);
-            c.resize(len);
-            // a few 5-byte repeats in a page of fields leave sequences after a match
-            // of the field's size: there SEQLZ_DELTA_LAST is the same delta
-            CHECK((lit_delta(c) == kind || lit_delta(c) == SEQLZ_DELTA_LAST));
-            picked += lit_delta(c) == kind;
-            auto out = std::vector<unsigned char>(page_size);
-            REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
-            CHECK(out == page);
-            // the same sequences without deltas take more bytes; with the page, the same bytes
-            auto const n = seqlz_find(st.get(), page.data(), seq.data(), 3);
-            auto const lits = literals_of(page, seq.data(), n);
-            auto plain = std::vector<unsigned char>(2 * page_size);
-            auto const plen = seqlz_encode(st.get(),
-                                           seq.data(),
-                                           n,
-                                           lits.data(),
-                                           static_cast<unsigned>(lits.size()),
-                                           nullptr,
-                                           plain.data(),
-                                           2 * page_size,
-                                           3);
-            REQUIRE(plen > 0);
-            CHECK(plen > len);
-            plain.resize(plen);
-            CHECK(lit_delta(plain) == 0);
-            auto again = std::vector<unsigned char>(2 * page_size);
-            CHECK(seqlz_encode(st.get(),
-                               seq.data(),
-                               n,
-                               lits.data(),
-                               static_cast<unsigned>(lits.size()),
-                               page.data(),
-                               again.data(),
-                               2 * page_size,
-                               3) == len);
-            CHECK(std::equal(c.begin(), c.end(), again.begin()));
-            // levels 1 and 2 never code deltas
-            for (unsigned level = 1; level < 3; ++level) {
-                auto low = std::vector<unsigned char>(2 * page_size);
-                low.resize(seqlz_compress_block(st.get(), page.data(), low.data(), 2 * page_size, level));
-                CHECK(lit_delta(low) == 0);
+            CHECK(!lit_deltas(compress_back(*st, page, 1)));
+            for (unsigned level = 2; level <= 3; ++level) {
+                CAPTURE(level);
+                auto const c = compress_back(*st, page, level);
+                CHECK(lit_deltas(c));
+                // the same sequences without deltas take more bytes, or not clearly fewer where a page has a
+                // literal table of its own; with the page, the same bytes
+                auto const seq = sequences_of(*st, page, level);
+                auto const plain = encode_page(*st, page, seq, level, false);
+                CHECK(plain.size() + (level == 3 ? 32 : 0) > c.size());
+                CHECK(!lit_deltas(plain));
+                CHECK(encode_page(*st, page, seq, level, true) == c);
             }
         }
-        CHECK(picked >= 15);
     }
 }
 
 TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone, and no byte past it is written") {
-    // The decoder undoes deltas 16 bytes at a time and goes up to 15 bytes past a sequence's literals where
-    // the page has room for that, byte by byte where it has not. A page of deltas with a run of literals
-    // and a match of 8, then a run of literals up to a match of m bytes and tail literals after it, for
-    // every m + tail around 15: the runs take the decoder's slow path, and the last ones end with and
-    // without that room. The page comes back, and the bytes after it stay as they were.
+    // The decoder undoes 8 deltas at a time, 16 on its fast path, which goes up to 15 bytes past a sequence's
+    // literals where the page has room for that, and byte by byte where it has not. A page of deltas with a
+    // run of literals and a match of 8, then a run of literals up to a match of m bytes and tail literals
+    // after it, for every m + tail around 15: the runs take the decoder's slow path, and the last ones end
+    // with and without that room. The page comes back, and the bytes after it stay as they were.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(97);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    constexpr unsigned char canary = 0x5a;
     constexpr unsigned off = 64;
     auto deltas = 0;
     auto rounds = 0;
@@ -1831,7 +1837,7 @@ TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone
         for (unsigned tail = 0; tail <= 20; ++tail) {
             CAPTURE(m);
             CAPTURE(tail);
-            auto page = delta_page(rng, SEQLZ_DELTA_4);
+            auto page = delta_page(rng, delta_kind::fields);
             auto const first = off + 15 + static_cast<unsigned>(rng() % 48);
             auto const copy = [&](unsigned at, unsigned len) {
                 for (unsigned k = at; k < at + len; ++k) {
@@ -1846,266 +1852,161 @@ TEST_CASE("seqlz: the deltas of literals that end near the page's end are undone
                 {static_cast<u16>(at - first - 8), static_cast<u16>(m), off},
                 {static_cast<u16>(tail), 0, 0},
             };
-            auto const lits = literals_of(page, seq.data(), static_cast<unsigned>(seq.size()));
-            auto c = std::vector<unsigned char>(2 * page_size);
-            auto const len = seqlz_encode(st.get(),
-                                          seq.data(),
-                                          static_cast<unsigned>(seq.size()),
-                                          lits.data(),
-                                          static_cast<unsigned>(lits.size()),
-                                          page.data(),
-                                          c.data(),
-                                          2 * page_size,
-                                          3);
-            REQUIRE(len > 0);
-            c.resize(len);
-            deltas += lit_delta(c) != 0;
+            auto const c = encode_page(*st, page, seq, 2, true);
+            REQUIRE(!c.empty());
+            deltas += lit_deltas(c);
             ++rounds;
-            auto out = std::vector<unsigned char>(page_size + 16, canary);
-            REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
-            CHECK(std::equal(page.begin(), page.end(), out.begin()));
-            CHECK(std::all_of(out.begin() + page_size, out.end(), [](unsigned char b) {
-                return b == canary;
-            }));
+            expect_page(c, page);
         }
     }
     CHECK(deltas == rounds);
 }
 
-TEST_CASE("seqlz: level 3 without room for the delta's records writes the page without deltas") {
-    // The records take 6 bytes per sequence with literals: a dst with room for the page with raw literals and
-    // 32 bytes, but not for them, gets a page without deltas, which comes back; from seqlz_encode() with the
-    // page, the same bytes.
+TEST_CASE("seqlz: in less than two pages of dst the literals are coded without deltas") {
+    // The bytes the deltas are to are written behind the literals, which only two pages have room for.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(73);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    for (unsigned kind : {SEQLZ_DELTA_4, SEQLZ_DELTA_LAST}) {
-        CAPTURE(kind);
+    for (auto const kind : {delta_kind::fields, delta_kind::records}) {
+        CAPTURE(static_cast<int>(kind));
         auto const page = delta_page(rng, kind);
-        auto raw = std::vector<unsigned char>(2 * page_size);
-        auto const rlen = seqlz_compress_block(st.get(), page.data(), raw.data(), 2 * page_size, 1);
-        REQUIRE(rlen > 0);
-        auto d = std::vector<unsigned char>(rlen + 32);
-        auto const len = seqlz_compress_block(st.get(), page.data(), d.data(), rlen + 32, 3);
-        REQUIRE(len > 0);
-        d.resize(len);
-        CHECK(lit_delta(d) == 0);
-        auto out = std::vector<unsigned char>(page_size);
-        REQUIRE(seqlz_decompress(d.data(), len, out.data(), scratch.data()) == 0);
-        CHECK(out == page);
-        auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-        auto const n = seqlz_find(st.get(), page.data(), seq.data(), 3);
-        auto const lits = literals_of(page, seq.data(), n);
-        auto e = std::vector<unsigned char>(rlen + 32);
-        CHECK(seqlz_encode(st.get(),
-                           seq.data(),
-                           n,
-                           lits.data(),
-                           static_cast<unsigned>(lits.size()),
-                           page.data(),
-                           e.data(),
-                           rlen + 32,
-                           3) == len);
-        CHECK(std::equal(d.begin(), d.end(), e.begin()));
-    }
-}
-
-TEST_CASE("seqlz: level 3 with more records than fit below the bitstream writes the page without deltas") {
-    // The records are in the upper half of dst, where the bitstream comes down toward them. A page of many
-    // short sequences, each with a literal, has more of both than fit there, also in two pages: it is matched
-    // again without records, gets no deltas and comes back; from seqlz_encode() with the page, the same bytes.
-    auto st = std::make_unique<seqlz_state>();
-    auto rng = std::mt19937_64(344);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    auto page = std::vector<unsigned char>(page_size);
-    // 128 random bytes, then 5 of them from a random place and a byte of its own, again and again
-    for (unsigned k = 0; k < 128; ++k) {
-        page[k] = static_cast<unsigned char>(rng());
-    }
-    for (unsigned k = 128; k + 6 <= page_size; k += 6) {
-        std::copy_n(page.begin() + rng() % 123, 5, page.begin() + k);
-        page[k + 5] = static_cast<unsigned char>(rng());
-    }
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    auto const n = seqlz_find(st.get(), page.data(), seq.data(), 3);
-    auto with_literals = 0U;
-    for (unsigned k = 0; k < n; ++k) {
-        with_literals += seq[k].literals != 0;
-    }
-    // 6 bytes of record and more than 2 of bitstream each, for the 4046 bytes above the records' start
-    // that two pages leave
-    REQUIRE(with_literals * 8 > 4046);
-    auto d = std::vector<unsigned char>(2 * page_size);
-    auto const len = seqlz_compress_block(st.get(), page.data(), d.data(), 2 * page_size, 3);
-    REQUIRE(len > 0);
-    CHECK(lit_delta(d) == 0);
-    auto out = std::vector<unsigned char>(page_size);
-    REQUIRE(seqlz_decompress(d.data(), len, out.data(), scratch.data()) == 0);
-    CHECK(out == page);
-    auto const lits = literals_of(page, seq.data(), n);
-    auto e = std::vector<unsigned char>(2 * page_size);
-    CHECK(seqlz_encode(st.get(),
-                       seq.data(),
-                       n,
-                       lits.data(),
-                       static_cast<unsigned>(lits.size()),
-                       page.data(),
-                       e.data(),
-                       2 * page_size,
-                       3) == len);
-    CHECK(std::equal(d.begin(), d.begin() + len, e.begin()));
-}
-
-TEST_CASE("seqlz: level 3 codes a page of deltas in two pages of dst, its plain literals where that has no room") {
-    // Each byte is the one 4 before plus 1 to 3: no matches, and deltas of 2 bits. With two pages of dst the
-    // streams of a whole page of deltas have room behind the block, with 100 bytes more than a page not.
-    auto rng = std::mt19937_64(99);
-    auto page = std::vector<unsigned char>(page_size);
-    for (size_t k = 0; k < page_size; ++k) {
-        page[k] = static_cast<unsigned char>(k < 4 ? rng() : page[k - 4] + 1U + rng() % 3U);
-    }
-    auto st = std::make_unique<seqlz_state>();
-    auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    auto wide = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND);
-    auto const len = seqlz_compress_block(st.get(), page.data(), wide.data(), SEQLZ_COMPRESS_BOUND, 3);
-    REQUIRE(len > 0);
-    CHECK(len < page_size / 2);
-    CHECK(lit_delta(wide) == SEQLZ_DELTA_4);
-    REQUIRE(seqlz_decompress(wide.data(), len, out.data(), scratch.data()) == 0);
-    CHECK(out == page);
-
-    auto const cap = static_cast<unsigned>(page_size) + 100U;
-    auto narrow = std::vector<unsigned char>(SEQLZ_COMPRESS_BOUND, 0xa5);
-    auto const len2 = seqlz_compress_block(st.get(), page.data(), narrow.data(), cap, 3);
-    REQUIRE(len2 > 0);
-    CHECK(lit_delta(narrow) == 0);
-    CHECK(std::all_of(narrow.begin() + cap, narrow.end(), [](unsigned char b) {
-        return b == 0xa5;
-    }));
-    REQUIRE(seqlz_decompress(narrow.data(), len2, out.data(), scratch.data()) == 0);
-    CHECK(out == page);
-}
-
-TEST_CASE("seqlz: level 3 keeps the plain literals raw where the deltas it picked stay raw") {
-    // A delta is picked from a sample of the literals. Where its deltas then do not code, level 3 does not
-    // try the plain literals again: that coded 0.4% of the pages and saved 0.71 bytes per page, for a
-    // second pricing of a quarter of them. Such a page is a near tie between the delta and the plain
-    // literals: a page of records for SEQLZ_DELTA_LAST, from split on literals as table 1 codes them. On
-    // some of them level 3 keeps raw literals that level 2, with the same sequences, codes. Found by a
-    // search with the tables of 13th October: 2 of these 640 pages. Tables trained again may need another
-    // search.
-    auto st = std::make_unique<seqlz_state>();
-    auto c3 = std::vector<unsigned char>(2 * page_size);
-    auto c2 = std::vector<unsigned char>(2 * page_size);
-    auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    int raw_at_3 = 0;
-    for (unsigned seed = 1; seed <= 40; ++seed) {
-        auto rng = std::mt19937_64(seed);
-        auto const records = delta_page(rng, SEQLZ_DELTA_LAST);
-        auto const text = bytes_as_coded_by(rng, 1);
-        for (unsigned split = page_size / 2; split < page_size; split += page_size / 32) {
-            CAPTURE(seed);
-            CAPTURE(split);
-            auto page = records;
-            std::copy(text.begin() + split, text.end(), page.begin() + split);
-            auto const len3 = seqlz_compress_block(st.get(), page.data(), c3.data(), 2 * page_size, 3);
-            REQUIRE(len3 > 0);
-            REQUIRE(seqlz_decompress(c3.data(), len3, out.data(), scratch.data()) == 0);
-            CHECK(out == page);
-            // level 3's sequences, their plain literals with the fixed tables
-            auto const n = seqlz_find(st.get(), page.data(), seq.data(), 3);
-            auto const lits = literals_of(page, seq.data(), n);
-            auto const len2 = seqlz_encode(st.get(),
-                                           seq.data(),
-                                           n,
-                                           lits.data(),
-                                           static_cast<unsigned>(lits.size()),
-                                           page.data(),
-                                           c2.data(),
-                                           2 * page_size,
-                                           2);
-            REQUIRE(len2 > 0);
-            raw_at_3 += !lits_coded(c3) && lits_coded(c2);
+        auto const raw = static_cast<unsigned>(compress_back(*st, page, 1).size());
+        for (unsigned level = 2; level <= 3; ++level) {
+            CAPTURE(level);
+            CHECK(lit_deltas(compress_back(*st, page, level)));
+            auto const seq = sequences_of(*st, page, level);
+            for (unsigned cap : {raw + 32, SEQLZ_COMPRESS_BOUND - 1U}) {
+                CAPTURE(cap);
+                auto const c = compress_back(*st, page, level, cap);
+                CHECK(!lit_deltas(c));
+                CHECK(encode_page(*st, page, seq, level, true, cap) == c);
+            }
         }
     }
-    CHECK(raw_at_3 > 0);
 }
 
-TEST_CASE("seqlz: deltas to the byte of the last offset come back for every distance, on the fast path too") {
-    // Records of period p: a run of n literals every gap bytes, each the byte p before plus 1 to 3, the
-    // others the byte p before. So the sequences are n literals and a match at offset p, the literals' delta
-    // to the byte p before is small, and level 3 codes them as deltas to the byte of the last offset, at the
-    // distance seqlz_delta_last(p), or to the byte 4 or 8 before where that is the same. The decoder's fast
-    // path adds back the 16 bytes of each sequence with the bytes that distance before, from memory or from
-    // those 16, in three ways: below 8, below 16, and more. Up to 14 literals, as many as the fast path
-    // takes, so that the second 8 of the 16 bytes count too.
+TEST_CASE("seqlz: the bytes the deltas are to stay below the bitstream, also with the most bits for the matches") {
+    // They are written without a check, see ENC_EXCESS in seqlz_encoder.h. Random bytes, and after every ll of
+    // them a match of 4 or 5 bytes from a random place: a long length value, an escaped token and a far
+    // offset for a short match, where the bitstream takes more bytes than the matches. Such a page does not
+    // get smaller, and each level has to write it so that it comes back. The same from seqlz_encode().
+    auto st = std::make_unique<seqlz_state>();
+    auto rng = std::mt19937_64(344);
+    auto longest = std::size_t{0};
+    for (unsigned ml = 4; ml <= 5; ++ml) {
+        for (unsigned ll = 1; ll <= 80; ++ll) {
+            CAPTURE(ml);
+            CAPTURE(ll);
+            auto page = std::vector<unsigned char>(page_size);
+            for (auto& b : page) {
+                b = static_cast<unsigned char>(rng());
+            }
+            auto seq = std::vector<seqlz_sequence>();
+            auto at = 0U;
+            for (auto lits = 64U; at + lits + ml + 1 < page_size; lits = ll) {
+                at += lits;
+                auto const off = 1 + static_cast<unsigned>(rng() % at);
+                for (unsigned k = 0; k < ml; ++k, ++at) {
+                    page[at] = page[at - off];
+                }
+                seq.push_back({static_cast<u16>(lits), static_cast<u16>(ml), static_cast<u16>(off)});
+            }
+            seq.push_back({static_cast<u16>(page_size - at), 0, 0});
+            auto const raw = encode_page(*st, page, seq, 1, true);
+            longest = std::max(longest, raw.size());
+            for (unsigned level = 1; level <= 3; ++level) {
+                CAPTURE(level);
+                compress_back(*st, page, level);
+                auto const c = encode_page(*st, page, seq, level, true);
+                REQUIRE(!c.empty());
+                expect_page(c, page);
+            }
+        }
+    }
+    // the pages do get longer than a page, which is what the room is for
+    CHECK(longest > page_size);
+}
+
+TEST_CASE("seqlz: pages with about as many literals as have room for the bytes the deltas are to") {
+    // ENC_REF_MAX in seqlz_encoder.h: with more literals than that the page is written as one run of them. The
+    // page ends with a match, so that the literals' last copy of 16 bytes reaches as far as it can.
+    auto st = std::make_unique<seqlz_state>();
+    auto rng = std::mt19937_64(6);
+    for (unsigned n = 3800; n <= 3860; ++n) {
+        CAPTURE(n);
+        auto page = delta_page(rng, delta_kind::fields);
+        std::copy_n(page.begin() + 1, 4, page.begin() + 9);
+        auto const at = n + 4;
+        for (unsigned k = at; k < page_size; ++k) {
+            page[k] = page[k - 800];
+        }
+        auto const seq = std::vector<seqlz_sequence>{
+            {9, 4, 8},
+            {static_cast<u16>(n - 9), static_cast<u16>(page_size - at), 800},
+            {0, 0, 0},
+        };
+        auto const c = encode_page(*st, page, seq, 2, true);
+        REQUIRE(lit_deltas(c));
+        CHECK(((c[0] | c[1] << 8) & 0x7fff) == static_cast<int>(n <= 3824 ? n : page_size));
+        expect_page(c, page);
+    }
+}
+
+TEST_CASE("seqlz: a page whose deltas code well only where the sample looks is stored raw") {
+    // seqlz_code_page() has written the deltas over the literals by then, and has to write the page again
+    auto st = std::make_unique<seqlz_state>();
+    auto rng = std::mt19937_64(7);
+    auto page = std::vector<unsigned char>(page_size);
+    for (unsigned k = 0; k < page_size; ++k) {
+        page[k] = k >= 16 && (k - 16) % 7 == 0 ? page[k - 8] : static_cast<unsigned char>(rng());
+    }
+    for (unsigned level = 2; level <= 3; ++level) {
+        CAPTURE(level);
+        CHECK(compress_back(*st, page, level).size() == page_size + 2);
+    }
+}
+
+TEST_CASE("seqlz: deltas to the byte of the last offset come back for every period, on both paths of the decoder") {
+    // Records of period p: a run of n literals every gap bytes, each the byte p before with one of its low
+    // bits flipped, the others the byte p before. So the sequences are n literals and a match at offset p, and
+    // where p is a multiple of 8 the deltas are to that byte and small. Up to 14 literals, as many as the
+    // decoder's fast path takes, and 40.
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(240);
-    auto c = std::vector<unsigned char>(2 * page_size);
-    auto out = std::vector<unsigned char>(page_size);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    auto dists = std::set<unsigned>();
-    for (unsigned p = 1; p <= 24; ++p) {
-        for (auto const& [gap, n] : {std::pair{5U, 1U}, std::pair{13U, 8U}, std::pair{20U, 14U}}) {
+    for (unsigned p = 1; p <= 64; ++p) {
+        for (auto const& [gap, n] : {std::pair{7U, 1U}, std::pair{15U, 8U}, std::pair{20U, 14U}, std::pair{48U, 40U}}) {
             CAPTURE(p);
             CAPTURE(gap);
-            CAPTURE(n);
             auto page = std::vector<unsigned char>(page_size);
             for (unsigned k = 0; k < page_size; ++k) {
                 if (k < p) {
                     page[k] = static_cast<unsigned char>(rng());
                 } else {
-                    auto const noise = k % gap < n ? 1 + static_cast<unsigned>(rng() % 3) : 0U;
-                    page[k] = static_cast<unsigned char>(page[k - p] + noise);
+                    page[k] = static_cast<unsigned char>(page[k - p] ^ (k % gap < n ? 1U << rng() % 2 : 0U));
                 }
             }
-            auto const len = seqlz_compress_block(st.get(), page.data(), c.data(), 2 * page_size, 3);
-            REQUIRE(len > 0);
-            REQUIRE(seqlz_decompress(c.data(), len, out.data(), scratch.data()) == 0);
-            CHECK(out == page);
-            // the distance of the delta the page got: 4 and 8 also come as SEQLZ_DELTA_4 and _8
-            auto const delta = lit_delta(c);
-            if (delta != 0) {
-                dists.insert(delta == SEQLZ_DELTA_4 ? 4U : delta == SEQLZ_DELTA_8 ? 8U : seqlz_delta_last(p));
+            for (unsigned level = 2; level <= 3; ++level) {
+                CAPTURE(level);
+                auto const c = compress_back(*st, page, level);
+                if (p % 8 == 0) {
+                    CHECK(lit_deltas(c));
+                }
             }
         }
     }
-    for (unsigned d = 4; d <= 24; ++d) {
-        CAPTURE(d);
-        CHECK(dists.count(d) == 1);
-    }
 }
 
-TEST_CASE("seqlz: a delta byte other than 1 to 3, or none, is invalid") {
+TEST_CASE("seqlz: a page with its delta bit flipped is another page or invalid, and a cut header is invalid") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(79);
     auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
     auto out = std::vector<unsigned char>(page_size);
-    auto const page = delta_page(rng, SEQLZ_DELTA_4);
-    auto c = std::vector<unsigned char>(2 * page_size);
-    c.resize(seqlz_compress_block(st.get(), page.data(), c.data(), 2 * page_size, 3));
-    REQUIRE(lit_delta(c) == SEQLZ_DELTA_4);
-    auto const at = SEQLZ_LIT_HEADER(0);
-    for (unsigned v = 0; v < 256; ++v) {
-        CAPTURE(v);
-        auto bad = c;
-        bad[at] = static_cast<unsigned char>(v);
-        auto const r = seqlz_decompress(bad.data(), static_cast<unsigned>(bad.size()), out.data(), scratch.data());
-        if (v == 0 || v > SEQLZ_DELTA_LAST) {
-            CHECK(r == -EINVAL);
-        } else if (v == SEQLZ_DELTA_8) {
-            // another delta decodes, to other bytes; SEQLZ_DELTA_LAST is SEQLZ_DELTA_4 here: the page is one
-            // sequence of literals, and the offset before the first sequence counts as 4
-            CHECK((r != 0 || out != page));
-        } else {
-            CHECK(r == 0);
-            CHECK(out == page);
-        }
-    }
-    // the page cut right before the header's last byte, which the delta byte made one longer
+    auto const page = delta_page(rng, delta_kind::fields);
+    auto c = compress_back(*st, page, 2);
+    REQUIRE(lit_deltas(c));
     auto const cut = std::vector<unsigned char>(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(lit_header(c) - 1));
     CHECK(seqlz_decompress(cut.data(), static_cast<unsigned>(cut.size()), out.data(), scratch.data()) == -EINVAL);
+    // the bit says nothing about the block's size or codes: it decodes, to the deltas themselves
+    c[2] = static_cast<unsigned char>(c[2] ^ 1U << SEQLZ_LIT_DELTA_AT);
+    REQUIRE(seqlz_decompress(c.data(), static_cast<unsigned>(c.size()), out.data(), scratch.data()) == 0);
+    CHECK(out != page);
 }

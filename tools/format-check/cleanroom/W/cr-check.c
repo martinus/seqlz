@@ -53,7 +53,7 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
     unsigned h = z[0] | z[1] << 8, n = h & 0x7fff;
     if (n > BLOCK) return "n > BLOCK";
     unsigned char lits[BLOCK];
-    int e = 0, dt = 0;
+    int e = 0;
     size_t bstart;
     if (!(h & 0x8000)) {
         if (2 + n > len) return "raw: 2 + n > len";
@@ -63,15 +63,14 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
         if (len < 3) return "len < 3";
         unsigned t = z[2], code = t & 15, w = 5 + ((t >> 4) & 7);
         e = t >> 7;
-        if (len < 3 + w + e) return "len < 3 + w + e";
-        if (e) { dt = z[3]; if (dt < 1 || dt > 3) return "dt"; }
+        if (len < 3 + w) return "len < 3 + w";
         if (code > 8) return "code > 8";
         unsigned s[8];
         for (int j = 0; j < 8; j++) {
             unsigned v = 0;
             for (unsigned b = 0; b < w; b++) {
                 unsigned k = j * w + b;
-                if ((z[3 + e + k / 8] >> (k % 8)) & 1) v |= 1u << b;
+                if ((z[3 + k / 8] >> (k % 8)) & 1) v |= 1u << b;
             }
             s[j] = v;
         }
@@ -80,7 +79,7 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
         if (code == 8) {
             static unsigned char ol[256];
             memset(ol, 0, sizeof ol);
-            bits tb = {z, 3 + w + e, len - (3 + w + e), 0, 0};
+            bits tb = {z, 3 + w, len - (3 + w), 0, 0};
             unsigned long sum = 0; /* in units of 2^-10 */
             int v = 0, nsy = 0;
             while (sum < 1024) {
@@ -102,11 +101,11 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
             if (tb.past) return "own: past len";
             d = (tb.pos + 7) / 8;
             if (tb.pos % 8 && rd(&tb, 8 - tb.pos % 8)) return "own: bits after end";
-            if (3 + w + e + d > len) return "own: 3+w+e+d > len";
+            if (3 + w + d > len) return "own: 3+w+d > len";
             mkdec(&OWNT, ol, 256);
             lt = &OWNT;
         } else lt = &LIT[code];
-        size_t start = 3 + w + e + d, tot = 0;
+        size_t start = 3 + w + d, tot = 0;
         for (int j = 0; j < 8; j++) tot += s[j];
         if (start + tot > len) return "streams past len";
         for (int j = 0; j < 8; j++) {
@@ -130,10 +129,9 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
     }
     bits B = {z, bstart, len - bstart, 0, 0};
     unsigned used = 0, o = 0, last = 1;
-#define COPY(k) do { unsigned kk_ = (k); for (unsigned q = 0; q < kk_; q++) {                          \
+#define COPY(k) do { unsigned kk_ = (k), q_ = o; for (unsigned q = 0; q < kk_; q++) {                  \
         unsigned lv = lits[used++];                                                   \
-        if (e) { unsigned x = dt == 1 ? 4 : dt == 2 ? 8 : (last <= 2 ? 4 : last == 3 ? 6 : last); \
-                 if (o >= x) lv = (lv + out[o - x]) & 255; }                          \
+        if (e && !(q_ < 8 && o < q_ + 16)) lv ^= out[o - (last % 8 ? 8 : last)];      \
         out[o++] = (unsigned char)lv; } } while (0)
     for (;;) {
         if (n - used == BLOCK - o) { COPY(n - used); break; }

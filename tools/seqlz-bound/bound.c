@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
     while (fread(page, 1, SEQLZ_BLOCK_SIZE, f) == SEQLZ_BLOCK_SIZE) {
         unsigned int len = seqlz_compress_block(&st, page, dst, sizeof dst, 2), n = seqlz_find(&st, page, seq, 2);
         unsigned int coded = dst[1] >> 7, set = dst[2] & 7U, last = 1, extra, k, in = 0, nlit = 0;
+        unsigned int deltas = coded && dst[2] >> SEQLZ_LIT_DELTA_AT;
         double bits = 0, sbits[8] = {0};
 
         /* zram's same-filled pages never reach the codec */
@@ -57,8 +58,15 @@ int main(int argc, char** argv) {
         pages++;
         bytes_all += len;
         coded_pages += coded;
+        /* a page with almost only literals is written without its matches, as one run of literals */
+        if (((dst[0] | dst[1] << 8) & 0x7fff) == SEQLZ_BLOCK_SIZE) {
+            n = 1;
+            seq[0].literals = SEQLZ_BLOCK_SIZE;
+        }
         for (i = 0; i < n; i++) {
             unsigned int ll = seq[i].literals, ml = i + 1 == n ? 0 : seq[i].match;
+            /* the literals' deltas are to the byte that the offset before this sequence's says */
+            unsigned int dist = seqlz_delta_dist(last), plain = in < SEQLZ_DELTA_FROM ? SEQLZ_DELTA_PLAIN : 0;
 
             /* the last sequence, without a match, has only its literals: no token, no length value */
             if (ml) {
@@ -98,6 +106,8 @@ int main(int argc, char** argv) {
             for (k = 0; k < ll; k++, nlit++) {
                 unsigned int b = page[in + k];
 
+                if (deltas && k >= plain)
+                    b ^= page[in + k - dist];
                 if (coded) {
                     lit_hist[set][b]++;
                     b_lit += seqlz_lit_sets[set][b];

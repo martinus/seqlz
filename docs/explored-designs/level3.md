@@ -687,7 +687,7 @@ Not measured: `COUNTS=1`'s instructions; another phone; the app test.
 
 ## One rule for which literals are deltas: 0.45% fewer bytes, a simpler spec, kept
 
-Status: kept, 2026-10-22. Now: current; in the Mi 9T's kernel 23 Oct, level 3 8.1% smaller than on 15 Oct for 4.1 and 11.7 µs more per page written ([in the Mi 9T's kernel](#level-3-with-its-deltas-in-the-mi-9ts-kernel-81-less-memory-than-on-15th-october-41-and-117-µs-more-per-page-written)).
+Status: kept, 2026-10-22. Now: since 1 Jan 2027 the deltas are the exclusive or with one byte, the one at the last offset or 8 before, and a block's first 16 literals have none ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). Before that in the Mi 9T's kernel 23 Oct, level 3 8.1% smaller than on 15 Oct for 4.1 and 11.7 µs more per page written ([in the Mi 9T's kernel](#level-3-with-its-deltas-in-the-mi-9ts-kernel-81-less-memory-than-on-15th-october-41-and-117-µs-more-per-page-written)).
 
 *Level 3's [deltas](#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)
 had two rules for the literals that stay as they are: the deltas to the byte 4 or 8 before started at the
@@ -757,7 +757,7 @@ R45.
 
 ## Level 3 stores its literals as deltas, not XORs: 0.84% fewer bytes than the XOR, kept
 
-Status: kept, 2026-10-21. Now: since 22 Oct one rule decides which literals are deltas, `p >= x` for all
+Status: kept, 2026-10-21. Now: a XOR again since 1 Jan 2027, at level 2 too, as it costs a sixth of the instructions ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). Since 22 Oct one rule decides which literals are deltas, `p >= x` for all
 three, 0.45% fewer bytes ([one rule](#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)); the delta byte is byte 3 since 22 Oct, literal tables for deltas
 [measured 22 Oct](#literal-tables-trained-for-deltas-at-most-30-bytes-per-page-at-level-3-with-12-tables-not-kept), not kept.
 
@@ -951,7 +951,7 @@ Commands: `xh.c tx|tx2|parse|ana <pages>`, `run.sh`, `agg.py`; research log
 
 ## Level 3 XORs its literals with an earlier byte of the page: 3.8% fewer bytes than `seqlz-3` of 15 October, kept
 
-Status: kept, 2026-10-21. Now: the same day, before it was merged, the XOR became a subtraction,
+Status: kept, 2026-10-21. Now: the XOR is back since 1 Jan 2027, with one distance instead of three choices ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). The same day, before it was merged, the XOR became a subtraction,
 0.84% fewer bytes ([deltas](#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept)); the names below are the XOR's. The pricing's every 5th literal is every 11th since 31 October ([every 11th](#the-deltas-priced-on-every-11th-literal-instead-of-every-5th-008-more-bytes-level-3-writes-25-and-31-faster-on-the-mi-9t-kept)). Level 2 with the deltas measured again on 31 October, [levels between 2 and 3](#levels-between-2-and-3-with-the-deltas-greedy-with-an-own-table-on-the-hull-in-the-vm-and-on-the-mi-9t-greedy-with-fixed-tables-2-to-8-bytes-above-it-not-built).
 
 *Level 3 now XORs each literal with an earlier byte of the page before the literal tables code it, one
@@ -1108,7 +1108,7 @@ scratchpad, both copied to `~/seqlz-corpus/research/2026-10-21-tools/`; the rese
 
 ## Literal tables trained for deltas: at most 3.0 bytes per page at level 3 with 12 tables, not kept
 
-Status: not kept, 2026-10-22. Now: current.
+Status: not kept, 2026-10-22. Now: since 1 Jan 2027 the 8 fixed tables are trained with the deltas of the pages that take them ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 
 *The [tables for XORed literals](#literal-tables-trained-for-xored-literals-at-most-28-bytes-per-page-at-level-3-with-12-tables-not-kept) again, now that level 3 stores
 [deltas](#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept): 98% of the pages whose deltas a fixed table codes take table 1 (p3:
@@ -1242,7 +1242,7 @@ Not measured: the kernel VM.
 
 ## The deltas priced on every 11th literal instead of every 5th: 0.08% more bytes, level 3 writes 2.5% and 3.1% faster on the Mi 9T, kept
 
-Status: kept, 2026-10-31. Now: every 29th since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
+Status: kept, 2026-10-31. Now: priced on the same literals as the table's choice since 1 Jan 2027 ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). Every 29th since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)).
 
 *`seqlz_delta_literals()` picks the delta of level 3's literals from the sums of every `DELTA_STEP`-th
 literal, 5 since the XOR of 21 October, where only steps 1, 3, 4 and 5 were compared. Larger steps were
@@ -1371,7 +1371,7 @@ The writes are outside the spread of `a` against `a2`, 0.13 and 0.05 µs; the co
 
 ## Levels between 2 and 3 with the deltas: greedy with an own table on the hull in the VM and on the Mi 9T, greedy with fixed tables 2 to 8 bytes above it, not built
 
-Status: not built, 2026-10-31. Now: current.
+Status: not built, 2026-10-31. Now: `gf`, level 2 with deltas, is level 2 since 1 Jan 2027, with a cheaper delta and judged by the swap cost ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 
 *Level 3 is the lazy matcher with its step back, a table of the page's own and the deltas. Taken apart,
 all with the deltas: the greedy matcher of levels 1 and 2 with the fixed tables only (`gf`), the lazy
@@ -1466,7 +1466,7 @@ BUS=1 COOL=45 ROUNDS=4 CODECS="seqlz-a-2 seqlz-b-2 seqlz-m-2 seqlz-mm-2 seqlz-a-
 
 ## Level 3's records behind the literals, not between them: level 3 writes 4.2% faster on the Mi 9T's A76 and 2.0% on its A55, 0.02 bytes per page more, kept
 
-Status: kept, 2026-11-10. Now: current.
+Status: kept, 2026-11-10. Now: no records since 1 Jan 2027, the encoder copies the bytes that the deltas are to ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 
 *Where does level 3's compression go, and is one part of it not needed? By instructions on x86-64 half
 of it is levels 1 and 2's code, the matcher's scan 30% and `encode_seq()` 20%; the delta pass is 13%,
@@ -1827,7 +1827,7 @@ tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg
 
 ## Level 3 faster: its deltas priced per record, one load less after a match, level 3 writes 2.3% faster on the Mi 9T's A55, kept; 4 positions from two loads and ten more not kept
 
-Status: kept, 2026-12-21. Now: current; a delta has to save 16 bits since 22 Dec ([greedy level 3](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+Status: kept, 2026-12-21. Now: no records and no sum per record since 1 Jan 2027 ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). A delta has to save 16 bits since 22 Dec ([greedy level 3](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 
 *Where does level 3 still lose time, and which changes hold in the phone's own kernel? `simpleperf` on
 the Mi 9T, user space, puts 47% of level 3's codec cycles in the matcher, 24% in the decoder, 18% in
@@ -2002,7 +2002,7 @@ needs no margin.
 
 ## The single level: none of level 3's parts makes `seqlz-2` better by the swap cost, +0.6% to +2.1% over eight sets of 4 KiB pages, not kept
 
-Status: not kept, 2026-12-31. Now: current.
+Status: not kept, 2026-12-31. Now: level 2 has deltas since 1 Jan 2027, cheaper ones than level 3's of this entry ([XOR deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 
 *seqlz gets one level in the end. Should it take level 3's deltas, its own literal table, or both? With `bytes² × (read + write)`, 4 KiB
 pages, in the kernel VM, all five variants are worse than `seqlz-2` over eight sets of pages, in every boot: +0.63% to +2.11%, `seqlz-3` as it is

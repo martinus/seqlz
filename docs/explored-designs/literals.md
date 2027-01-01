@@ -612,7 +612,7 @@ COUNTS=1 BUS=1 COOL=45 ROUNDS=4 CODECS="seqlz-ma-2 seqlz-mb-2 seqlz-s-2 seqlz-ss
 
 ## The bitstream copied once, behind the literals raw or coded: writes up to 0.3 µs slower in the VM and 0.8 µs on the A55, not kept
 
-Status: not kept, 2026-10-09. Now: current.
+Status: not kept, 2026-10-09. Now: copied once since 1 Jan 2027, as the literals are coded before the bitstream moves ([XOR deltas at level 2](#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 
 *On a page with coded literals the bitstream is copied twice: from the back of the buffer to right
 behind the raw literals, the right way round, and then down behind the coded ones. Built: the coded
@@ -672,7 +672,7 @@ bitstream saves.
 
 ## Pages without matches but with literals that code well: coded now
 
-Status: fixed, 2026-09-25. Now: Literal placement rewritten by "The compressor into a buffer of any size" and "Coded literals from the matcher's table".
+Status: fixed, 2026-09-25. Now: since 1 Jan 2027 a page with more than 3824 literals is coded as one run of literals ([XOR deltas at level 2](#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)). Literal placement rewritten by "The compressor into a buffer of any size" and "Coded literals from the matcher's table".
 
 `seqlz_compress_coded()` coded the literals only if the page with raw literals fitted into the first page
 of dst next to the bitstream parked behind it; pages of about a page of raw literals stayed raw, also
@@ -1489,3 +1489,110 @@ literal. The symbols are short, about 1.1 bytes, and many bytes need the escape.
 from the byte distribution of each group of resident pages: with codes of 12 bits 7.6 to 9.3 bits per
 byte, with 16 bits (a table of 64K entries) 7.1 to 7.9, where the entropy is 6.1 to 6.7. Dropped
 without building.
+
+## Literals as XOR deltas to the last offset or 8 bytes back, at level 2 too: the swap cost 3.1% lower in the VM and 3.2% to 5.9% on the Mi 9T, 5% to 9% more time there, kept
+
+Status: kept, 2027-01-01. Now: current.
+
+*Level 3's deltas at level 2 cost more time than their bytes were worth, by the swap cost ([the single
+level](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)).
+Most of that time was not the coding but the bookkeeping: a record per sequence, three deltas to choose from,
+and a byte-wise subtraction. Built here: one delta, the exclusive or with the byte at the last offset if that is a multiple of 8, else with the byte
+8 before. Level 2 stores 4.5% to 6.4% fewer bytes on phone pages and 1.1% to 1.5% fewer on a PC's. It takes more time: 3% to 4% more for a write in the VM and about 14% on the Mi 9T's small cores. By the swap cost it is 3.1% better in the VM over two phone and two PC sets, and 3.2% to 5.9% better on the Mi 9T. The PC's pages alone get 0.6% to 0.7% worse, about the noise. Kept, as the phone counts most and the PC stays about equal. Level 3 takes the same deltas and gets 0.1% to 2.7% larger, as it had a choice of three. It is a change of the format.*
+Code: `seqlz_delta_dist()` in `src/seqlz_format.h`; `encode_seq()` with `with_deltas`, `encoder_finish_refs()` in
+`src/seqlz_encoder.h`; `pick_table()`, `write_deltas()`, `seqlz_code_page()` in `src/seqlz_compress_literals.c`;
+`undelta_literals()`, `copy_undelta_fast()` in `src/seqlz_decompress.c`; branch `xor-deltas`. With three levels the codec has 141 lines of code less than before, without
+comments, as level 3's records are gone. With levels 1 and 2 alone it has 133 more, 1328 instead of 1195.
+
+**How the encoder does it.** While it copies a sequence's literals it also copies the 16 bytes that their deltas are to, to a fixed
+distance behind them in `dst`. That is one more load and store per sequence and no branch. The choice of the table prices the literals
+and the deltas on the same sample, and only if the deltas win by 12 bytes the two copies are XORed, 8 bytes at a time. The distance is always at least 8, so the decoder
+undoes 16 bytes with two loads and two stores. The first 16 literals of a sequence that starts in the block's first 8 bytes are as they are, so that no delta is to a
+byte before the block.
+
+**Bytes per page**, 20 000 pages per set, a page stored raw = 4096:
+
+| level | | p1 | p3 | p5 | phone-mi9t-2026-10-04 | zram0 | zram0-2026-09-24 | zram0-2026-10-22 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | before | 842.2 | 990.9 | 944.2 | 892.1 | 987.1 | 1238.9 | 1259.4 |
+| 2 | with the deltas | 794.0 | 927.1 | 892.2 | 852.1 | 976.1 | 1219.7 | 1242.9 |
+| 3 | before | 770.5 | 893.6 | 866.0 | 834.0 | 958.7 | 1188.6 | 1227.4 |
+| 3 | with the deltas | 784.9 | 918.0 | 881.0 | 841.6 | 963.7 | 1196.5 | 1229.1 |
+
+**In the VM**, `swap-cost.py final`: `MODE=swap`, Linux 4405c18c95d2, gcc 16.2.1, Ryzen 9 7950X fixed at 3.6 GHz, 4 runs, base 6c0c228, zsmalloc's bytes, µs per page:
+
+| set | bytes | read | write | cost, `lz4` = 100 | |
+| --- | --- | --- | --- | --- | ---: |
+| p3 | 1037.7 → 975.8 | 4.58 → 4.86 | 8.40 → 8.77 | 56.36 → 52.56 | -6.7% |
+| p5 | 989.1 → 932.6 | 4.60 → 4.83 | 8.39 → 8.76 | 54.03 → 50.23 | -7.0% |
+| zram0 | 1031.3 → 1019.4 | 4.73 → 4.80 | 8.90 → 9.21 | 52.62 → 52.93 | +0.6% |
+| zram0-2026-09-24 | 1273.0 → 1256.0 | 5.02 → 5.11 | 9.64 → 10.04 | 55.45 → 55.80 | +0.6% |
+| mean | | | | 54.60 → 52.84 | **-3.12%** |
+
+The runs are from -3.47% to -2.80%, a second build of the base is at +0.18%, from -0.11% to +0.57%. An earlier run with 3 boots and three PC sets and one phone set (zram0, zram0-2026-09-24, zram0-2026-10-22, phone-mi9t-2026-10-04) gave -0.59%, -0.84% to -0.31%, with
++0.6%, +0.2%, +0.6% and -3.7% for the sets.
+
+**On the Mi 9T**, zram in its own Linux 4.14, 3 rounds, each variant's module loaded again in every round, warm writes and cold reads in µs per page, the change against the base in the same run:
+
+| set | bytes | A55 write | A55 read | A76 write | A76 read | read + write | swap cost |
+| --- | ---: | --- | --- | --- | --- | ---: | ---: |
+| phone-mi9t-2026-10-04 | -4.7% | 27.8 → 31.6 | 30.7 → 32.0 | 10.2 → 11.1 | 7.9 → 8.0 | +5.2% | **-4.7%** |
+| p3 | -7.3% | 29.6 → 33.7 | 31.6 → 33.7 | 10.7 → 11.8 | 7.9 → 8.7 | +7.8% | **-5.9%** |
+| p5 | -5.9% | 29.1 → 33.0 | 31.1 → 33.9 | 10.7 → 11.7 | 8.1 → 8.5 | +8.7% | **-3.2%** |
+
+The same variant moved by up to 6 points between two such runs, e.g. an earlier build on phone-mi9t-2026-10-04, so compare only within a run.
+
+**What the steps were worth.** Each one against level 2 before, swap cost estimated from instruction and cache miss counts, phone / PC:
+
+| step | phone | PC |
+| --- | ---: | ---: |
+| level 3's own way: records, a sum per record, three subtractions | -4.6% | +9.1% |
+| the deltas written next to the literals, subtraction | -1.0% | +10.7% |
+| the same with XOR, which keeps 92% to 99% of the bytes saved on phone pages | -2.2% | +7.1% |
+| the bytes that the deltas are to copied instead, XORed only where it pays | -5.3% | +2.7% |
+| the 8 literal tables trained with the deltas | -6.5% | +2.1% |
+| the distance at the last offset only if that is a multiple of 8, not of 4; one loop for both prices | -6.8% | +1.0% |
+
+The estimate is too kind to a change that codes the literals of more pages: 12% more pages have coded literals now, and a cold read of one of those
+also loads the decoder's loop and a literal table. That is why the time in the tables above rises more than the instructions do.
+
+**Three things the first version had wrong.** It had no check for the room between the literals and the bytes the deltas are to, as "the bitstream is never longer
+than the matches". That is false: 31 literals and a match of 4 bytes take 3 bits more than the match. The distance is 3840 bytes now, which is enough for any tables, and two `static_assert()` and a test say so.
+A block with more than 3824 literals has no room for them. 0.1% to 1.3% of the phone's pages are such blocks, about 1000 bytes each
+could have been saved. They are written without their matches now, as one run of literals with deltas, 0.7% to 1.3% of the phone's bytes. And the trainer
+found worse tables than the prototype's: the best of 32 starts was 0.1% to 0.7% larger, the best of 128 is as good. It runs them in parallel, 82 s instead of 16 min.
+
+**Not kept**, against level 2 before:
+
+- A second delta, each literal to the 4th literal before it in the order they are stored, undone in the decoder's scratch: 5.6 to 8 bytes per page less on phone pages. Swap cost on the
+  Mi 9T -5.8% on p3, where the one delta has -7.2%, in the VM +1.4% instead of +0.1%.
+- Literals or deltas chosen per sequence instead of per page. Counted only, on 10 000 pages each of p3, p5, phone-mi9t-2026-10-04, zram0 and zram0-2026-09-24, without pages stored raw: with 1 bit per sequence 0.5% fewer
+  bytes on the phone's pages and 0.2% on the PC's, 0.6% and 0.1% to 0.2% with tables trained for it. If the choice took no bits it would be 1.5% to 1.7% and 0.9% to 1.2%, so the bit takes most of it. The choice of the sequence before instead of a bit
+  saves 0.1%, a third kind of page with deltas only where the last offset is a multiple of 8 0.1% to 0.3%. The encoder would have to price every literal twice instead of every 7th, and the decoder would
+  need a mask per sequence.
+- Literals coded only where that saves 96, 150 or 220 bytes instead of 35, to have fewer pages with a cold table: in the VM +1.9%, +3.3% and +4.6%, on the Mi 9T (phone-mi9t-2026-10-04) -5.5%, -2.7% and -4.3%, where 35 has -6.3%. Without
+  the deltas, 80 and 130 bytes: +1.6% and +1.9%, -1.7% and -2.2%.
+- By the estimate, against the version with deltas, 1.000 = the same: backward extension of a match 1.007, one more position into the hash table 1.005, the longer one of both candidates 1.015,
+  short far matches left out 1.025, two positions per bucket 1.057 (0.8% to 1.2% fewer bytes), a hash of 4 or 6 bytes 1.012 to 1.027, a last offset that starts at 8 or 4 1.011, the stream sizes as the smallest one and differences 1.022, one decoder loop for blocks with and
+  without deltas 1.007. Counted only: more offset classes, 2 bytes per page; a table or a delta per byte of a field, at most 1%.
+
+**Instructions per page**, level 2: arm64, clang 9, on phone pages 38041 → 41496 to compress and 13597 → 15499 to decompress; x86-64, gcc 16, 48407 → 53989 to compress on phone pages and 59981 → 65462 on a PC's.
+
+**After the measurements above, the same blocks.** With deltas the encoder does not check the room in `dst` before each sequence any more: two
+blocks are always enough, as the static asserts in `seqlz_encoder.h` show, and nobody read the result. Level 2 compresses with 40283 instructions on arm64 and with 53412 and 64849 on x86-64, phone and PC pages. On the
+Mi 9T, 3 rounds, against the version above:
+
+| set | A55 write | A76 write | read + write | swap cost |
+| --- | --- | --- | ---: | ---: |
+| p3 | 33.7 → 31.9 | 11.7 → 11.2 | -1.8% | -1.8% |
+| phone-mi9t-2026-10-04 | 31.5 → 30.0 | 11.0 → 10.6 | -1.1% | -1.1% |
+
+Tried with it and not kept, read + write in the same runs: the bytes of the literals and of their deltas loaded before either is stored, 3% fewer instructions to compress on x86-64, -1.3% and -2.3%, but slower A55 writes than
+without; the slow path's deltas undone 16 at a time and the test for byte 8 in `fast_room()`, 6% fewer branch misses on phone pages, -2.9% and -2.0%. Both differ from the kept one by about the noise, 0.3 to 0.9 points, and need more code.
+By instructions alone: one function that copies the literals and the references, 5% more to compress; `write_deltas()` 16 bytes at a time, 0.2% fewer.
+
+**Checks.** Two reviews of the finished change, one on the code and one on tests and texts. The first decoded about 1.6 million made-up and damaged blocks with guard pages around every buffer, against `seqlz_ref.c`, without a difference.
+It found that a block with more than 3824 literals can get larger where the sample is wrong. On 220 000 real pages that is 10 pages and 197 bytes at level 2, for 1.37 MB saved. At level 3, where such a block could also have a table of its own, 313 pages get larger by 55 KB, for 684 KB saved. The second planted errors that no test found, e.g. a delta from
+byte 7 of the block on; the tests find them now.
+
+Not measured: app switching on the phone with this version, other architectures than x86-64 and arm64, 16 KiB blocks.

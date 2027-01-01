@@ -237,7 +237,7 @@ static int parse_own_table(const unsigned char *src, size_t len, size_t off0,
     /* d = number of bytes the description occupies; trailing bits are 0 */
     d = (b.pos + 7) >> 3;
     if (off0 + d > len)
-        return -1; /* 3 + w + e + d > len; also catches reads past len */
+        return -1; /* 3 + w + d > len; also catches reads past len */
 
     /* bits after the last symbol in its byte must be 0 */
     for (k = b.pos; k < d * 8; k++) {
@@ -261,7 +261,6 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
     unsigned char lits[BLOCK]; /* decoded literal bytes (coded path) */
     const unsigned char *lit_src; /* source of literal values */
     int delta = 0;        /* e: literals are deltas */
-    int dt = 0;           /* which delta */
     size_t b_start;       /* first byte of the sequence bitstream */
 
     if (!tables_ready)
@@ -301,19 +300,14 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         w = 5 + ((t >> 4) & 7); /* 5..12 */
         e = t >> 7;             /* 0 or 1 */
 
-        if (len < (size_t)3 + w + e)
+        if (len < (size_t)3 + w)
             return -1;
-        if (e) {
-            dt = src[3];
-            if (dt < 1 || dt > 3)
-                return -1;
-            delta = 1;
-        }
+        delta = e != 0;
         if (code > 8)
             return -1;
 
-        /* the w bytes from 3+e are one number S; s[j] are w-bit fields */
-        off_sizes = 3 + e;
+        /* the w bytes from 3 are one number S; s[j] are w-bit fields */
+        off_sizes = 3;
         {
             /* S has 8*w bits, little endian; extract each w-bit field */
             unsigned mask = (w == 32) ? 0xffffffffu : ((1u << w) - 1u);
@@ -333,7 +327,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             }
         }
 
-        off_own = 3 + w + e;
+        off_own = 3 + w;
         if (code == 8) {
             if (!own_descr_ready) {
                 if (build_dectab(&own_descr_tab, seqlz_own_len, 19,
@@ -425,17 +419,12 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             if ((long)(n - used) == (long)(BLOCK - olen)) {
                 /* last sequence: the literals left fill the rest */
                 unsigned k = n - used;
-                unsigned i;
+                unsigned i, q = (unsigned)olen;
                 for (i = 0; i < k; i++) {
                     unsigned p = (unsigned)olen;
                     unsigned v = lit_src[used];
-                    if (delta) {
-                        unsigned xoff = (dt == 1) ? 4u : (dt == 2) ? 8u
-                                        : (last == 1 || last == 2) ? 4u
-                                        : (last == 3) ? 6u : last;
-                        if (p >= xoff)
-                            v = (v + out[p - xoff]) & 0xff;
-                    }
+                    if (delta && !(q < 8 && p < q + 16))
+                        v ^= out[p - (last % 8 == 0 ? last : 8u)];
                     out[olen++] = (unsigned char)v;
                     used++;
                 }
@@ -475,17 +464,12 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
 
             /* copy(ll) */
             {
-                unsigned i;
-                unsigned xoff = 0;
-                if (delta)
-                    xoff = (dt == 1) ? 4u : (dt == 2) ? 8u
-                           : (last == 1 || last == 2) ? 4u
-                           : (last == 3) ? 6u : last;
+                unsigned i, q = (unsigned)olen;
                 for (i = 0; i < ll; i++) {
                     unsigned p = (unsigned)olen;
                     unsigned v = lit_src[used];
-                    if (delta && p >= xoff)
-                        v = (v + out[p - xoff]) & 0xff;
+                    if (delta && !(q < 8 && p < q + 16))
+                        v ^= out[p - (last % 8 == 0 ? last : 8u)];
                     out[olen++] = (unsigned char)v;
                     used++;
                 }

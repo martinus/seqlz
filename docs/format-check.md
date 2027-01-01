@@ -398,7 +398,7 @@ could not tell from format.md that the choice is allowed.
 
 - Layout: raw and coded literals; `n` = 1, 7, 8, 9, `BLOCK - 4`, `BLOCK`; coded literals with each
   `code` 0 to 8, each `w` 5 to 12, also larger than the largest `s[j]` needs,
-  `e` 0 and 1, each `dt` 1 to 3, streams with no literal (`n < 8`), a stream that ends at each of the
+  `e` 0 and 1, streams with no literal (`n < 8`), a stream that ends at each of the
   8 bit positions of its last byte.
 - Sequences: every token 0 to 3071 at least once, each with a code of its own and escaped, and the
   tokens without a code escaped; `ll` 0, 14, 15, 16 and the edges of each range of a length value, up
@@ -408,8 +408,9 @@ could not tell from format.md that the choice is allowed.
 - Offsets: each class 0 to 5 with its smallest and largest offset; class 0 in the first sequence
   (`last` is 1); class 3 for an offset that a class with fewer bits holds; an offset of exactly `|out|`;
   `off < ml`, overlapping copies, with `off` 1, 2, 3 and 8.
-- Deltas: `dt = 3` with `last` 1, 2, 3, 4, 5, 7, 8 and a large one; the first literals with `p < x`;
-  a delta whose `out[p - x]` is a byte of a match; deltas in the last sequence.
+- Deltas: with `last` 8, a larger multiple of 8 and no multiple of 8; literals of a sequence that starts
+  before byte 8, the first 16 and the ones after them; a delta whose `out[p - x]` is a byte of a match;
+  deltas in the last sequence.
 - A block's own table: each code length 1 to 10, each run symbol `k` 1 to 8 with the smallest and
   largest `x`, a table whose last code is byte value 255, a table of only two byte values with codes
   of 1 bit, a table that ends at each bit position of its last byte.
@@ -431,7 +432,7 @@ The pairs go into `test/` as a doctest, [`test/seqlz_rules_test.cpp`](../test/se
 one `SUBCASE` or test case per rule ID, with `seqlz_decompress()`, `seqlz_ref.c`, D and R, so that CI
 keeps them. Its blocks are made by hand with the writer of the bits, coded literals and own tables of
 [`test/seqlz_blocks.h`](../test/seqlz_blocks.h), which `test/seqlz_ref_test.cpp` uses too. The rules that `test/seqlz_ref_test.cpp` already covers by hand
-(the codes above 8, `dt` other than 1 to 3, a literal code outside its stream, a last sequence with a
+(the codes above 8, a literal code outside its stream, a last sequence with a
 token, own tables that overfill the code space, name a byte value above 255 or have bits after their
 end) get their pair anyway, from the inventory's wording.
 
@@ -442,7 +443,7 @@ every decoder, the same verdict and block. `fuzz/seqlz_gen_fuzz.c` from step 5 r
 `fuzz/smoke.sh` in CI and in `fuzz/afl.sh`. Both build the agents' code with the fuzzers' sanitizers but
 without the repository's warning flags, and rename D's and R's `cr_decode()`, so it stays as written. Seeds: the made-up
 blocks of steps 4 to 6, never blocks from the samples, which would put page contents into AFL's queue.
-A dictionary for AFL++ with the values of byte 2 (`t`) and of `dt`.
+A dictionary for AFL++ with the values of byte 2 (`t`).
 
 Budget, with `fuzz/afl.sh` (targets `diff` and `gen`):
 
@@ -487,8 +488,8 @@ instances on it. Each must be found. The mutants, at least:
 - an escaped token of 3072 to 4095 accepted;
 - `w = 4 + ...` instead of `5 + ...`;
 - literal `j` read from stream `j + 1 mod 8`;
-- `dt = 3` with `last = 3` giving `x = 3` instead of 6;
-- a delta added where `p < x`;
+- `x = last` for a `last` that is no multiple of 8;
+- a delta for one of the 16 literals at the block's start that have none;
 - the padding of `B`, of a literal stream, and of a block's own table not checked, each on its own;
 - a run of `2^(k-1) + x` byte values without a code off by one;
 - `code` 9 taken as 8.
@@ -517,7 +518,7 @@ open. `tools/seqlz-ref/check.sh` runs it, so CI holds the claims on every push. 
 - the largest length value, `2^P - 1`, and `BLOCK - 19` as the largest one a block needs;
 - at most `BLOCK / 4 + 1` sequences, also for invalid blocks;
 - "a valid block has `n >= 1`" and "the first match's offset is at most that sequence's `ll`";
-- the `x` of `dt = 3` for each `last`;
+- the `x` of the deltas for each `last`;
 - the example, bit by bit, as its table says;
 - the numbers in "Why:" sentences, e.g. "0.4 to 0.5 bytes per byte value with a code": measured again,
   or the sentence changed. What only pages can tell,
@@ -764,7 +765,9 @@ bytes made valid for `seqlz_decompress()` alone; 4 survived, and each is equival
 the literals, which the caller checked; a run to byte value 257 (R8c) fails at the table's end, `b > 256`;
 the own table one byte past `len` (R8e) is read as zeros and fails R9. The miss of the escaped token 3072
 showed a gap of step 6, whose R13 pair now has 3072 too. On 1st January 2027 again, for the decoder of that day,
-without `--fuzz` and with a 32nd mutant, an offset of 0 in the fast path: the same 11 left.
+with 36 mutants, 7 of them on the new rule for the deltas and one with an offset of 0 in the fast path, and
+`--fuzz 60`: 32 found, all those on the deltas by the tests. Left are `n = BLOCK + 1`, the second check of `n > BLOCK`, the run
+to 257, and the escaped token of 3072, for which one minute was too short.
 
 Step 7, `fuzz/afl.sh` at `b308a99`, AFL++ 5.03c with `afl-clang-lto`, 24 instances on a Ryzen 9 7950X,
 6 on each target: a main one, 2 with ASan and UBSan, 2 with CMPLOG and a plain one. From 09:18 to 18:22

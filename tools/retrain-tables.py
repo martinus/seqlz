@@ -5,7 +5,7 @@
     tools/retrain-tables.py --train <build> --corpus <base> [--name <corpus name>]
     tools/retrain-tables.py --counts <counts file>
 
---train runs <build>/seqlz-train --corpus <base> --counts --lit-sets (a Release build: 16 min
+--train runs <build>/seqlz-train --corpus <base> --counts --lit-sets (a Release build: 2 min
 for the corpus of 13th October), and the counts' head names the corpus as --name, default the
 base's file name. --counts takes counts trained before. Then, from the repository's root:
 
@@ -85,9 +85,9 @@ def ordered(counts, old_text):
         lines[k] = lit[perm[i]]
     counts = "\n".join(lines)
     if list(perm) != list(range(8)) and ORDER not in counts:
-        head = "# occurred as a literal on them.\n"
+        head = "# occurred as a literal on them, or as a literal's delta on the pages coded with deltas.\n"
         if head not in counts:
-            raise SystemExit("the counts' head has no line 'occurred as a literal on them.'")
+            raise SystemExit("the counts' head has no line 'occurred as a literal on them, or ...'")
         counts = counts.replace(head, head + ORDER, 1)
     return counts, perm
 
