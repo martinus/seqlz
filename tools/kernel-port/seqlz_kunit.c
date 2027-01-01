@@ -714,18 +714,18 @@ static void seqlz_test_codes(struct kunit *test)
 		}
 		want[s] = code | len << TOK_ENC_LEN_AT;
 	}
-	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.token.enc, want,
-			   sizeof(seqlz_tables.token.enc));
+	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.token, want,
+			   sizeof(seqlz_tables.enc.token));
 	/* code | length << 16, 0 behind the last symbol */
-	memset(want, 0, sizeof(seqlz_tables.ll.enc));
+	memset(want, 0, sizeof(seqlz_tables.enc.ll));
 	for (s = 0; s < SEQLZ_LEN_SYMBOLS; s++)
 		want[s] = m->ll.code[s] | m->ll.len[s] << 16;
-	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.ll.enc, want,
-			   sizeof(seqlz_tables.ll.enc));
+	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.ll, want,
+			   sizeof(seqlz_tables.enc.ll));
 	for (s = 0; s < SEQLZ_LEN_SYMBOLS; s++)
 		want[s] = m->ml.code[s] | m->ml.len[s] << 16;
-	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.ml.enc, want,
-			   sizeof(seqlz_tables.ml.enc));
+	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.ml, want,
+			   sizeof(seqlz_tables.enc.ml));
 	/* length | code << 8 */
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		canonical(lit, seqlz_lit_sets[k], 256);

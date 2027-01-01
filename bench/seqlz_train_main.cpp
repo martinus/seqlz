@@ -403,7 +403,7 @@ int main(int argc, char** argv) {
                 if (s.match == 0) {
                     continue;
                 }
-                auto const cls = seqlz_off_class(s.offset, last, &extra);
+                auto const cls = seqlz_off_class(s.offset, last);
                 counts.token[seqlz_token(s.literals, s.match, cls)] += 1;
                 if (s.literals >= SEQLZ_LL_CAP) {
                     counts.ll[seqlz_len_symbol(s.literals - SEQLZ_LL_CAP, &extra)] += 1;

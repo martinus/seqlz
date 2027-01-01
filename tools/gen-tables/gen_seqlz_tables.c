@@ -63,8 +63,12 @@ int main(void)
 		    sizeof(tables.decode.ll), sizeof(tables.decode.ll[0]));
 	print_array(".decode.ml", tables.decode.ml,
 		    sizeof(tables.decode.ml), sizeof(tables.decode.ml[0]));
-	print_array(".token.enc", tables.token.enc, sizeof(tables.token.enc),
-		    sizeof(tables.token.enc[0]));
+	print_array(".enc.token", tables.enc.token, sizeof(tables.enc.token),
+		    sizeof(tables.enc.token[0]));
+	print_array(".enc.ll", tables.enc.ll, sizeof(tables.enc.ll),
+		    sizeof(tables.enc.ll[0]));
+	print_array(".enc.ml", tables.enc.ml, sizeof(tables.enc.ml),
+		    sizeof(tables.enc.ml[0]));
 #if SEQLZ_LEVELS >= 2
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		snprintf(name, sizeof(name), ".lit[%u].decode", k);
@@ -86,10 +90,6 @@ int main(void)
 	print_array(".own.quad", tables.own.quad, sizeof(tables.own.quad),
 		    sizeof(tables.own.quad[0]));
 #endif
-	print_array(".ll.enc", tables.ll.enc, sizeof(tables.ll.enc),
-		    sizeof(tables.ll.enc[0]));
-	print_array(".ml.enc", tables.ml.enc, sizeof(tables.ml.enc),
-		    sizeof(tables.ml.enc[0]));
 	printf("};\n");
 	return 0;
 }

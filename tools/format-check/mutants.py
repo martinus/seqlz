@@ -90,13 +90,13 @@ MUTANTS = [
 ]
 
 
-def run(cmd, cwd, log):
-    """the exit code; a program that runs for 15 minutes fails, as a mutant can loop forever"""
+def run(cmd, cwd, log, timeout=None):
+    """the exit code, None if the program still ran after timeout seconds"""
     with open(log, "a") as f:
         try:
-            return subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=False, timeout=900).returncode
+            return subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, check=False, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
-            return 1
+            return None
 
 
 class Copy:
@@ -144,8 +144,13 @@ class Copy:
         return ok
 
     def failed(self):
-        """the names of the checks that fail"""
-        return [Path(cmd[0]).name for cmd in self.checks if self.run(cmd)]
+        """the names of the checks that fail, or run for 15 minutes, as a mutant can loop forever"""
+        failed = []
+        for cmd in self.checks:
+            code = run(cmd, self.src, self.log, timeout=900)
+            if code != 0:
+                failed.append(Path(cmd[0]).name + (" (timed out)" if code is None else ""))
+        return failed
 
     def fuzz_failed(self):
         """diff and gen side by side for fuzz_seconds, each from its own empty corpus, diff with the seeds"""

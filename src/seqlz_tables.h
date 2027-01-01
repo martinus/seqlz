@@ -31,19 +31,6 @@ static_assert(SEQLZ_LEN_SYMBOLS <= ENC_LEN_SYMBOLS,
 static_assert(SEQLZ_TOKEN_BITS < CODE_LENGTHS, "a token's code length");
 static_assert(SEQLZ_MAX_BITS < CODE_LENGTHS, "a length value's code length");
 
-struct value_table {
-	u32 enc[ENC_LEN_SYMBOLS]; /* the encoder's code | length << 16 */
-};
-
-struct token_table {
-	/*
-	 * The encoder's code | length << TOK_ENC_LEN_AT, 4 bytes per token,
-	 * 12 KiB. A token without a code has the escape's code followed by the
-	 * token, so that the encoder needs no branch for it.
-	 */
-	u32 enc[SEQLZ_TOKEN_SYMBOLS + 1];
-};
-
 /* a token's code is below 1 << TOK_ENC_LEN_AT, its length above, 5 bits */
 #define TOK_ENC_LEN_AT 24U
 #define TOK_ENC_CODE_MASK ((1U << TOK_ENC_LEN_AT) - 1U)
@@ -157,7 +144,16 @@ struct seqlz_tables {
 		/* the length values' entries, see above */
 		u16 ll[1U << SEQLZ_MAX_BITS], ml[1U << SEQLZ_MAX_BITS];
 	} decode; /* of the sequences, all of it read at once */
-	struct token_table token;
+	struct {
+		/*
+		 * code | length << TOK_ENC_LEN_AT, 4 bytes per token, 12 KiB.
+		 * A token without a code has the escape's code followed by the
+		 * token, so that the encoder needs no branch for it.
+		 */
+		u32 token[SEQLZ_TOKEN_SYMBOLS + 1];
+		/* code | length << 16 */
+		u32 ll[ENC_LEN_SYMBOLS], ml[ENC_LEN_SYMBOLS];
+	} enc; /* the same symbols' codes, for the encoder */
 #if SEQLZ_LEVELS >= 2
 	struct lit_table lit[SEQLZ_LIT_SETS];
 	u64 lit_cost[256];
@@ -165,7 +161,6 @@ struct seqlz_tables {
 #if SEQLZ_LEVELS >= 3
 	struct own_table own;
 #endif
-	struct value_table ll, ml;
 };
 
 /* the tables, generated from the code lengths when seqlz is built */

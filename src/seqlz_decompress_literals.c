@@ -19,6 +19,8 @@
 #define LIT_REFILL_MAX ((SEQLZ_LIT_ROUNDS * SEQLZ_LIT_BITS + 7U) / 8U)
 /* the most a refill needs from ip: it moves on, and loads 8 bytes */
 #define LIT_REFILL_ROOM (LIT_REFILL_MAX + 8U)
+/* the literals of a full round: SEQLZ_LIT_ROUNDS from each stream */
+#define LIT_ROUND (SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS)
 
 /*
  * the 8 bytes at ip, zeros after end; only the last refills of a block need it,
@@ -41,9 +43,11 @@ static noinline __cold u64 lit_load_tail(const u8 *ip, const u8 *end)
  * one bit used, so that it fails lit_stream_ends(), also if it has no more
  * codes.
  */
-static noinline __cold u64 lit_refill_tail(const u8 **ip, unsigned int used,
+static noinline __cold u64 lit_refill_tail(const u8 **ip, u64 bits,
 					   const u8 *end)
 {
+	unsigned int used = (unsigned int)__builtin_ctzll(bits);
+
 	if ((long)(used >> 3) > end - *ip) {
 		*ip = end;
 		used = 1;
@@ -83,8 +87,7 @@ static __always_inline u64 lit_refill(const u8 **ip, u64 bits, const u8 *last,
 				      const u8 *end)
 {
 	if (*ip > last)
-		return lit_refill_tail(ip, (unsigned int)__builtin_ctzll(bits),
-				       end);
+		return lit_refill_tail(ip, bits, end);
 	return lit_refill_8(ip, bits);
 }
 
@@ -98,7 +101,7 @@ static __always_inline u64 lit_refill(const u8 **ip, u64 bits, const u8 *last,
 static __always_inline u64 lit_decode(u8 *out, u64 bits, const u16 *lt,
 				      unsigned int mask)
 {
-	unsigned int e = lt[(unsigned int)(bits >> (64U - SEQLZ_LIT_BITS))];
+	unsigned int e = lt[bits >> (64U - SEQLZ_LIT_BITS)];
 
 	*out = (u8)(e >> 8);
 	return bits << (e & mask);
@@ -112,7 +115,7 @@ static __always_inline u64 lit_decode(u8 *out, u64 bits, const u16 *lt,
  */
 static __always_inline u64 lit_decode_behind(u8 *out, u64 bits, const u16 *lt)
 {
-	unsigned int e = lt[(unsigned int)(bits >> (64U - SEQLZ_LIT_BITS))];
+	unsigned int e = lt[bits >> (64U - SEQLZ_LIT_BITS)];
 
 	put_unaligned_le16((u16)e, out);
 	return bits << (e & 63U);
@@ -425,7 +428,7 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	const u8 *start[SEQLZ_LIT_STREAMS];
 	unsigned int sz[SEQLZ_LIT_STREAMS];
 	u64 b[SEQLZ_LIT_STREAMS];
-	unsigned int i, k, j, rest, steps, r;
+	unsigned int i, k, j, rounds, steps, r;
 	unsigned int width;
 	const u8 *q, *sizes, *p;
 	/* the sequences' tables, prefetched up to tab */
@@ -459,11 +462,14 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 * last one. So it is known before how many rounds can load 8 bytes of
 	 * every stream without a check: all of them in a block with enough
 	 * sequences behind the literals. What is left, the loop below does.
+	 *
+	 * Each round also asks for the next PREFETCH_STEP bytes of the
+	 * sequences' tables, not for all of them at once: an in-order core has
+	 * room for a few misses only, and waits at the next prefetch.
 	 */
 	p = start[SEQLZ_LIT_STREAMS - 1U];
-	k = p <= last ? (unsigned int)(last - p) / LIT_REFILL_MAX + 1U : 0;
-	k = min(k, n_lit / (SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS)) *
-	    SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS;
+	rounds = p <= last ? (unsigned int)(last - p) / LIT_REFILL_MAX + 1U : 0;
+	k = min(rounds, n_lit / LIT_ROUND) * LIT_ROUND;
 	if (k) {
 		const u8 *p0 = ip[0], *p1 = ip[1], *p2 = ip[2], *p3 = ip[3];
 		const u8 *p4 = ip[4], *p5 = ip[5], *p6 = ip[6], *p7 = ip[7];
@@ -474,7 +480,9 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 
 		do {
 			if (tab != tab_end) {
-				seqlz_prefetch_lines(tab, PREFETCH_STEP);
+				for (j = 0; j < PREFETCH_STEP;
+				     j += L1_CACHE_BYTES)
+					prefetch(tab + j);
 				tab += PREFETCH_STEP;
 			}
 			b0 = lit_refill_8(&p0, b0);
@@ -527,21 +535,16 @@ noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 	 * streams take the same steps, so that no loop ends after a
 	 * different number of literals on every block.
 	 */
-	for (;;) {
-		rest = n_lit - k;
-		steps = rest / SEQLZ_LIT_STREAMS;
-		if (steps > SEQLZ_LIT_ROUNDS)
-			steps = SEQLZ_LIT_ROUNDS;
+	do {
+		steps = min((n_lit - k) / SEQLZ_LIT_STREAMS, SEQLZ_LIT_ROUNDS);
 		for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 			b[i] = lit_refill(&ip[i], b[i], last, end);
 		for (j = 0; j < steps; j++, k += SEQLZ_LIT_STREAMS)
 			for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 				b[i] = lit_decode(&scratch[k + i], b[i], lt,
 						  63U);
-		if (rest < SEQLZ_LIT_STREAMS * SEQLZ_LIT_ROUNDS)
-			break;
-	}
-	r = rest % SEQLZ_LIT_STREAMS;
+	} while (steps == SEQLZ_LIT_ROUNDS);
+	r = n_lit - k;
 	for (i = 0; i < SEQLZ_LIT_STREAMS; i++)
 		b[i] = lit_decode(&scratch[k + i], b[i], lt,
 				  (0U - (r > i)) & 63U);

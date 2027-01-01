@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
 
             /* the last sequence, without a match, has only its literals: no token, no length value */
             if (ml) {
-                unsigned int cls = seqlz_off_class(seq[i].offset, last, &extra);
+                unsigned int cls = seqlz_off_class(seq[i].offset, last);
                 unsigned int tok = seqlz_token(ll, ml, cls);
 
                 tok_hist[tok]++;

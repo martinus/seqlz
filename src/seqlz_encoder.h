@@ -129,39 +129,24 @@ static __always_inline void enc_flush(struct seqlz_encoder *e)
 
 /* a length value: its symbol's code and its extra bits */
 static __always_inline void put_len_value(struct seqlz_encoder *e,
-					  const struct value_table *t,
-					  unsigned int v)
+					  const u32 *enc, unsigned int v)
 {
 	unsigned int n_extra,
 		s = seqlz_len_symbol(v, &n_extra) & (ENC_LEN_SYMBOLS - 1U);
 
-	enc_put_code(e, t->enc[s], v, n_extra);
+	enc_put_code(e, enc[s], v, n_extra);
 }
 
 /*
- * The code of a token and its length. For a token without a code, enc[] holds
+ * The code of a token and its length. For a token without a code, the table has
  * the escape's code followed by the token in SEQLZ_ESCAPE_BITS bits.
  */
 static __always_inline u32 token_code(unsigned int tok, unsigned int *len)
 {
-	u32 te = seqlz_tables.token.enc[tok];
+	u32 te = seqlz_tables.enc.token[tok];
 
 	*len = te >> TOK_ENC_LEN_AT;
 	return te & TOK_ENC_CODE_MASK;
-}
-
-/*
- * A sequence's literals from in, from the k-th on: few sequences have more than
- * the 16 that encode_seq() copies
- */
-static __always_inline void copy_more_literals(struct seqlz_encoder *e,
-					       const u8 *in, unsigned int k,
-					       unsigned int ll)
-{
-	for (; k < ll && (unsigned int)(e->src_end - in) >= k + 16U; k += 16)
-		__builtin_memcpy(e->lit + k, in + k, 16);
-	for (; k < ll; k++)
-		e->lit[k] = in[k];
 }
 
 /*
@@ -218,21 +203,26 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 #endif
 	/*
 	 * The literals, 16 bytes at a time as long as the input has 16 bytes
-	 * more; dst has room for what goes past ll.
+	 * more; dst has room for what goes past ll. Few sequences have more
+	 * than 16, one branch for the others.
 	 */
 	if (e->src_end - in >= 16) {
 		__builtin_memcpy(e->lit, in, 16);
 		k = 16;
 	}
-	if (k < ll)
-		copy_more_literals(e, in, k, ll);
+	if (k < ll) {
+		for (; k < ll && (unsigned int)(e->src_end - in) >= k + 16U;
+		     k += 16)
+			__builtin_memcpy(e->lit + k, in + k, 16);
+		for (; k < ll; k++)
+			e->lit[k] = in[k];
+	}
 	e->lit += ll;
 
 	/* The last sequence has no token: its literals fill the block. */
 	if (ml == 0)
 		return;
-	cls = seqlz_off_class(off, e->last, &raw_bits);
-	/* the same raw_bits, but with the shift in one load */
+	cls = seqlz_off_class(off, e->last);
 	class_bits = enc_class[cls & 7U];
 	raw_bits = class_bits & 63U;
 	code = token_code(seqlz_token(ll, ml, cls), &tlen);
@@ -244,11 +234,11 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 	enc_put(e, (u64)code << raw_bits | off >> (class_bits >> 8 & 31U),
 		tlen + raw_bits);
 	if (ll >= SEQLZ_LL_CAP) {
-		put_len_value(e, &seqlz_tables.ll, ll - SEQLZ_LL_CAP);
+		put_len_value(e, seqlz_tables.enc.ll, ll - SEQLZ_LL_CAP);
 		enc_flush(e);
 	}
 	if (ml - SEQLZ_MIN_MATCH >= SEQLZ_ML_CAP)
-		put_len_value(e, &seqlz_tables.ml,
+		put_len_value(e, seqlz_tables.enc.ml,
 			      ml - SEQLZ_MIN_MATCH - SEQLZ_ML_CAP);
 	enc_flush(e);
 	e->last = off;

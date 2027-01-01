@@ -238,11 +238,11 @@ static unsigned char lit_long_code(void) {
 
 /* an offset of class cls (seqlz.h) up to pos that is not the last one, 0 if there is none */
 static unsigned int offset_of_class(const struct built* b, unsigned int cls) {
-    unsigned int tries, off, raw;
+    unsigned int tries, off;
 
     for (tries = 0; tries < 1000; tries++) {
         off = 1 + below(b->pos < 4095 ? b->pos : 4095);
-        if (off != b->last && seqlz_off_class(off, b->last, &raw) == cls)
+        if (off != b->last && seqlz_off_class(off, b->last) == cls)
             return off;
     }
     return 0;

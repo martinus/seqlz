@@ -395,14 +395,23 @@ static_assert((FAST_LL_MAX + 40U <= FAST_BLOCK_ROOM &&
 	       FAST_SEQ_MAX + 7U <= FAST_BLOCK_ROOM && FAST_ML_MAX <= 40U),
 	      "the fast path's literals and match fit FAST_BLOCK_ROOM");
 
-/* the last position in the block where the fast path has its room */
-#define FAST_AT_MAX (SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM)
+/*
+ * Whether n sequences have the room the fast path needs, one after the other:
+ * at is where in the block the first one starts, lit its literals, lit_fast
+ * the last address of literals with room for a copy.
+ */
+static __always_inline bool fast_room(unsigned long at, unsigned long lit,
+				      unsigned long lit_fast, unsigned int n)
+{
+	return at <= SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM -
+			       (n - 1U) * FAST_SEQ_MAX &&
+	       lit <= lit_fast - (n - 1U) * FAST_LL_MAX;
+}
 
 /*
- * The most bits of the next token's code and its offset. The fast path refills
- * only every second sequence: that leaves 56 bits or more, count, and two
- * sequences take 46 at most. A slow sequence, and the first, leave at least
- * these 23 for the next one, see next_token(). So
+ * The most bits of a token's code and its offset, 23. The fast path refills
+ * for two sequences, 46 bits: a refill leaves at least 56. The first sequence
+ * and one after the slow path have at least 23, see next_token(). So
  *
  * - count is at least 0 at every refill of the fast path, as
  *   seqlz_br_refill_8() needs.
@@ -464,8 +473,8 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 	unsigned long lit_fast, in_fast, end_gap, last = 1;
 	struct seqlz_bit_reader br;
 	unsigned int hdr, n_lit, tok;
-	/* the next sequence has room for the fast path and bits enough */
-	bool checked = false;
+	/* the fast path checked the room for the next sequence, too */
+	bool room_for_next = false;
 #if SEQLZ_LEVELS >= 2
 	unsigned int delta = 0;
 #endif
@@ -531,8 +540,8 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 
 	/*
 	 * The fast path below copies without checking the room left, so it is
-	 * taken only where there is enough, one compare each, see
-	 * FAST_BLOCK_ROOM. lit_fast and in_fast are numbers, not pointers: in
+	 * taken only where there is enough, see FAST_BLOCK_ROOM and
+	 * fast_room(). lit_fast and in_fast are numbers, not pointers: in
 	 * a block shorter than that room they would point before the input.
 	 * As numbers they are then below lit and br.p, which never point
 	 * before the input's byte SEQLZ_HEADER, and the fast path is not
@@ -583,30 +592,28 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		len = TOK_ML(tok);
 		/*
 		 * The fast path: no length value follows, and there is room.
-		 * Then nl is at most 14 and len at most 34, and the copies are
-		 * 16 literal bytes and 16 to 40 bytes of match, without loops
-		 * but for long matches at an offset below 8, see
-		 * copy_match_fast().
+		 * Then nl is at most FAST_LL_MAX and len at most FAST_ML_MAX,
+		 * and the copies have no loops but for long matches at an
+		 * offset below 8, see copy_match_fast().
 		 *
 		 * The room is checked and the bits are refilled for two
-		 * sequences at once, as both branches cost time in every
-		 * sequence. Where only one more has room, near the end of the
-		 * block or of the literals, for one.
+		 * sequences at once, to save the branches of every second one.
+		 * For one where only one has room, near the end of the block
+		 * or of the literals.
 		 */
 		if (!tok_has_value(tok)) {
-			if (checked) {
-				checked = false;
+			if (room_for_next) {
+				room_for_next = false;
 			} else {
 				const unsigned long at =
 					(unsigned long)(d - (u8 *)dst);
+				const unsigned long l = (unsigned long)lit;
 
 				if ((unsigned long)br.p > in_fast)
 					goto slow;
-				checked = at <= FAST_AT_MAX - FAST_SEQ_MAX &&
-					  (unsigned long)lit <=
-						  lit_fast - FAST_LL_MAX;
-				if (!checked && (at > FAST_AT_MAX ||
-						 (unsigned long)lit > lit_fast))
+				room_for_next = fast_room(at, l, lit_fast, 2);
+				if (!room_for_next &&
+				    !fast_room(at, l, lit_fast, 1))
 					goto slow;
 				/* count is at least 0, see FAST_BITS */
 				seqlz_br_refill_8(&br);
@@ -681,7 +688,7 @@ slow:
 		if ((unsigned long)d - (unsigned long)lit == end_gap)
 			break;
 		tok = next_token(&br);
-		checked = false;
+		room_for_next = false;
 	}
 last_literals:
 	/*

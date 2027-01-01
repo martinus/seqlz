@@ -76,12 +76,10 @@ static inline unsigned int seqlz_len_symbol(unsigned int v,
 }
 
 /*
- * The class of an offset, and how many of its bits follow the token. last is
- * the offset of the sequence before. Without a branch: the classes come in no
- * order a branch predictor could learn.
+ * The class of an offset. last is the offset of the sequence before. Without a
+ * branch: the classes come in no order a branch predictor could learn.
  */
-static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
-					   unsigned int *raw_bits)
+static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last)
 {
 	unsigned int is_new = (off == last) - 1U;
 	unsigned int aligned = ((off & 7U) == 0) &
@@ -90,11 +88,7 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last,
 	 * 2 for offsets below 256, else 3; offset 2 moves to 1, a multiple of
 	 * 8 that class 5 holds to 4 or 5; the same offset as before is class 0
 	 */
-	unsigned int cls = (3U - (off < 256U) - (off == 2U) + 2U * aligned) &
-			   is_new;
-
-	*raw_bits = SEQLZ_RAW_BITS(cls);
-	return cls;
+	return (3U - (off < 256U) - (off == 2U) + 2U * aligned) & is_new;
 }
 
 /*
@@ -128,9 +122,7 @@ struct seqlz_state {
  * PREFETCH_STEP. In a swap-in the decoder's tables are often no longer in
  * the cache: asking for all of their lines at once lets the misses overlap.
  * PREFETCH_STEP is 8 lines where they have 64 bytes, so that the loop takes
- * fewer instructions than its prefetches. seqlz_decode_literals() asks for the
- * sequences' tables step by step, while it decodes: an in-order core has room
- * for a few misses only, and waits at the next prefetch.
+ * fewer instructions than its prefetches.
  *
  * A table need not start a cache line: struct seqlz_tables is aligned to 8
  * bytes, and the literal tables are not at a multiple of 64 in it.
