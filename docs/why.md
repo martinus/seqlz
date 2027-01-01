@@ -41,7 +41,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 
 ## 2. What it costs the kernel
 
-- **Code.** `lib/seqlz/` with the interface and the program that generates the tables: 1370 lines of code, 2577
+- **Code.** `lib/seqlz/` with the interface and the program that generates the tables: 1351 lines of code, 2544
   with comments, without the generated code lengths and the KUnit tests. A zram backend of 87 lines. The library,
   the tests and the backend are one patch each.
 - **A decoder for untrusted input.** zram feeds the decoder only what its own compressor wrote, but a

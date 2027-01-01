@@ -1454,8 +1454,8 @@ Status: kept, 2027-01-01. Now: current.
 *seqlz had three levels, and by the swap cost level 2 is the best of them for the phone and the PC ([level 3's parts](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)). Martin decided
 on 1st January 2027 that it gets one level. What can go from code and format when levels 1 and 3 are gone, without a worse swap cost? The literal table of a page's own, the second
 table for length values, the field with the width of the stream sizes, and the compressor's second check whether coded literals are smaller. Pages are 0.06% smaller
-to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.4% more to decompress. On the Mi 9T, in its own kernel, writes and reads take the same time within the noise. The kernel's copy has 1370 lines
-of code instead of 2033, 2577 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
+to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.5% more to decompress. On the Mi 9T, in its own kernel, writes take about 3% less time and reads the same within the noise. The kernel's copy has 1351 lines
+of code instead of 2033, 2544 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
 
 **What changed in the format**, for blocks with coded literals only:
 
@@ -1479,12 +1479,13 @@ zram's buffer has. `seqlz_decompress()` always gets its work memory, 4112 instea
 | the width of the sizes from the number of literals | +0.03% to +0.04% | fewer | 0 | kept |
 | coded or raw decided by the sample alone, not checked again on the real sizes | -0.12% | -0.35% | +0.75% | kept |
 | the same with a margin of 8 bytes instead of 35 | -0.2% to -0.3% | | +1.4% to +1.9% | not kept: twice the time for what it saves |
+| all tables trained again with the final code, same 1 091 983 pages, 128 starts | 0.00% | | | not kept, nothing to gain: eight samples, at most 0.02 bytes per page |
 | without offset class 1, offset 2 in 1 bit | +0.5% | | | not kept |
 | without offset class 4, multiples of 8 in 5 bits | +0.6% | | | not kept |
 
 Before, the sample only said which pages are worth a try, those with 8 bytes to gain. They were coded, and then checked again with their real sizes, which include the header and the padding of 8 streams, and 35 bytes on top.
 Now the sample decides with the 35 bytes, so nothing is coded in vain, and a few more pages have coded literals: raw ones are in 50.1% instead of 52.7% of the pages on p3 and in 44.6% instead of 46.5% on zram0-2026-09-24. Those cost the
-decoder its 0.3% to 0.4% of instructions.
+decoder its 0.3% to 0.5% of instructions.
 
 **All together**, 20 000 pages each, compressed bytes per page (a page that does not compress counts 4096):
 
@@ -1499,10 +1500,10 @@ decoder its 0.3% to 0.4% of instructions.
 
 | instructions per page | level 2 before | now | |
 | --- | ---: | ---: | ---: |
-| compress, p3 | 62 836 | 60 825 | -3.2% |
-| compress, zram0-2026-09-24 | 79 274 | 76 745 | -3.2% |
-| decompress, p3 | 21 509 | 21 605 | +0.4% |
-| decompress, zram0-2026-09-24 | 25 019 | 25 083 | +0.3% |
+| compress, p3 | 62 836 | 60 821 | -3.2% |
+| compress, zram0-2026-09-24 | 79 274 | 76 742 | -3.2% |
+| decompress, p3 | 21 509 | 21 612 | +0.5% |
+| decompress, zram0-2026-09-24 | 25 019 | 25 093 | +0.3% |
 
 **On the Mi 9T**, zram in its own kernel (4.14, NDK clang 9, `-O3`), 20 000 pages each, 3 rounds, cores and memory at a fixed clock, µs per page, mean and range.
 `control` is the code before, loaded a second time under another name:
@@ -1528,6 +1529,19 @@ Reads in the cache are 1.4% slower on the A76, from the pages that have coded li
 without position-independent code clang 9 knows the address of the literal tables as a constant, and with `lit_streams()` inlined it added the table's number to it again for every literal, 4125 instead of 3443
 instructions per page for the streams. Before, the table came through a pointer in a struct, which hid that. `lit_streams()` is `noinline` now and gets the table as an argument: 4981 instructions per page for the
 literals, 5219 before all of this. So count instructions for the phone with the kernel's flags, `-fno-pic -fno-PIE -mcmodel=large -fno-builtin`, not only with its compiler. x86-64 with gcc has the same count either way.
+
+**`__builtin_memset()` for the 16 bytes that stand for the reference bytes at the start of a page** came after the table above. The phone's kernel is built with `-fno-builtin`, so a plain `memset()` of 16 bytes is a call there. It runs only for a
+sequence that starts in the first 8 bytes of the page, but a call in the encoder's loop takes registers from all of them.
+With the builtin a page takes 42 563 instead of 44 027 instructions to compress on arm64 (clang 9, the kernel's flags, p3), on x86-64 the same as before. The same blocks. In the Mi 9T's kernel, same setup, a run of its own:
+
+| write, µs per page | `memset()` | control, the same again | `__builtin_memset()` | |
+| --- | ---: | ---: | ---: | ---: |
+| p3, A55 | 31.67 (31.41 to 31.85) | 31.88 (31.81 to 31.97) | 30.81 (30.77 to 30.87) | -3.0% |
+| p3, A76 | 11.19 (11.16 to 11.20) | 11.23 (11.15 to 11.28) | 10.83 (10.80 to 10.85) | -3.4% |
+| phone-mi9t-2026-10-04, A55 | 30.02 (29.94 to 30.15) | 30.17 (30.04 to 30.30) | 29.07 (28.99 to 29.20) | -3.4% |
+| phone-mi9t-2026-10-04, A76 | 10.65 (10.57 to 10.72) | 10.71 (10.68 to 10.76) | 10.41 (10.33 to 10.49) | -2.5% |
+
+The last column is against the mean of the two before it. Reads are the same. A kernel without `-fno-builtin` has nothing to gain here.
 
 The charts of the README and of `docs/why.md` are those of [1st January with the deltas](score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time),
 drawn again with level 2 only: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `seqlz-speed.svg`, `jobs-pc.svg`, `apps-phone.svg`, and `alternatives.svg` from the logs of
