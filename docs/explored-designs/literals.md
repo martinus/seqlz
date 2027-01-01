@@ -1566,6 +1566,10 @@ found worse tables than the prototype's: the best of 32 starts was 0.1% to 0.7% 
 
 - A second delta, each literal to the 4th literal before it in the order they are stored, undone in the decoder's scratch: 5.6 to 8 bytes per page less on phone pages. Swap cost on the
   Mi 9T -5.8% on p3, where the one delta has -7.2%, in the VM +1.4% instead of +0.1%.
+- Literals or deltas chosen per sequence instead of per page. Counted only, on 10 000 pages each of p3, p5, phone-mi9t-2026-10-04, zram0 and zram0-2026-09-24, without pages stored raw: with 1 bit per sequence 0.5% fewer
+  bytes on the phone's pages and 0.2% on the PC's, 0.6% and 0.1% to 0.2% with tables trained for it. If the choice took no bits it would be 1.5% to 1.7% and 0.9% to 1.2%, so the bit takes most of it. The choice of the sequence before instead of a bit
+  saves 0.1%, a third kind of page with deltas only where the last offset is a multiple of 8 0.1% to 0.3%. The encoder would have to price every literal twice instead of every 7th, and the decoder would
+  need a mask per sequence.
 - Literals coded only where that saves 96, 150 or 220 bytes instead of 35, to have fewer pages with a cold table: in the VM +1.9%, +3.3% and +4.6%, on the Mi 9T (phone-mi9t-2026-10-04) -5.5%, -2.7% and -4.3%, where 35 has -6.3%. Without
   the deltas, 80 and 130 bytes: +1.6% and +1.9%, -1.7% and -2.2%.
 - By the estimate, against the version with deltas, 1.000 = the same: backward extension of a match 1.007, one more position into the hash table 1.005, the longer one of both candidates 1.015,
