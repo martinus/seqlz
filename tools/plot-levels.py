@@ -34,8 +34,8 @@ CODECS = {
     "lz4": ("lz4", (0.30, 0.95)),
     "zstd": ("zstd 3", (0.62, 0.45)),
     "seqlz-1": ("seqlz-1: raw literals", (0.42, 0.82)),
-    "seqlz-2": ("seqlz-2: fixed literal tables", (0.42, 0.72)),
-    "seqlz-3": ("seqlz-3: own literal table", (0.30, 0.30)),
+    "seqlz-2": ("seqlz-2: fixed literal tables, deltas", (0.04, 0.46)),
+    "seqlz-3": ("seqlz-3: own literal table, too", (0.42, 0.72)),
 }
 CORES = [(7, "A76", 2208), (2, "A55", 1805)]
 

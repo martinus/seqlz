@@ -1086,7 +1086,7 @@ Not measured: another phone, 16 KiB pages, a PC on real hardware instead of a VM
 
 ## The numbers again on 1st January 2027: seqlz-2 stores 28% less than lz4 in 3% more time in the VM, seqlz-1 is smaller and faster than lz4
 
-Status: measurement, 2027-01-01. Now: current.
+Status: measurement, 2027-01-01. Now: again in the evening with the deltas at level 2 ([with the deltas](#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)); the charts of this entry are `levels-vm-2027-01-01-before-deltas.svg` and `levels-phone-2027-01-01-before-deltas.svg`.
 
 *The README's numbers were from 22nd to 30th December, before the new matcher with its tables (31st December) and [the faster decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept).
 Again with `main` at `fb9400b`. In the kernel VM `seqlz-2` stores 26.4% of a page in 9.87 µs per page written, `lz4` 36.5% in 9.54:
@@ -1172,4 +1172,89 @@ tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "2
 tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone.svg
 tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "search server, 896 MiB=search/log.txt" \
     --build "kernel build, 1280 MiB=build/log.txt" --skip seqlz-1 --note "..." --out docs/plots/jobs-pc.svg
+```
+
+## The numbers again on 1st January 2027 with the deltas: seqlz-2 stores 30% less than lz4 in 7% more time in the VM, 0.8% more than zstd 3 in half its time
+
+Status: measurement, 2027-01-01. Now: current.
+
+*The evening of the same day as [the entry before](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4), with
+[the deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept) in `main` at `192941c`. In the kernel VM `seqlz-2` stores 25.5% of a page
+in 10.19 µs per page written, `lz4` 36.5% in 9.52: 30% less memory for 7% more time, 28% for 3% in the morning. That is 0.8% more than `zstd` 3 in half its time,
+1% to 2% less on the two phone dumps and 1% to 5% more on the two desktop ones. `seqlz-3` is only 1.3% smaller than `seqlz-2` now, for 4% more time. On the Mi 9T `seqlz-2` stores 6% less than
+in the morning, and takes 19% more time than `lz4` on the A76 and 28% more on the A55, 11% and 19% in the morning. The jobs short of memory have the same order, and no job on the PC got faster:
+the browser takes 1% longer than with the seqlz of the morning.* Code: `main` at `192941c`; charts `docs/plots/levels-vm.svg`,
+`levels-phone.svg`, `seqlz-speed.svg` and `jobs-pc.svg`, the morning's are `levels-vm-2027-01-01-before-deltas.svg` and `levels-phone-2027-01-01-before-deltas.svg`.
+
+**Kernel VM.** Set up as in the morning: kernel `4405c18c95d2`, gcc 16.2.1, Ryzen 9 7950X at 4.5 GHz with its boost off, `MODE=swap`, 3 boots, 20 000 pages per dump.
+Bytes per page and µs per page written at `r = 0.73`:
+
+| codec | p3 | p5 | zram0 | zram0-2026-09-24 | mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lz4` | 1408.1, 9.07 | 1366.8, 9.26 | 1450.3, 9.48 | 1754.4, 10.26 | 36.5%, 9.52 |
+| `lzo-rle` | 1362.9, 9.02 | 1308.0, 9.30 | 1361.0, 9.62 | 1678.5, 10.62 | 34.9%, 9.64 |
+| `seqlz-1` | 1114.3, 8.78 | 1055.5, 8.92 | 1118.6, 9.25 | 1479.8, 9.93 | 29.1%, 9.22 |
+| `seqlz-2` | 975.8, 9.80 | 932.6, 9.82 | 1019.4, 10.07 | 1256.0, 11.05 | 25.5%, 10.19 |
+| `seqlz-3` | 962.5, 10.14 | 930.6, 10.22 | 1003.5, 10.45 | 1231.0, 11.59 | 25.2%, 10.60 |
+| `zstd` 3 | 998.4, 19.52 | 943.9, 19.43 | 1012.3, 20.22 | 1197.4, 21.70 | 25.3%, 20.22 |
+
+Means of swap-out and cold swap-in: `lz4` 7.07 / 3.35 µs, `lzo-rle` 6.87 / 3.79, `seqlz-1` 6.63 / 3.56, `seqlz-2` 7.32 / 3.92, `seqlz-3` 7.69 / 4.00,
+`zstd` 3 15.48 / 6.49. Hull of the means: `seqlz-1`, `seqlz-2`, `seqlz-3` at 151 and 34 bytes per µs; `zstd` 3 is on it for zram0-2026-09-24 only, after `seqlz-3` at 3.3.
+On p5 `seqlz-3` stores only 2.0 bytes less than `seqlz-2` for 0.40 µs. The swap cost from these means, `lz4` = 100: `seqlz-1` 62.1, `seqlz-2` 52.8, `seqlz-3` 53.4, `lzo-rle` 93.3, `zstd` 3 101.7.
+
+Read mode, zram0 / zram0-2026-09-24, means in µs over 3 boots, p99 in brackets, the cold read with the compressed data flushed and another page read first:
+
+| codec | write | cold read |
+| --- | --- | --- |
+| `lz4` | 5.65 (9.68) / 6.13 (10.01) | 2.88 (4.42) / 2.85 (4.37) |
+| `lzo-rle` | 5.48 (10.01) / 6.05 (10.19) | 3.11 (4.86) / 3.15 (5.12) |
+| `seqlz-1` | 5.37 (8.59) / 5.75 (8.97) | 2.95 (4.71) / 2.95 (4.37) |
+| `seqlz-2` | 5.93 (10.05) / 6.54 (10.22) | 3.07 (5.23) / 3.20 (5.29) |
+| `seqlz-3` | 6.21 (13.11) / 6.96 (13.12) | 3.10 (5.58) / 3.24 (5.43) |
+| `zstd` 3 | 14.10 (24.47) / 15.15 (24.82) | 5.83 (9.93) / 6.04 (9.68) |
+
+Hot loop on the 20 000 pages of zram0, 30 loops minus 10, the median of 3 runs, per loop and page: `lz4` 16 739 cycles to compress, 4906 to decode,
+11 763 decode instructions; `lzo-rle` 15 488, 6426, 15 333; `zstd` 3 52 840, 16 300, 56 347; `seqlz-2` 17 472, 6697, 22 428, in the morning 16 561, 6422 and 21 818.
+
+**Mi 9T.** The 19 775 pages of p3, `BUS=1`, 5 rounds, `zstd` 3 of 7.4-rc3, every run held its clock. Means in µs, per page written = `write + 0.73 * cold read`:
+
+| codec | bytes per page | A76 write / warm / cold | A76 per page written | A55 write / warm / cold | A55 per page written |
+| --- | ---: | --- | ---: | --- | ---: |
+| `lz4` | 1364.0 | 10.14 / 3.70 / 6.22 | 14.68 | 25.62 / 9.00 / 25.26 | 44.06 |
+| `seqlz-1` | 1071.1 | 9.92 / 3.89 / 7.37 | 15.30 | 27.38 / 9.74 / 27.66 | 47.57 |
+| `seqlz-2` | 927.1 | 11.23 / 4.83 / 8.47 | 17.41 | 32.02 / 12.58 / 33.39 | 56.39 |
+| `seqlz-3` | 918.0 | 11.98 / 5.00 / 8.56 | 18.23 | 34.49 / 12.93 / 33.98 | 59.30 |
+| `zstd` 1.5.7 level 3 | 951.4 | 29.17 / 10.05 / 15.08 | 40.18 | 85.62 / 29.37 / 61.89 | 130.80 |
+
+Hull: `lz4`, `seqlz-1`, `seqlz-2`, `seqlz-3` at 472, 68 and 11 bytes per µs on the A76, at 83, 16 and 3 on the A55. `seqlz-3` stores 2.7% more than in the morning, as it has the
+deltas of level 2 now, and is 5% faster.
+
+**Ten samples.** zsmalloc's cost in the harness's model, no timing, `seqlz-2` against `zstd` 3: 0.9% to 2.9% less on the seven of a phone, 1.2%, 4.9% and 6.4% more on the three of a desktop, 0.1% less on the mean.
+`seqlz-3`: 1.4% less on the mean, from 4.1% less to 5.1% more.
+
+**Jobs short of memory.** As in the morning, all cores at 3.6 GHz, 6 rounds of the tabs and the search, 4 of the build. Mean and range in s:
+
+| codec | tabs, 1024 MiB | search, 896 MiB | kernel build, 1280 MiB |
+| --- | ---: | ---: | ---: |
+| `lzo-rle` | 43.0 (42.7 to 43.4) | 30.1 (29.9 to 30.6) | 199.1 (196.9 to 201.2) |
+| `lz4` | 44.7 (44.4 to 44.9) | 32.8 (32.3 to 33.0) | 208.0 (205.7 to 210.8) |
+| `zstd` 3 | 46.4 (46.2 to 46.8) | 28.6 (28.3 to 29.1) | 211.3 (210.1 to 212.7) |
+| `seqlz-1` | not measured | not measured | 181.1 (180.0 to 181.8) |
+| `seqlz-2` | 34.0 (33.8 to 34.4) | 23.7 (23.5 to 23.8) | 179.6 (178.8 to 180.3) |
+| `seqlz-3` | 34.1 (33.7 to 34.5) | 24.0 (23.7 to 24.4) | 180.0 (178.9 to 181.2) |
+
+Every run of `seqlz-2` is faster than every run of the other three codecs. No run failed. The tabs are from a second run: the PC was in use during the first one, and the first 4 rounds took up to 10% longer
+for every codec (`seqlz-2` 36.3 s, 34.6 to 38.0).
+
+**Did the deltas make the jobs faster?** No. The browser with the morning's `seqlz-2` and today's in turns, 10 pairs of runs: 33.93 s (33.32 to 34.64) before, 34.30 (33.60 to 34.70) now, 0.37 s or 1.1% more
+with a standard error of 0.10, more in 9 of 10 pairs, with 5% less memory in zram. The search and the build are within 0.5% of the morning's numbers. The table above has the tabs 1% faster than in the morning instead (34.0 against 34.4 s), so
+1% between two separate runs says nothing, only the pairs do. On the desktop dumps the swap cost is the same before and after, too (+0.3% and -0.4%), on the phone's it is
+7% to 8% lower: the gain is on a phone's pages.
+
+Not measured: a job or the app launches on the phone with the deltas; the Pixel 9a, whose numbers are of [22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time).
+
+The commands are those of [the entry before](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4), with `--source "main of 1st January 2027, 192941c"`. The pairs:
+
+```sh
+JOB=tabs COUNT=10 MEM=1024M CPUS=4 ROUNDS=1 ALGOS=seqlz:2 tools/zram-build/run.sh <linux tree> out    # from a worktree of each commit, in turns
 ```
