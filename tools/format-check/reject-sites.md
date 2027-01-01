@@ -14,17 +14,17 @@ block's own, so R6, R8 and R10 are gone; R4 and R5 are one rule, a block with co
 | --- | --- | --- |
 | `seqlz_decompress.c:422` | `src_len < 2` | R1 |
 | `seqlz_decompress.c:430` | `n > BLOCK` | R2 |
-| `seqlz_decompress.c:437` | the coded literals, any of the sites of `seqlz_decompress_literals.c` below | R4, R5, R7, R9, R19 to R21 |
-| `seqlz_decompress.c:453` | raw literals: `2 + n > len` | R3 |
-| `seqlz_decompress.c:497` | an escaped token of 3072 or more | R13 |
-| `seqlz_decompress.c:287`, `:570` | the fast path: offset 0, or past `\|out\|` after the literals | R14, R15 |
-| `seqlz_decompress.c:582` | more literals than are left (also `lit > lit_end` after the fast path's 16 bytes), or than bytes left in the block | R17, R18 |
-| `seqlz_decompress.c:597` | offset 0, or past `\|out\|` after the literals; a match past the end of the block | R14, R15, R16 |
+| `seqlz_decompress.c:435` | the coded literals, any of the sites of `seqlz_decompress_literals.c` below | R4, R5, R7, R9, R19 to R21 |
+| `seqlz_decompress.c:449` | raw literals: `2 + n > len` | R3 |
+| `seqlz_decompress.c:494` | an escaped token of 3072 or more | R13 |
+| `seqlz_decompress.c:287`, `:567` | the fast path: offset 0, or past `\|out\|` after the literals | R14, R15 |
+| `seqlz_decompress.c:579` | more literals than are left (also `lit > lit_end` after the fast path's 16 bytes), or than bytes left in the block | R17, R18 |
+| `seqlz_decompress.c:594` | offset 0, or past `\|out\|` after the literals; a match past the end of the block | R14, R15, R16 |
 | `seqlz_decompress.c:397` | at the end: 8 or more bits left, bits needed past the end (`count` negative), bytes not read, a padding bit that is not 0 | R11, R12, R12b |
-| `seqlz_decompress_literals.c:174` | `len < 16`; `n > BLOCK`, which the caller checked already, kept for the compiler's bounds | R4, R5, R2 |
-| `seqlz_decompress_literals.c:178` | byte 2 above 15 | R7 |
-| `seqlz_decompress_literals.c:192` | the header and the streams past `len` | R9 |
-| `seqlz_decompress_literals.c:304` | a stream's codes not ending in its last byte, a padding bit, a size for a stream without literals (`left` is then `8 * s[j]`) | R19, R20, R21 |
+| `seqlz_decompress_literals.c:178` | `len < 16`; `n > BLOCK`, which the caller checked already, kept for the compiler's bounds | R4, R5, R2 |
+| `seqlz_decompress_literals.c:182` | byte 2 above 15 | R7 |
+| `seqlz_decompress_literals.c:196` | the header and the streams past `len` | R9 |
+| `seqlz_decompress_literals.c:308` | a stream's codes not ending in its last byte, a padding bit, a size for a stream without literals (`left` is then `8 * s[j]`) | R19, R20, R21 |
 
 Every site is a rule of the list, and every rule has a site. So `src/` has no rule that format.md leaves
 out, and format.md none that `src/` does not check.

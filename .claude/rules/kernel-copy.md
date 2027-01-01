@@ -33,7 +33,7 @@ follows these rules; open gaps in existing code: issues #151 to #157 (review of 
 - Comments: what the code does, plus one line of why. Measurement numbers (phone, compiler, dumps) go
   to `docs/explored-designs.md` and the commit message, not `src/` (#156). The reason in plain words,
   never a heading of explored-designs.md or another repo doc; the only doc `src/` names is
-  `docs/format.md` (the kernel gets it as `Documentation/staging/seqlz.rst`). When changing code, check
+  `Documentation/staging/seqlz.rst`, which is `docs/format.md` in the kernel; `port.py` fails on `docs/`. When changing code, check
   the comments and kernel-doc above it (the 10 Oct review found 5 wrong comments, 6 dead file names).
 - Style: `src/.clang-format` (kernel: tabs, 80 cols, `u8 *p`). clang-format does not reflow comments:
   wrap them by hand to 80 cols, kernel block form.

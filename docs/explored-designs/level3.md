@@ -439,7 +439,7 @@ From level 2 to level 3 a µs saves 10.2 bytes per page on the A76 and 4.2 on th
 
 ![seqlz's levels against lz4 and zstd 3 on the Mi 9T, memory against time](../plots/levels-phone-2026-10-15.svg)
 
-The chart is `tools/plot-levels.py` on this run.
+The chart is `tools/plot-levels.py` (in the tag `three-levels`) on this run.
 
 Against the code of the experiments, the same level 3 in the old byte 2 and with the description's code
 counted on p3 and two desktop dumps, the code of this PR writes 1.7% slower on the A76 and 4.3% faster on the
@@ -1825,7 +1825,7 @@ BUS=1 COOL=45 ROUNDS=3 CODECS="lz4 zstd seqlz-na-1 seqlz-na-2 seqlz-na-3" tools/
     ~/seqlz-corpus/phone-dump/p3-sample20000-nosame.pages <out> seqlz_na.ko >mi9t-summary.txt   # lz4 and zstd loaded before
 ./build/seqlz-bench-interleaved --no-timing --codecs lz4,zstd,seqlz-1,seqlz-2,seqlz-3 \
     --corpus ~/seqlz-corpus/phone-dump/p3-sample20000-nosame >sizes-p3.txt
-tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # the script is in the tag three-levels
 ```
 
 ## Level 3 faster: its deltas priced per record, one load less after a match, level 3 writes 2.3% faster on the Mi 9T's A55, kept; 4 positions from two loads and ten more not kept

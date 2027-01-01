@@ -28,7 +28,7 @@ MUTANTS = [
      "\tif (n_lit > SEQLZ_BLOCK_SIZE)\n\t\treturn -EINVAL;",
      "\tif (n_lit > SEQLZ_BLOCK_SIZE + 1U)\n\t\treturn -EINVAL;"),
     ("raw literals one byte past len", "R3", D,
-     "if ((u64)SEQLZ_HEADER + n_lit > src_len)", "if ((u64)SEQLZ_HEADER + n_lit > (u64)src_len + 1U)"),
+     "if (SEQLZ_HEADER + n_lit > src_len)", "if (SEQLZ_HEADER + n_lit > src_len + 1U)"),
     ("an escaped token of 3072", "R13", D,
      "if (idx >= SEQLZ_TOKEN_SYMBOLS)", "if (idx > SEQLZ_TOKEN_SYMBOLS)"),
     ("fast path: an offset of |out| + 1", "R15", D,

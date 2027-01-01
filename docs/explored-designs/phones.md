@@ -1804,5 +1804,5 @@ Not measured: `lzo-rle`, which the phone's kernel does not have, and a cold writ
 ```sh
 CODECS="lz4 zstd-new seqlz-main-1 seqlz-main-2 seqlz-main-3" BUS=1 COOL=45 ROUNDS=5 tools/zram-phone/run.sh \
     ~/seqlz-corpus/phone-dump/p3-sample20000-nosame.pages <out> seqlz_main.ko >summary.txt   # lz4 and zstd_new.ko loaded before
-tools/plot-levels.py summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # sizes-p3.txt as on 22 Dec
+tools/plot-levels.py summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # sizes-p3.txt as on 22 Dec; the script is in the tag three-levels
 ```

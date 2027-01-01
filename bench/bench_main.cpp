@@ -421,7 +421,7 @@ int main(int argc, char** argv) {
             auto const s = bench::summarize(r, c.page_size);
             std::printf("\n");
             if (r.level == BENCH_LEVEL_DEFAULT) {
-                std::printf("codec      %s, no level (zram ignores it for this codec)\n", codec->name);
+                std::printf("codec      %s, no level\n", codec->name);
             } else {
                 std::printf("codec      %s, level %d\n", codec->name, r.level);
             }

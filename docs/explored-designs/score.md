@@ -797,7 +797,7 @@ tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "2
     --run "24th Sep=read-zram0-2026-09-24.log" --source "main of 1st November 2026, c8f8c3f" --out docs/plots/seqlz-speed.svg
 tools/plot-codecs.py --run "zram dump of 23 Sep=read-zram0.log" --run "zram dump of 24 Sep=read-zram0-2026-09-24.log" \
     --skip seqlz-1 --source "main of 1st November 2026, c8f8c3f" --out docs/plots/seqlz-codecs.svg
-tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # the script is in the tag three-levels
 ```
 
 ## The numbers again on 16th October, all three levels with lzo-rle: the README's chart
@@ -1169,7 +1169,7 @@ ALGOS=$A BOOTS=3 tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/zram0-sample20
 python3 tools/plot-readme.py --title "zram in a kernel VM, mean over four zram dumps" --note "..." --out docs/plots/levels-vm-2027-01-01.svg swap-*.score
 tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "23rd Sep=read-zram0.log" --run "24th Sep=read-zram0-2026-09-24.log" \
     --source "main of 1st January 2027, fb9400b" --out docs/plots/seqlz-speed.svg
-tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone-2027-01-01.svg
+tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone-2027-01-01.svg   # the script is in the tag three-levels
 tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "search server, 896 MiB=search/log.txt" \
     --build "kernel build, 1280 MiB=build/log.txt" --skip seqlz-1 --note "..." --out docs/plots/jobs-pc.svg
 ```

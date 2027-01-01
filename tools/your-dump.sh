@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
 #
-# The table of docs/why.md on pages of your own: lz4, lzo-rle, zstd 3 and seqlz's three levels as zram
+# The table of docs/why.md on pages of your own: lz4, lzo-rle, zstd 3 and seqlz as zram
 # swap in a kernel VM, the whole page fault of a swap-out and a swap-in, and the score of docs/plan.md
 # §1.1 with the codecs that have the lowest score for some exchange rate of bytes against µs.
 set -euo pipefail

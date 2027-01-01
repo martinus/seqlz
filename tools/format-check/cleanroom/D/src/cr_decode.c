@@ -44,7 +44,7 @@ static void build_lut(const unsigned char *lens, unsigned nsym, unsigned maxlen,
 }
 
 #define TOK_BITS 11
-#define VAL_BITS 7
+#define VAL_BITS 8
 #define LIT_BITS 10
 
 static entry lut_tok[1 << TOK_BITS];

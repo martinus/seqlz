@@ -57,7 +57,7 @@ def load_tables():
     lit = tables["LIT"]
     return (
         canonical(tables["TOK"], 11),
-        canonical(tables["VAL"], 7),
+        canonical(tables["VAL"], 8),
         [canonical(lit[256 * k : 256 * (k + 1)], 10) for k in range(8)],
     )
 
