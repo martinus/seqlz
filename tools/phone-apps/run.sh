@@ -5,7 +5,7 @@
 # /data/local/tmp/seqlz, the lock screen off, Magisk's su allowed for the shell, and the Play Store's
 # auto update off, so that every run has the same app versions (each run writes them to versions.txt).
 #
-#   ALGOS="lzo lz4 seqlz-1"  the algorithms, each repetition starts at another one
+#   ALGOS="lzo lz4 seqlz"  the algorithms, each repetition starts at another one
 #   REPS="1 2 3"                the repetitions
 #   DISK=5368709120             zram's disksize in bytes, one for all algorithms: the codec is the only thing that
 #                               differs. Large enough not to fill up, since lmkd kills once less than 10% of
@@ -34,7 +34,7 @@
 #
 # python3 analyze.py results, python3 perlaunch.py results: the summary
 OUT=${RESULTS:-results}; mkdir -p "$OUT"
-read -r -a algos <<< "${ALGOS:-lzo lz4 seqlz-1}"
+read -r -a algos <<< "${ALGOS:-lzo lz4 seqlz}"
 n=${#algos[@]}
 case " ${algos[*]} " in *" cap-"*) mkdir -p "${CAP:?needs a directory for the pages}";; esac
 # one run of algo on a freshly booted phone, into $OUT/$rep-$algo

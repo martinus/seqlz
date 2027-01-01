@@ -14,10 +14,10 @@
 # boots the kernel n times, the order of ALGOS rotated by one per boot, each boot's lines after a line
 # "BOOT k of n", and prints the range of every mean over the boots at the end; one boot can be off by
 # 18%. seqlz-score takes the mean over the boots. VARIANTS="name=dir[:cflags] ..." adds more builds of
-# seqlz as backends <name>-1 to <name>-3, from <dir>/src, e.g. another worktree, with cflags after its
+# seqlz as backends <name>, from <dir>/src, e.g. another worktree, with cflags after its
 # -O3, e.g. VARIANTS="o2=.:-O2 le16=../other": variants compared within one boot, the codecs taking turns.
 # PORT=1 builds seqlz as tools/kernel-port/port.py writes it into the tree, the kernel's own copy, with
-# its backend seqlz and the level as zram's parameter, e.g. ALGOS=lz4,seqlz:2. With several corpora the
+# its backend. With several corpora the
 # same kernel runs them one after the other, each one's lines after a line "PAGES <corpus base>"; only with
 # MODE=swap, and only swap-cost.py report reads such a log.
 # ALGOS with wkdm adds WKdm, the page compressor of Wilson and Kaplan, Apple's C version downloaded from
@@ -27,7 +27,7 @@
 
 set -euo pipefail
 
-[[ $# -ge 2 ]] || { echo "usage: [ALGOS=lz4,seqlz-2] [LLVM=1] [MODE=swap|folio] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>..." >&2; exit 2; }
+[[ $# -ge 2 ]] || { echo "usage: [ALGOS=lz4,seqlz] [LLVM=1] [MODE=swap|folio] [BOOTS=3] [VARIANTS=name=dir[:cflags]] tools/zram-vm/run.sh <linux tree> <corpus base>..." >&2; exit 2; }
 # ALGOS: zram's names of the backends, a level after a colon, e.g. zstd:-1 or zstd:9; at most 8, one zram
 # device each (init.c's MAX_ALGOS, zram.num_devices): init.c dropped the rest without a word
 n_algos=$(tr ',' '\n' <<<"${ALGOS:-lz4}" | wc -l)
@@ -58,14 +58,13 @@ fi
 patch -d "$work/src" -p1 -R -s -f --dry-run <"$here/../kernel-port/x86-prefetcht0.patch" >/dev/null ||
     patch -d "$work/src" -p1 -s <"$here/../kernel-port/x86-prefetcht0.patch"
 if [[ -n ${PORT:-} ]]; then
-    # the kernel's copy as port.py writes it, its backend seqlz with the levels as zram's parameter
+    # the kernel's copy as port.py writes it, with its backend
     [[ -z ${VARIANTS:-} ]] || { echo "PORT and VARIANTS do not go together" >&2; exit 2; }
     python3 "$here/../kernel-port/port.py" "$work/src" >/dev/null
     echo "KERNEL seqlz as tools/kernel-port/port.py writes it"
 else
-    # seqlz as zram backends, seqlz-1 to seqlz-3, one per level, with lz4's -O3
+    # seqlz as a zram backend, with lz4's -O3
     z="$work/src/drivers/block/zram"
-    levels="1 2 3"
     # the codec's files, whether a src/ has it in one seqlz.c or split; not seqlz_harness.c, which only the
     # tests and tools use
     codec_objs() { (cd "$1" && ls seqlz*.c | grep -vx seqlz_harness.c | sed 's/\.c$/.o/' | tr '\n' ' '); }
@@ -75,9 +74,7 @@ else
     cp "$here/../../src/linux/seqlz.h" "$z/linux/"
     "$here/../gen-tables/gen-tables.sh" "$z/seqlz_tables.c"
     sed -i 's|#include "backend_842.h"|#include "backend_842.h"\n#include "backend_seqlz.h"|' "$z/zcomp.c"
-    for l in $levels; do
-        sed -i "s|^\tNULL$|\t\&backend_seqlz_$l,\n\tNULL|" "$z/zcomp.c"
-    done
+    sed -i "s|^\tNULL$|\t\&backend_seqlz,\n\tNULL|" "$z/zcomp.c"
     objs="$(codec_objs "$here/../../src") seqlz_tables.o"
     printf 'zram-y += backend_seqlz.o %s\n' "$objs" >>"$z/Makefile"
     for o in $objs; do
@@ -107,11 +104,8 @@ else
         if [[ -x $dir/tools/gen-tables/gen-tables.sh ]]; then
             "$dir/tools/gen-tables/gen-tables.sh" "$d/seqlz_tables.c"
         fi
-        # backend_seqlz.c passes a level; a src/ from before the levels took a bool there, and would
-        # build and code the literals at every level. SEQLZ_LEVELS until #317, SEQLZ_LEVEL_MAX since
-        grep -qsE "define SEQLZ_LEVEL(S|_MAX) " "$d"/*.h "$d"/linux/*.h || { echo "variant $name: $dir/src has no levels, it is older than this run.sh" >&2; exit 1; }
-        sed -i "s/^#define SZ_NAME \"seqlz-\"$/#define SZ_NAME \"$name-\"/" "$d/backend_seqlz.c"
-        grep -q "^#define SZ_NAME \"$name-\"$" "$d/backend_seqlz.c" || { echo "variant $name: no backend name" >&2; exit 1; }
+        sed -i "s/^#define SZ_NAME \"seqlz\"$/#define SZ_NAME \"$name\"/" "$d/backend_seqlz.c"
+        grep -q "^#define SZ_NAME \"$name\"$" "$d/backend_seqlz.c" || { echo "variant $name: $bdir/backend_seqlz.c has no SZ_NAME \"seqlz\", it is older than this run.sh" >&2; exit 1; }
         # the global symbols of this build, renamed so that the builds do not clash: the codec's, from nm of
         # its files built for the host, whichever version it is, and the backend's
         o=$(mktemp -d)
@@ -120,7 +114,7 @@ else
         done
         syms=$(nm -g --defined-only "$o"/*.o | awk 'NF == 3 { print $3 }' | sort -u)
         rm -rf "$o"
-        for s in $syms $(printf 'backend_seqlz_%s ' $levels); do
+        for s in $syms backend_seqlz; do
             echo "#define $s ${s}_v_$name"
         done >"$d/rename.h"
         objs="v_$name/backend_seqlz.o $(codec_objs "$d" | sed "s#\([^ ][^ ]*\)#v_$name/\1#g")"
@@ -131,9 +125,7 @@ else
         for o in $(codec_objs "$d"); do
             printf 'CFLAGS_v_%s/%s += -O3 %s\n' "$name" "$o" "$flags" >>"$z/Makefile"
         done
-        for l in $levels; do
-            sed -i "s|^#include \"backend_seqlz.h\"$|#include \"backend_seqlz.h\"\nextern const struct zcomp_ops backend_seqlz_${l}_v_$name;|; s|^\tNULL$|\t\&backend_seqlz_${l}_v_$name,\n\tNULL|" "$z/zcomp.c"
-        done
+        sed -i "s|^#include \"backend_seqlz.h\"$|#include \"backend_seqlz.h\"\nextern const struct zcomp_ops backend_seqlz_v_$name;|; s|^\tNULL$|\t\&backend_seqlz_v_$name,\n\tNULL|" "$z/zcomp.c"
         echo "VARIANT $name from $dir/src${flags:+, $flags}"
     done
     # zram's contexts split into compression and decompression, see backend_seqlz.c

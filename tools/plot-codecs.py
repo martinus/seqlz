@@ -7,13 +7,12 @@ One row per log, e.g. one per zram dump, and four panels per row: cold reads, wa
 with the codecs that have the lowest score for some exchange rate. The logs have only sizes and
 timings, no page content.
 
-    ALGOS=lz4,lzo-rle,zstd,seqlz-2 \\
+    ALGOS=lz4,lzo-rle,zstd,seqlz \\
         tools/zram-vm/run.sh <linux tree> <corpus> >first.log
     tools/plot-codecs.py --run "zram dump of 23 Sep=first.log" --run "zram dump of 24 Sep=second.log" \\
         --out codecs.png --out codecs.svg
 
-seqlz (seqlz-1) is not in the default run: on x86-64 no exchange rate makes it the best choice
-(docs/explored-designs.md). --skip leaves codecs out of a log that has them, e.g. bytelz in old logs.
+--skip leaves codecs out of a log that has them, e.g. bytelz in old logs.
 
 Needs matplotlib and the Noto Sans font.
 """
@@ -30,42 +29,24 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-# zram's names of the backends, and what the chart calls them; seqlz and seqlz-lit are the VM's names
-# from before the levels had numbers
-NAMES = {
-    "lz4": "lz4",
-    "lzo-rle": "lzo-rle",
-    "zstd": "zstd",
-    "seqlz": "seqlz-1",
-    "seqlz-lit": "seqlz-2",
-}
+def phone_name(algo):
+    """the name of a codec of the phone: a module registers seqlz-<build>, the phone's 4.14 has lzo where newer
+    kernels have lzo-rle, and zstd-new is zram-phone/zstd-page/build-new.sh's module, the zstd of a current
+    kernel"""
+    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "zstd-new": "zstd"}.get(algo, algo)
 
 
-def seqlz_level(algo):
-    """seqlz-<level> for a phone module's name, seqlz-<build>-<level>, or seqlz-<build> and
-    seqlz-<build>-lit from before the levels had numbers; None for another name"""
-    if re.fullmatch(r"seqlz-[0-9]", algo):
-        return algo
-    m = re.fullmatch(r"seqlz-\w+?-([0-9])", algo)
-    if m:
-        return f"seqlz-{m[1]}"
-    m = re.fullmatch(r"seqlz-\w+?(-lit)?", algo)
-    if m and algo not in NAMES:
-        return "seqlz-2" if m[1] else "seqlz-1"
-    return None
 STYLE = {
     "lz4": ("#7f7f7f", "o"),
     "lzo-rle": ("#2b2b2b", "s"),
     "zstd": ("#8e44ad", "D"),
-    "seqlz-1": ("#1f6fd1", "o"),
-    "seqlz-2": ("#17a2b8", "v"),
-    "seqlz-3": ("#2e9e44", "s"),
+    "seqlz": ("#17a2b8", "v"),
 }
 OTHER_COLORS = ["#c0392b", "#16a085", "#d35400", "#2c3e50"]
-MAIN = ("seqlz-2",)
+MAIN = ("seqlz",)
 # what the footer says about a codec, if it is in the chart
 ABOUT = {
-    "seqlz-2": "seqlz-2: literals coded with one of 8 static tables per page, offsets in steps of 8 in their own classes (#40).",
+    "seqlz": "seqlz: literals, or their deltas, coded with one of 8 fixed tables per page.",
 }
 
 
@@ -73,7 +54,7 @@ def name_of(algo):
     """The chart's name of a zram device: primary+secondary, the primary recompressed with the other, is
     "primary + secondary"."""
     primary, plus, secondary = algo.partition("+")
-    return f"{NAMES.get(primary, primary)} + {secondary}" if plus else NAMES.get(algo, algo)
+    return f"{primary} + {secondary}" if plus else algo
 
 
 def recompressed(name):
@@ -163,7 +144,7 @@ def main():
     ap.add_argument("--reads-per-write", type=float, default=0.73, help="r of the score, default 0.73, a phone's (docs/plan.md §1.1)")
     ap.add_argument("--clock", default="4.5 GHz", help="the fixed clock of the CPU the VM ran on, for the footer")
     ap.add_argument("--source", default=None, help="what was measured, for the footer; default git describe")
-    ap.add_argument("--skip", default="", help="zram's names of codecs to leave out, comma separated, e.g. seqlz")
+    ap.add_argument("--skip", default="", help="zram's names of codecs to leave out, comma separated, e.g. lzo-rle")
     args = ap.parse_args()
 
     r = args.reads_per_write
@@ -268,8 +249,7 @@ def main():
         f"Linux kernel in a VM, zram with zsmalloc, one device per codec, {boots} ({args.source or git_source()}). "
         f"{cpu_model()}, one CPU at a fixed {args.clock}. Per page the median of 3 runs;\n"
         "each timed read and write comes after another page; cold: the compressed data flushed from the cache first. "
-        + "The seqlz codecs"
-        + " prefetch the compressed data in their zram backend, lz4, lzo-rle and zstd run as the kernel has them.\n"
+        + "seqlz prefetches the compressed data in its zram backend, lz4, lzo-rle and zstd run as the kernel has them.\n"
         + (about + "\n" if about else "")
         + f"Score: docs/plan.md §1.1, {r:g} reads per write; B/µs: bytes saved per page for each µs more, the exchange rate at which "
         "the faster codec starts to win. Ratio = uncompressed size / memory used by zsmalloc.",

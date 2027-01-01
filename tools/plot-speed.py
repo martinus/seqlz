@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""A chart of docs/why.md: seqlz-2 against zram's codecs, in a hot loop and in the kernel.
+"""A chart of docs/why.md: seqlz against zram's codecs, in a hot loop and in the kernel.
 
 Four panels: the cycles per page of a hot loop, from perf, and the write, cold read and memory of the
 kernel VM of tools/zram-vm/run.sh, one log per zram dump. The hot loop is a TSV with a line per codec:
@@ -31,7 +31,7 @@ spec = importlib.util.spec_from_file_location("plot_codecs", here / "plot-codecs
 plot_codecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plot_codecs)
 
-CODECS = ["lz4", "lzo-rle", "zstd", "seqlz-2"]
+CODECS = ["lz4", "lzo-rle", "zstd", "seqlz"]
 LABEL = {"zstd": "zstd 3"}
 
 
@@ -60,7 +60,7 @@ def main():
     for line in Path(args.hot).read_text().splitlines():
         f = line.split()
         if f and not f[0].startswith("#"):
-            hot[plot_codecs.NAMES.get(f[0], f[0])] = tuple(float(x) for x in f[1:4])
+            hot[f[0]] = tuple(float(x) for x in f[1:4])
     # run.sh's BOOTS=n writes "BOOT k of n" before each boot; plot_codecs.parse() takes the mean over them
     logs = [Path(run.partition("=")[2]).read_text(errors="replace") for run in args.run]
     n = max((int(m) for t in logs for m in re.findall(r"BOOT \d+ of (\d+)", t)), default=1)
@@ -132,7 +132,7 @@ def main():
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
     fig.suptitle(
-        "seqlz-2 against zram's codecs: close to lz4's time, close to zstd's memory",
+        "seqlz against zram's codecs: close to lz4's time, close to zstd's memory",
         fontsize=13,
         fontweight="bold",
     )

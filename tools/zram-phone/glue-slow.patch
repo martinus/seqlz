@@ -30,15 +30,15 @@
  /*
   * The page's compressed data prefetched before it is decoded, as the kernel's
   * backend does (../kernel-port/backend_seqlz.c). pf=0 is without it,
-@@ -51,6 +68,7 @@
- 	len = seqlz_compress_block(&c->st, src, dst, *dlen, level);
- 	if (!len)
+@@ -48,6 +65,7 @@
+ 	if (slen != SEQLZ_BLOCK_SIZE || *dlen < SEQLZ_COMPRESS_BOUND)
  		return -EINVAL;
+ 	*dlen = seqlz_compress(src, dst, &c->st);
 +	q_spin(w_big, w_little);
- 	*dlen = len;
  	return 0;
  }
-@@ -77,6 +95,7 @@
+ 
+@@ -61,6 +79,7 @@
  	q_prefetch(src, slen);
  	if (seqlz_decompress(src, slen, dst, c->scratch))
  		return -EINVAL;

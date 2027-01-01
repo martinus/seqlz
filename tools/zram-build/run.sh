@@ -12,7 +12,7 @@
 #   JOB=tabs    Chrome, headless, with the pages of PAGES open (pages.sh fetches some). Each comes to the front
 #               in turn, COUNT rounds, without a pause. The time from the switch to the next picture counts
 #
-#   ALGOS    zram's codecs, a level after a colon, default lzo-rle,lz4,zstd:3,seqlz:1,seqlz:2,seqlz:3
+#   ALGOS    zram's codecs, a level after a colon, default lzo-rle,lz4,zstd:3,seqlz
 #   ROUNDS   default 6; the codecs take turns, each round starts at the next one
 #   MEM      of the VM, default 1280M; with 2G there is too little swapping to tell codecs apart
 #   CPUS     of the VM, default 16, pinned to the host's CPUs 0 to CPUS - 1
@@ -74,7 +74,7 @@ fi
     echo "SETUP $(git -C "$tree" rev-parse --short=12 HEAD) mem ${MEM:-1280M} cpus ${CPUS:-16} job $job jobs $jobs size ${SIZE:-60} count $count"
     grep -h "^CONFIG_CC_VERSION_TEXT" "$work/build/.config"
 } >"$out/log.txt"
-algos=${ALGOS:-lzo-rle,lz4,zstd:3,seqlz:1,seqlz:2,seqlz:3}
+algos=${ALGOS:-lzo-rle,lz4,zstd:3,seqlz}
 for ((r = 1; r <= ${ROUNDS:-6}; r++)); do
     for a in ${algos//,/ }; do
         echo "RUN round $r $a $(date +%T)" >>"$out/log.txt"

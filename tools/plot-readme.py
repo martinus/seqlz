@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""The README's chart: seqlz's three levels against lz4, lzo-rle and zstd 3 in zram, memory against the
+"""The README's chart: seqlz against lz4, lzo-rle and zstd 3 in zram, memory against the
 time per page written, the mean over several zram dumps.
 
-    ALGOS=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3 BOOTS=3 MODE=swap \\
+    ALGOS=lz4,lzo-rle,zstd,seqlz BOOTS=3 MODE=swap \\
         tools/zram-vm/run.sh <linux tree> <corpus> >p3.log
     ./build/seqlz-score p3.log >p3.score
-    tools/plot-readme.py --title "..." --note "..." --out docs/plots/levels-vm.svg p3.score p5.score ...
+    tools/plot-readme.py --title "..." --note "..." --out docs/plots/codecs-vm.svg p3.score p5.score ...
 
 The inputs are the output of seqlz-score, one per dump: bytes per page and µs per page written,
 write + r * read as docs/plan.md §1.1, here a swap-out and a cold swap-in, r as seqlz-score's header
@@ -29,9 +29,7 @@ CODECS = {
     "lz4": ("lz4", "#7f7f7f", "o", (-10, 7), "right"),
     "lzo-rle": ("lzo-rle", "#2b2b2b", "s", (-10, -7), "right"),
     "zstd": ("zstd 3", "#8e44ad", "D", (0, 16), "center"),
-    "seqlz-1": ("seqlz-1", "#9ecae9", "o", (10, 5), "left"),
-    "seqlz-2": ("seqlz-2", "#3a87c8", "v", (-10, -10), "right"),
-    "seqlz-3": ("seqlz-3", "#0b4f8a", "^", (0, -18), "center"),
+    "seqlz": ("seqlz", "#3a87c8", "v", (0, -18), "center"),
 }
 
 

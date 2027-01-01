@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
-/* seqlz (src/seqlz.h) as zram backends, for the VM test of run.sh: seqlz-1 to seqlz-3, one per level of
- * seqlz_compress_block(), the tables compiled in, a hash table per CPU. */
+/* seqlz as a zram backend, for the VM test of run.sh: the tables compiled in, the work memory per CPU. */
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/mm.h>
@@ -14,7 +13,7 @@
 extern void (*zram_warm_fn)(struct zcomp_params *params, struct zcomp_ctx *ctx, int what, const void *src,
 			    unsigned int size);
 
-/* the hash table, and the decoder's work memory */
+/* the work memory of the compressor and of the decoder */
 struct sz_ctx {
 	struct seqlz_state st;
 	unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
@@ -28,7 +27,7 @@ struct sz_ctx {
  * page once before, as the read benchmark does when one page is read several times in a row. For one CPU
  * only: the VM of run.sh has one.
  */
-static unsigned char warm_src[2 * SEQLZ_BLOCK_SIZE], warm_dst[SEQLZ_BLOCK_SIZE], warm_prev[2 * SEQLZ_BLOCK_SIZE];
+static unsigned char warm_src[SEQLZ_COMPRESS_BOUND], warm_dst[SEQLZ_BLOCK_SIZE], warm_prev[2 * SEQLZ_BLOCK_SIZE];
 static unsigned int warm_len, warm_prev_len;
 
 static void sz_warm(struct zcomp_params *params, struct zcomp_ctx *ctx, int what, const void *src,
@@ -86,7 +85,7 @@ static int sz_setup_once(void)
 			warm_dst[k] = (x >> 16) % 5 == 0 ? ' ' :
 				      "etaoinshrdlucmfwypvbgkqjxz"[((x >> 16) % 89) % 26 % (1 + (x >> 28))];
 		}
-		warm_len = seqlz_compress_block(st, warm_dst, warm_src, sizeof(warm_src), 2);
+		warm_len = seqlz_compress(warm_dst, warm_src, st);
 		kfree(st);
 	}
 	zram_warm_fn = sz_warm;
@@ -139,18 +138,11 @@ static void sz_destroy(struct zcomp_ctx *ctx)
 	.destroy_ctx	= sz_destroy
 #endif
 
-static int sz_compress(struct zcomp_params *params, struct zcomp_ctx *ctx, struct zcomp_req *req,
-		       unsigned int level)
+static int sz_compress(struct zcomp_params *params, struct zcomp_ctx *ctx, struct zcomp_req *req)
 {
-	unsigned int len;
-
-	if (req->src_len != SEQLZ_BLOCK_SIZE)
+	if (req->src_len != SEQLZ_BLOCK_SIZE || req->dst_len < SEQLZ_COMPRESS_BOUND)
 		return -EINVAL;
-	len = seqlz_compress_block(&((struct sz_ctx *)ctx->context)->st, req->src, req->dst,
-				   req->dst_len, level);
-	if (!len)
-		return -EINVAL;
-	req->dst_len = len;
+	req->dst_len = seqlz_compress(req->src, req->dst, &((struct sz_ctx *)ctx->context)->st);
 	return 0;
 }
 
@@ -168,25 +160,14 @@ static int sz_decompress(struct zcomp_params *params, struct zcomp_ctx *ctx, str
 	return 0;
 }
 
-/* the backends' names, SZ_NAME "1" and so on; run.sh gives a variant its own */
-#define SZ_NAME "seqlz-"
+/* the backend's name; run.sh gives a variant its own */
+#define SZ_NAME "seqlz"
 
-/* the backend of one level */
-#define SZ_BACKEND(level)                                                                                 \
-	static int sz_compress_##level(struct zcomp_params *params, struct zcomp_ctx *ctx,              \
-				       struct zcomp_req *req)                                           \
-	{                                                                                               \
-		return sz_compress(params, ctx, req, level);                                            \
-	}                                                                                               \
-	const struct zcomp_ops backend_seqlz_##level = {                                                \
-		.compress	= sz_compress_##level,                                                  \
-		.decompress	= sz_decompress,                                                        \
-		SZ_CTX_OPS,                                                                             \
-		.setup_params	= sz_setup_params,                                                      \
-		.release_params	= sz_release_params,                                                    \
-		.name		= SZ_NAME #level,                                                       \
-	}
-
-SZ_BACKEND(1);
-SZ_BACKEND(2);
-SZ_BACKEND(3);
+const struct zcomp_ops backend_seqlz = {
+	.compress	= sz_compress,
+	.decompress	= sz_decompress,
+	SZ_CTX_OPS,
+	.setup_params	= sz_setup_params,
+	.release_params	= sz_release_params,
+	.name		= SZ_NAME,
+};

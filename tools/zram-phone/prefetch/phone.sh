@@ -30,7 +30,7 @@ for cc in 7:2208000 2:1804800; do
   saved="$f,$(cat $f/scaling_governor),$(cat $f/cpuinfo_min_freq),$(cat $f/cpuinfo_max_freq) $saved"
   echo performance > $f/scaling_governor; echo ${cc#*:} > $f/scaling_max_freq; echo ${cc#*:} > $f/scaling_min_freq; echo ${cc#*:} > $f/scaling_max_freq
 done
-for r in $(seq ${ROUNDS:-2}); do for cc in 7:2208000 2:1804800; do for a in ${CODECS:-lz4 seqlz-main-2 seqlz-main-3 zstd}; do
+for r in $(seq ${ROUNDS:-2}); do for cc in 7:2208000 2:1804800; do for a in ${CODECS:-lz4 seqlz-main zstd}; do
   c=${cc%%:*}; w=0
   while [ $w -lt 60 ]; do hot=0; for z in /sys/class/thermal/thermal_zone*; do case $(cat $z/type) in cpu-0-max-step|cpu-1-max-step) [ $(cat $z/temp) -gt 45000 ] && hot=1;; esac; done; [ $hot = 0 ] && break; sleep 5; w=$((w+1)); done
   echo "RUN round $r cpu $c $a clock $(cat /sys/devices/system/cpu/cpu$c/cpufreq/scaling_cur_freq) waited $((w*5)) s"

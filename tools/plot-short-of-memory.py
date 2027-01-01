@@ -5,7 +5,7 @@ a dot per run: the app launches of a phone, or jobs in a VM.
 
     tools/plot-short-of-memory.py --apps results --apps results-more --note "..." --out docs/plots/apps-phone.svg
     tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "kernel build, 1280 MiB=kb/log.txt" \\
-        --skip seqlz-1 --note "..." --out docs/plots/jobs-pc.svg
+        --note "..." --out docs/plots/jobs-pc.svg
 
 --apps is a results directory of tools/phone-apps/run.sh, its spoiled runs are left out, given again for more
 series with the same setup, --build a log of tools/zram-build/run.sh with the panel's title. --skip leaves a codec out. A codec whose builds all failed gets no bar but
@@ -28,13 +28,13 @@ plot_readme = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plot_readme)
 
 # from the top; the phone's kernel has lzo where the VM has lzo-rle, in the same row
-ROWS = ["lzo-rle", "lz4", "seqlz-1", "seqlz-2", "seqlz-3", "zstd"]
+ROWS = ["lzo-rle", "lz4", "seqlz", "zstd"]
 LABEL = {"zstd": "zstd 3"}
 
 
 def name_of(algo):
-    algo = re.sub(r"^seqlz-\w+-(\d)$", r"seqlz-\1", algo.replace(":", "-"))
-    return {"lzo": "lzo-rle", "zstd-3": "zstd", "zstd-new": "zstd"}.get(algo, algo)
+    """of a phone's module seqlz-<build>, the phone's lzo, and zram's zstd:3"""
+    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "zstd:3": "zstd", "zstd-new": "zstd"}.get(algo, algo)
 
 
 def builds(log):

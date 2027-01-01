@@ -135,10 +135,10 @@ def source_rules(src, base_src, harness):
             m = re.match(r'include\s*(?:<(linux/\w+\.h)>|"(\w+\.h)")', raw)
             if not m or not (base_src / (m[1] or m[2])).is_file():
                 bad.append(f"{name}: #{raw.strip()}")
-        # only this one, and the guard of a header: another could be true in the kernel and nowhere else
+        # only the guard of a header: another could be true in the kernel and nowhere else
         guard = re.match(r"\s*#\s*ifndef\s+(\w+_H)\s+#\s*define\s+\1\s", t) if name.suffix == ".h" else None
         for c in re.findall(r"^\s*#\s*(?:if|ifdef|ifndef|elif\w*)\b(.*)$", t, re.M):
-            bad += [f"{name}: a condition on {m}, only SEQLZ_LEVELS is allowed" for m in re.findall(r"\b[A-Za-z_]\w*", c) if m not in ("SEQLZ_LEVELS", guard and guard[1])]
+            bad += [f"{name}: a condition on {m}" for m in re.findall(r"\b[A-Za-z_]\w*", c) if m != (guard and guard[1])]
         if name.name == "seqlz.h" and re.search(r"\bstatic\b|\binline\b", t):
             bad.append(f"{name}: code in the interface, only declarations belong there")
         if name.suffix == ".h":
@@ -210,14 +210,14 @@ def check(tree, base):
         bad.append(f"calls {s}(), only {', '.join(sorted(ALLOWED_CALLS))} are allowed")
     # who calls the codec gets nothing but the calls: no code and no memory out of a header
     caller = o / "caller.c"
-    caller.write_text('#include "seqlz.h"\nint c(const void *s, void *d, unsigned int n, void *w, int l) { return seqlz_compress(s, d, n, w, l) + (int)seqlz_compress_block(w, s, d, n, 2); }\n'
+    caller.write_text('#include "seqlz.h"\nunsigned int c(const void *s, void *d, void *w) { return seqlz_compress(s, d, w); }\n'
                       "int d(const void *s, unsigned int n, void *d, void *w) { return seqlz_decompress(s, n, d, w); }\n")
-    for c, want in ((caller, {"seqlz_compress", "seqlz_compress_block", "seqlz_decompress"}), (src / "zram_seqlz.c", {"seqlz_compress_block", "seqlz_decompress"})):
+    for c in (caller, src / "zram_seqlz.c"):
         obj = o / (c.stem + ".o")
         run(["gcc", *CFLAGS, "-O2", f"-I{src}", f"-I{tree / 'bench/kernel_codecs'}", "-c", c, "-o", obj])
         has = {l.split()[-1] for l in run(["nm", obj]).splitlines() if " U " in l and "seqlz" in l}
         memory = [s for s in sections(obj) if writable(s)]
-        if has != want or memory:
+        if has != {"seqlz_compress", "seqlz_decompress"} or memory:
             bad.append(f"the interface puts code or memory into its callers: {c.name} calls {', '.join(sorted(has))}; {' '.join(memory)}")
     probe = o / "probe.c"
     probe.write_text('#include <stdio.h>\n#include "seqlz.h"\nint main(void) { printf("%d %d %d", (int)SEQLZ_MEM_COMPRESS, (int)SEQLZ_MEM_DECOMPRESS, (int)sizeof(struct seqlz_state)); return 0; }\n')
@@ -242,9 +242,9 @@ def build_guard(tree):
     run(["clang", *CFLAGS, "-O1", "-g", "-fsanitize=memory", f"-I{tree / 'src'}", *c, "-o", tree / "guard-msan"])
 
 
-def guard(tree, level, pages, most):
+def guard(tree, pages, most):
     """both of them on a file of pages, at the same time: what is wrong, the pages and the bytes as zram counts them"""
-    jobs = [subprocess.Popen([str(tree / g), str(level), str(pages), str(n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    jobs = [subprocess.Popen([str(tree / g), str(pages), str(n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
             for g, n in (("guard", most), ("guard-msan", most // 8))]
     bad, stored = [], []
     for j in jobs:
@@ -263,7 +263,7 @@ def samples_guarded(a, sampler, tmp):
     for p, s in zip(a.pages, names):
         run([sampler, "--corpus", p, "--out", s, "--pages", a.sample])
     with ThreadPoolExecutor() as ex:
-        done = list(ex.map(lambda s: guard(tmp / "new", a.level, f"{s}.pages", 1 << 30), names))
+        done = list(ex.map(lambda s: guard(tmp / "new", f"{s}.pages", 1 << 30), names))
     if bad := [b for d in done for b in d[0]]:
         sys.exit("RULES BROKEN, no cost:\n  " + "\n  ".join(bad))
     return [(s, stored) for s, (_, stored) in zip(names, done)]
@@ -294,14 +294,14 @@ def fuzz(tree, seconds):
     return [f"fuzzing {t}: {(b / f'{t}.log').read_text(errors='replace')[-1500:]}" for t, p in jobs if p.wait()]
 
 
-def rules(tree, base, seconds, levels, linux):
+def rules(tree, base, seconds, linux):
     bad, sizes = check(tree, base)
     if linux:
         bad += kernel_macros(tree / "src", base / "src", linux)
     if not bad:
         build_guard(tree)
         some_pages(tree, tree / "some.pages")
-        bad = [b for l in levels for b in guard(tree, l, tree / "some.pages", 4096)[0]] or fuzz(tree, seconds)
+        bad = guard(tree, tree / "some.pages", 4096)[0] or fuzz(tree, seconds)
     if bad:
         print("RULES BROKEN, no cost:")
         print("\n".join("  " + b for b in bad))
@@ -430,10 +430,9 @@ def quick(a, tmp):
         out = j.communicate()[0]
         if j.returncode:
             sys.exit("FAILED build\n" + out[-3000:])
-    codec = f"seqlz-{a.level}"
     samples = samples_guarded(a, tmp / "base/b/seqlz-sample-corpus", tmp)
     # sizes of all pages, and every page has to come back; two at a time, each has a whole set in memory
-    of = lambda x: read_sizes(run([tmp / x[1] / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", x[0], "--no-timing"]))
+    of = lambda x: read_sizes(run([tmp / x[1] / "b/seqlz-bench-interleaved", "--codecs", "lz4,seqlz", "--corpus", x[0], "--no-timing"]))
     with ThreadPoolExecutor(2) as ex:
         jobs = [(p, n) for p in a.pages for n in ("base", "new")]
         sizes = dict(zip(jobs, ex.map(of, jobs)))
@@ -443,7 +442,7 @@ def quick(a, tmp):
         size = {n: sizes[p, "new" if n == "new" else "base"] for n in ("base", "same", "new")}
         runs = sets[s.name] = []
         for k in range(a.runs):
-            b = {n: read_times(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", f"lz4,{codec}", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
+            b = {n: read_times(run([tmp / n / "b/seqlz-bench-interleaved", "--codecs", "lz4,seqlz", "--corpus", s, "--cpu", a.cpu, "--repetitions", 3]))
                  for n in (["base", "same", "new"] * 2)[k % 3:k % 3 + 3]}
             # each one relative to the lz4 of its own process
             lz4 = b["base"]["lz4"]
@@ -452,7 +451,7 @@ def quick(a, tmp):
                 f = sum(lz4) / sum(b[n]["lz4"])
                 if abs(1 / f - 1) > 0.1:
                     sys.exit(f"FAILED {s.name}: lz4 took {100 / f - 100:+.0f}% time next to {n}, against next to base: the PC is not quiet, or the codec slows down what runs after it")
-                r[n] = (size[n][codec], *(t * f for t in b[n][codec]))
+                r[n] = (size[n]["seqlz"], *(t * f for t in b[n]["seqlz"]))
             runs.append(r)
     report(sets, "base")
     print("times in userspace, without the kernel's part: a screen, `final` decides")
@@ -464,7 +463,7 @@ def final(a, tmp):
     samples = samples_guarded(a, tmp / "b/seqlz-sample-corpus", tmp)
     names, stored = [s for s, _ in samples], {s.name: x for s, x in samples}
     env = dict(os.environ, MODE="swap", BOOTS=str(a.runs), TMPDIR=str(tmp), VARIANTS=" ".join(f"{n}={tmp / n}" for n in ("base", "same", "new")),
-               ALGOS=f"lz4,base-{a.level},same-{a.level},new-{a.level}")
+               ALGOS="lz4,base,same,new")
     log = run(["bash", tmp / "base/tools/zram-vm/run.sh", a.linux, *names], env=env)
     if a.log:
         Path(a.log).write_text(log)
@@ -475,7 +474,7 @@ def final(a, tmp):
         sys.exit("RULES BROKEN in the kernel, no cost: zram's backend is another one with this codec's headers")
     if not objects or any(int(w) for *_, w in objects) or sum(int(t) + int(r) for _, t, r, _ in objects) > 2 * CODE_AND_TABLES:
         sys.exit(f"RULES BROKEN in the kernel, no cost: writable data or too large: {objects}")
-    sets = {s: [{re.sub(r"^(base|same|new)-.*", r"\1", c): v for c, v in r.items()} for r in runs] for s, runs in read_sets(log, names[0].name).items()}
+    sets = read_sets(log, names[0].name)
     if len(sets) != len(names) or any(len(runs) != a.runs or any(len(r) != 4 for r in runs) for runs in sets.values()):
         sys.exit(f"FAILED a boot without results\n{log[-2000:]}")
     # the kernel's build of the codec writes what the tested one writes; zram has a page more, the header of the swap device
@@ -495,7 +494,6 @@ def main():
     ap.add_argument("--linux", help="a git checkout of Linux, see docs/swap-cost.md")
     ap.add_argument("--candidate", type=Path, default=REPO, help="the checkout with the candidate's src/, default this one")
     ap.add_argument("--base", default="origin/main", help="git revision to compare with, default origin/main")
-    ap.add_argument("--level", type=int, help="level of seqlz, default 2; check tests all three")
     ap.add_argument("--runs", type=int, default=4, help="processes or boots, default 4")
     ap.add_argument("--sample", type=int, help="pages per set to time, default 4000 for quick and 20000 for final")
     ap.add_argument("--cpu", type=int, default=2, help="CPU for quick, default 2")
@@ -519,10 +517,8 @@ def main():
     a.sample = a.sample or (4000 if a.what == "quick" else 20000)
     with tempfile.TemporaryDirectory(prefix="swap-cost-") as t:  # mode 700, it holds pages
         tmp = Path(t)
-        levels = [a.level] if a.level else [1, 2, 3] if a.what == "check" else [2]
-        a.level = levels[0]
-        print(f"base {make_trees(a.base, a.candidate.resolve(), tmp)}, level {', '.join(map(str, levels))}", flush=True)
-        rules(tmp / "new", tmp / "base", a.fuzz, levels, a.linux)
+        print(f"base {make_trees(a.base, a.candidate.resolve(), tmp)}", flush=True)
+        rules(tmp / "new", tmp / "base", a.fuzz, a.linux)
         sys.stdout.flush()
         if a.what != "check":
             cpu = a.cpu if a.what == "quick" else 2  # run.sh's

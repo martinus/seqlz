@@ -16,9 +16,8 @@
  *                             a valid page of: the decoder's instructions. A mutation changes a
  *                             sequence instead of breaking the Huffman coded stream
  *
- * COST_LEVEL=<n> in the environment is the level of seqlz_compress_block() and seqlz_encode(), 1 to 3, default
- * 2. For <codec>_cost_fuzz it is zram's algorithm_params level, default the codec's own; the seqlz
- * codecs seqlz_1 to seqlz_3 have their level in the name and do not take one.
+ * COST_LEVEL=<n> in the environment is zram's algorithm_params level for <codec>_cost_fuzz, default the
+ * codec's own.
  *
  * seqlz is linked without coverage instrumentation, so the counts are those of seqlz-worst
  * count and count-streams. Built with -DCOST_MAIN and without the fuzzer, the same file counts inputs
@@ -100,20 +99,6 @@ static void mark(unsigned long long cost, unsigned int k, unsigned int step) {
 
 static int insn_fd = -1;
 
-#if defined(COST_CODEC) || defined(COST_COMPRESS) || defined(COST_SEQUENCES)
-/* COST_LEVEL, or def without it; for seqlz itself it aborts on a level seqlz does not have */
-static int cost_level(int def) {
-    const char* v = getenv("COST_LEVEL");
-    int level = v ? atoi(v) : def;
-
-#    ifndef COST_CODEC
-    if (level < 1 || level > SEQLZ_LEVEL_MAX)
-        abort();
-#    endif
-    return level;
-}
-#endif
-
 static unsigned long long instructions(void) {
     unsigned long long v = 0;
 
@@ -156,7 +141,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         unsigned int clen = sizeof c, dlen = SEQLZ_BLOCK_SIZE;
 
         if (!ready) {
-            params.level = cost_level(BENCH_LEVEL_DEFAULT);
+            params.level = getenv("COST_LEVEL") ? atoi(getenv("COST_LEVEL")) : BENCH_LEVEL_DEFAULT;
             params.page_size = SEQLZ_BLOCK_SIZE;
             if (COST_CODEC.setup_params(&params) || COST_CODEC.create_cctx(&params, &stream) ||
                 (COST_CODEC.create_dctx && COST_CODEC.create_dctx(&params, &dstream)))
@@ -189,15 +174,12 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
 #elif defined(COST_COMPRESS)
     static struct seqlz_state st;
-    static unsigned int level;
     unsigned int len;
 
-    if (!level)
-        level = (unsigned int)cost_level(2);
     if (size != SEQLZ_BLOCK_SIZE)
         return 0;
     i0 = instructions();
-    len = seqlz_compress_block(&st, data, c, sizeof c, level);
+    len = seqlz_compress(data, c, &st);
     i1 = instructions();
     if (!len)
         abort();
@@ -217,10 +199,9 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
      * and how the offset is chosen with its value */
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
     static struct seqlz_state st;
-    static unsigned int level;
-    static unsigned char page[SEQLZ_BLOCK_SIZE], lits[SEQLZ_BLOCK_SIZE], pool[256];
+    static unsigned char page[SEQLZ_BLOCK_SIZE], pool[256];
     static unsigned int n_pool;
-    unsigned int n = 0, n_lit = 0, pos = 0, last = 1, k, len;
+    unsigned int n = 0, pos = 0, last = 1, k, len;
     uint64_t rng = 0x9e3779b97f4a7c15ULL;
 
     if (size < 1)
@@ -251,7 +232,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            page[pos++] = lits[n_lit++] = data[0] & 1 ? pool[rng % n_pool] : (unsigned char)rng;
+            page[pos++] = data[0] & 1 ? pool[rng % n_pool] : (unsigned char)rng;
         }
         for (i = 0; i < ml; i++, pos++)
             page[pos] = page[pos - off];
@@ -266,12 +247,9 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     seq[n].match = 0;
     seq[n].offset = 0;
     while (pos < SEQLZ_BLOCK_SIZE)
-        page[pos++] = lits[n_lit++] = (unsigned char)(rng += 0x9e37);
+        page[pos++] = (unsigned char)(rng += 0x9e37);
     n++;
-    /* level 3 needs a state, the deltas need the page */
-    if (!level)
-        level = (unsigned int)cost_level(2);
-    len = seqlz_encode(&st, seq, n, lits, n_lit, page, c, sizeof c, level);
+    len = seqlz_encode(&st, seq, n, page, c);
     if (!len)
         abort();
     /* COST_DUMP=<file>: the compressed page this input makes, for seqlz-worst count-streams */

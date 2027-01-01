@@ -1,7 +1,6 @@
 #!/bin/bash
 # build.sh <name> <src dir> <out dir>: the codec in <src dir> (a copy of src/) as a module for the Mi 9T's
-# Linux 4.14, <out dir>/seqlz_<name>.ko, registering the crypto compressors seqlz-<name>-1 and so on,
-# one per level, for zram. Built as the phone's kernel is, with NDK r21e's clang 9, the codec with -O3
+# Linux 4.14, <out dir>/seqlz_<name>.ko, registering the crypto compressor seqlz-<name> for zram. Built as the phone's kernel is, with NDK r21e's clang 9, the codec with -O3
 # as lib/lz4, every function aligned to 64 bytes so that a change in one does not move the others. The
 # module's symbol versions get the phone's CRCs (patch_versions.py), else 4.14 refuses it. OPT=-O2
 # builds the codec with that instead of -O3, ALIGN=0 without -falign-functions=64, as the kernel builds
@@ -45,8 +44,8 @@ objs=$(cd "$out" && ls seqlz*.c | grep -vx seqlz_harness.c | sed 's/\.c$/.o/' | 
 # the glue of the same tree: the codec's interface changes between versions
 glue=$src/../tools/zram-phone/glue.c
 [[ -f $glue ]] || glue=$here/glue.c
-sed -e "s/\"seqlz-\" #level/\"seqlz-$name-\" #level/g" "$glue" >"$out/glue.c"
-grep -q "\"seqlz-$name-\" #level \"-generic\"" "$out/glue.c" || { echo "glue.c: no name to put $name into" >&2; exit 1; }
+sed -e "s/\"seqlz\"/\"seqlz-$name\"/; s/\"seqlz-generic\"/\"seqlz-$name-generic\"/" "$glue" >"$out/glue.c"
+grep -q "\"seqlz-$name-generic\"" "$out/glue.c" || { echo "glue.c: no name to put $name into" >&2; exit 1; }
 printf 'obj-m += seqlz_%s.o\nseqlz_%s-y := glue.o %s\n' "$name" "$name" "$objs" >"$out/Kbuild"
 printf 'ccflags-y += -I$(src) -I$(src)/compat -include $(src)/compat/seqlz_4_14.h\n' >>"$out/Kbuild"
 for o in $objs; do
