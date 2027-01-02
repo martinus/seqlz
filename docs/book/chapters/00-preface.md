@@ -38,7 +38,7 @@ this one job. It gets close to the small ones in size and stays close to the fas
   </g>
 </svg>
 </div>
-<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 2nd January 2027 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus the reads that follow it; <a href="#ch-zram--score">chapter 1</a> has the definition.</figcaption>
+<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 2nd January 2027 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus 0.73 reads, as of 100 pages that <a href="https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it">a phone in daily use</a> swapped out 73 came back.</figcaption>
 </figure>
 
 The price of the smaller pages is that reading one back takes longer than with `lz4`, and a program is

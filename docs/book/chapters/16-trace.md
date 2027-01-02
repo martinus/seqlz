@@ -767,4 +767,4 @@ the sequences, the offset classes and the length change.
 :::
 
 This page was built for the walk through the code. Do not take its sizes as typical ones, for these
-there is [the chart in chapter 1](#ch-zram--score).
+there is [the table in chapter 1](#ch-zram--swap-cost).

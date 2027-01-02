@@ -148,7 +148,7 @@ them.
 
 | question | where | part |
 | --- | --- | --- |
-| What does zram need from a codec, and how is a codec scored? | [chapter 1](#ch-zram), [the score](#ch-zram--score) | I |
+| What does zram need from a codec, and how is a codec scored? | [chapter 1](#ch-zram), [the swap cost](#ch-zram--swap-cost) | I |
 | How many bits does one sequence take? | [the token](#ch-format--token), [`encode_seq()`](#ch-encoder--emit) | I, II |
 | How does the matcher find a match, and why so few candidates? | [two candidates](#ch-matcher--plan) | II |
 | How can the encoder write one buffer from both ends? | [both ends](#ch-encoder--layout) | II |
