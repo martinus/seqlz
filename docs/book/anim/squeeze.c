@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * squeeze.c: the data of the animation "squeeze" in the preface, chapter 16's page from its first byte to its
+ * squeeze.c: the data of the animation "squeeze" on the start page, slab_page() from its first byte to its
  * last. Prints, as JSON, the page's bytes, the sequences that the matcher finds with the bits that the
  * encoder writes for each of them, and the sizes of the parts of the block. Fails if the sequences do not
  * give the page back, or if the parts do not add up to what seqlz_compress() returns.
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "pages.h"

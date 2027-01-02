@@ -178,11 +178,7 @@
         drawCmp(s); drawVars(s); drawTable(s, rp, col); drawPage(s, rp, col); drawSeqs(rp);
       },
       say: function (k) { return explain(k, steps[k], steps[Math.min(k + 1, steps.length - 1)]); },
-      pos: function (k) { return 'step ' + (k + 1) + ' of ' + steps.length + ', position ' + steps[k][F.pos] + ', ' + replay(k).seqs.length + ' of ' + emits.length + ' sequences'; },
-      // the sequence being looked for: the number of sequences emitted before this step
-      seq: function (k) { var n = replay(k).seqs.length; return n < emits.length ? n : null; },
-      stepOfSeq: function (seq) { return emits[Math.min(seq, emits.length - 1)]; },
-      linkLabel: 'found by the matcher (seqlz_match.h)'
+      pos: function (k) { return 'step ' + (k + 1) + ' of ' + steps.length + ', position ' + steps[k][F.pos] + ', ' + replay(k).seqs.length + ' of ' + emits.length + ' sequences'; }
     };
   }
 

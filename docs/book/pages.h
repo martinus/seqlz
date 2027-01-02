@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * The made-up pages the book's figures are built on, one copy for all of them: the C programs of
- * anim/, stepper/ and facts/ include it, and build.py puts docs/book on their include path. The
- * chapters quote numbers of these pages through facts/pages.c, so a change here changes every
- * figure and those numbers at once.
+ * The made-up pages the book's figures are built on, one copy for all of them: facts.c and the C
+ * programs of anim/ and stepper/ include it, so a change here changes every figure and every number
+ * of these pages at once.
  */
 #ifndef BOOK_PAGES_H
 #define BOOK_PAGES_H
@@ -21,7 +20,7 @@ static inline void le(u8* p, unsigned long long v, unsigned int n) {
     }
 }
 
-/* chapter 16's page: a slab of 48 task records, a text after them, zeros up to the end */
+/* the start page's page: a slab of 48 task records, a text after them, zeros up to the end */
 static inline void slab_page(u8* p) {
     static const char* const names[] = {"kworker/0:1", "bash", "systemd", "sshd", "kworker/1:2", "cron"};
     static const char* const text = "zram stores each page in memory, compressed on its own. A page\n"
@@ -52,7 +51,7 @@ static inline void slab_page(u8* p) {
     memcpy(p + 64 + 32 * 48, text, strlen(text));
 }
 
-/* chapter 9's page: 512 pointers of 8 bytes */
+/* 512 pointers of 8 bytes */
 static inline void pointer_page(u8* p) {
     unsigned int i;
 
@@ -60,75 +59,12 @@ static inline void pointer_page(u8* p) {
         le(p + 8 * i, 0x7f1234560010ULL + 16ULL * i, 8);
 }
 
-/*
- * chapter 13's page of counters: 1024 counters of 4 bytes from 1000 up, each 0 to 11 more than the
- * one before, drawn by the C library's classic rand() from seed 1
- */
-static inline void counter_page(u8* p) {
-    unsigned int i, v = 1000, seed = 1;
-
-    for (i = 0; i < SEQLZ_BLOCK_SIZE / 4; i++) {
-        seed = seed * 1103515245U + 12345U;
-        v += (seed >> 16 & 32767U) % 12;
-        le(p + 4 * i, v, 4);
-    }
-}
-
-/* chapter 4's page: ab 2048 times */
+/* ab 2048 times */
 static inline void ab_page(u8* p) {
     unsigned int i;
 
     for (i = 0; i < SEQLZ_BLOCK_SIZE; i++)
         p[i] = i & 1 ? 'b' : 'a';
-}
-
-/* chapter 2's page: two records of a cat and a dog, then zeros */
-static inline void cat_page(u8* p) {
-    memset(p, 0, SEQLZ_BLOCK_SIZE);
-    memcpy(p, "cat=1,dog=2;cat=3,dog=4;", 24);
-}
-
-/* chapter 4's second page: three matches of three kinds of offset, then z to the end */
-static inline void second_page(u8* p) {
-    memcpy(p, "abcdefghijklllllxycdefghi", 25);
-    memset(p + 25, 'z', SEQLZ_BLOCK_SIZE - 25);
-}
-
-/*
- * chapter 11's page: 200 letters of "etaoinshrdlu " drawn by the C library's classic linear
- * congruential generator from seed 1, then zeros
- */
-static inline void letters_page(u8* p) {
-    unsigned int k, seed = 1;
-
-    memset(p, 0, SEQLZ_BLOCK_SIZE);
-    for (k = 0; k < 200; k++) {
-        seed = seed * 1103515245U + 12345U;
-        p[k] = (u8) "etaoinshrdlu "[(seed >> 16) % 13];
-    }
-}
-
-/*
- * chapter 4's text page: "words" of 2 to 9 letters of etaoinshrdlu, each followed by a space, drawn
- * by the C library's classic linear congruential generator from seed 1, as letters_page(). Text up to
- * 7/8 of the page, then zeros: with text to the end the matcher leaves more than ENC_REF_MAX literals,
- * and the encoder drops the few matches, so the block has no bitstream
- */
-static inline void words_page(u8* p) {
-    const unsigned int end = SEQLZ_BLOCK_SIZE / 8 * 7;
-    unsigned int at = 0, seed = 1, k, n;
-
-    memset(p, 0, SEQLZ_BLOCK_SIZE);
-    while (at < end) {
-        seed = seed * 1103515245U + 12345U;
-        n = 2 + (seed >> 16) % 8;
-        for (k = 0; k < n && at < end; k++) {
-            seed = seed * 1103515245U + 12345U;
-            p[at++] = (u8) "etaoinshrdlu"[(seed >> 16) % 12];
-        }
-        if (at < end)
-            p[at++] = ' ';
-    }
 }
 
 /* "name":[n bytes as numbers], for the JSON the programs print */

@@ -1,0 +1,11 @@
+<figure class="hbars">
+<p>Memory for the same pages, lower is better</p>
+<ul>
+<li class="plain"><span><code>lz4</code> itself</span><div><i style="width:82.1%"></i><b>34.5%</b></div></li>
+<li class="plain"><span>better copies, written in <code>lz4</code>'s bytes</span><div><i style="width:73.1%"></i><b>30.7%</b></div></li>
+<li><span>the same copies, in bits</span><div><i style="width:61.4%"></i><b>25.8%</b></div></li>
+<li><span>and the same distance again is free</span><div><i style="width:59.8%"></i><b>25.1%</b></div></li>
+<li><span>and short codes for the new bytes</span><div><i style="width:56.2%"></i><b>23.6%</b></div></li>
+</ul>
+<figcaption>In % of the pages, for the zram pages of a desktop. The better copies are those of <code>lz4hc</code>. The rows in bits are calculated, with ideal codes, so they are a bit optimistic.</figcaption>
+</figure>

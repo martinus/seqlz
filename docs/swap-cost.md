@@ -160,7 +160,7 @@ seqlz had three levels until 1st January 2027, and older entries name them: `seq
 
 The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, in two minutes on 32 threads. On 31st December
 that was worth another 0.5% to 1.6%. Try it last, and measure the change without new tables first: they need a large set of training pages, and those must not be the ones you measure with.
-[format.md](format.md) is the format, [the book](https://martin.ankerl.com/seqlz/) explains every line of `src/`.
+[format.md](format.md) is the format, [How seqlz works](https://martin.ankerl.com/seqlz/) explains the code.
 
 ## Where the formula comes from
 

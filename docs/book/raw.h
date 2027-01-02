@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * raw.h: a page's block with raw literals, for the programs of facts/ and anim/. seqlz_compress() codes
+ * raw.h: a page's block with raw literals, for facts.c and the programs of anim/. seqlz_compress() codes
  * the literals where that pays and has no switch for it, so raw_block() writes the other block from the
  * same sequences with the encoder's own functions: a valid one, the decoder reads it back here.
  */
@@ -30,39 +30,6 @@ static inline unsigned int block_seqs(const u8* page, struct seqlz_sequence* seq
         return n;
     seq[0] = (struct seqlz_sequence){.literals = SEQLZ_BLOCK_SIZE};
     return 1;
-}
-
-/*
- * The literals of the page's block, and the bytes that their deltas are to, as the encoder hands them to
- * seqlz_code_literals(): a delta is lits[k] ^ refs[k]. Both have SEQLZ_BLOCK_SIZE bytes; returns how many
- * literals there are.
- */
-static inline unsigned int block_literals(const u8* page, u8* lits, u8* refs) {
-    static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    static u8 dst[SEQLZ_COMPRESS_BOUND];
-    unsigned int n = block_seqs(page, seq), i, n_lit;
-    struct seqlz_encoder e;
-    const u8* in = page;
-
-    encoder_init(&e, page, dst);
-    for (i = 0; i < n; i++) {
-        encode_seq(&e, in, seq[i].literals, seq[i].match, seq[i].offset);
-        in += seq[i].literals + seq[i].match;
-    }
-    n_lit = (unsigned int)(e.lit - (dst + SEQLZ_HEADER));
-    if (n_lit > ENC_REF_MAX)
-        exit(1);
-    memcpy(lits, dst + SEQLZ_HEADER, n_lit);
-    memcpy(refs, dst + SEQLZ_HEADER + ENC_REF_AT, n_lit);
-    return n_lit;
-}
-
-/* the bits of a length value: its symbol's code and the extra bits */
-static inline unsigned int value_bits(unsigned int v) {
-    unsigned int extra, len, s = seqlz_len_symbol(v, &extra);
-
-    enc_code(seqlz_tables.enc.value[s], &len);
-    return len + extra;
 }
 
 /* the page's block with raw literals at dst, SEQLZ_COMPRESS_BOUND bytes; returns its length */

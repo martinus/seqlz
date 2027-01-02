@@ -10,8 +10,8 @@ The numbers against zram's codecs, on the kernel VM, the Mi 9T and the Pixel 9a,
 
 ## How it works, in short
 
-[The README, How it works](../README.md#how-it-works), and the book,
-[seqlz, line by line](https://martin.ankerl.com/seqlz/), for every detail.
+[The README, How it works](../README.md#how-it-works), and in
+pictures: [seqlz in 10 minutes](https://martin.ankerl.com/seqlz/).
 
 ## Level 3: zstd 3's memory in less than half its time
 
@@ -25,11 +25,10 @@ The numbers: [why.md, What it buys](why.md#3-what-it-buys).
 
 ## The choices, with their numbers
 
-The book's chapter [Why seqlz is shaped this way](https://martin.ankerl.com/seqlz/#ch-decisions): each choice
-against its alternative, with what it was measured at.
+[What was tried and dropped](https://martin.ankerl.com/seqlz/dropped.html), and all of it with its numbers:
+[explored-designs.md](explored-designs.md).
 
 ## The sequences of 30th September
 
-The counts of offsets, literal and match lengths with today's classes are in the book's
-[format chapter](https://martin.ankerl.com/seqlz/#ch-format); the ones of 30th September in
+The counts of offsets, literal and match lengths of 30th September are in
 [explored-designs.md](explored-designs.md).

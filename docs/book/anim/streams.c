@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * streams.c: the data of the animation "streams" in chapter 13. Compresses chapter 16's page with
+ * streams.c: the data of the animation "streams" of new-bytes.md. Compresses slab_page() with
  * coded literals and prints, as JSON, its literals in page order with the code length each has in the
  * page's literal table, the stream sizes of the header, and what the last step of seqlz_decode_literals()
  * decodes behind the literals. Fails if anything disagrees with seqlz_decompress().
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "pages.h"
@@ -67,7 +66,7 @@ int main(void) {
         if ((d & 63U) != len || d >> 8 != k)
             return fail("decode and enc disagree");
     }
-    printf("{\"set\":%u,\"rounds\":%u,\"lit\":[", set, LIT_ROUNDS);
+    printf("{\"rounds\":%u,\"lit\":[", LIT_ROUNDS);
     for (k = 0; k < n_lit; k++)
         printf("%s%u", k ? "," : "", scratch[k]);
     printf("],\"len\":[");

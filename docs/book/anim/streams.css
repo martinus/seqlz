@@ -11,7 +11,6 @@
 .an-stage .st-seg { fill: var(--sheet); stroke: var(--muted); stroke-width: 0.5; }
 .an-stage .st-done { fill: var(--accent); fill-opacity: 0.3; stroke: var(--muted); stroke-width: 0.5; }
 .an-stage .st-hide { opacity: 0; }
-.an-stage .st-junk { fill: var(--warn); stroke: var(--mark); stroke-dasharray: 2 2; }
 .an-stage .st-win { fill: none; stroke: var(--mark); stroke-width: 1.5; }
 .an-stage .st-cur { stroke: var(--ink); stroke-width: 2; }
 .an-stage .st-bar { fill: none; stroke: var(--muted); }

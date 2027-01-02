@@ -1,4 +1,2 @@
-seqlz-line-by-line.html
-seqlz-line-by-line.standalone.html
-node_modules/
-annotated/*.html
+_site/
+__pycache__/

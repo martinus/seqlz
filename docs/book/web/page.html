@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITLE}} - seqlz</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 3.875 60 60'%3E%3Cpath fill='%238e44ad' d='M47.29 15.12A0.8 0.8 0 0 0 47.93 14.81L55.33 5.16A0.8 0.8 0 0 0 54.69 3.88L19.62 3.88A0.8 0.8 0 0 0 18.98 4.19L3.79 24.01A0.8 0.8 0 0 0 3.79 24.99L18.98 44.81A0.8 0.8 0 0 0 19.62 45.12L36.98 45.12A0.8 0.8 0 0 0 37.61 44.81L41.31 39.99A0.8 0.8 0 0 0 41.31 39.01L37.61 34.19A0.8 0.8 0 0 0 36.98 33.88L24.78 33.88L17.59 24.5L24.78 15.12Z'/%3E%3Cpath fill='%23ff8a3d' d='M16.71 48.88A0.8 0.8 0 0 0 16.07 49.19L8.67 58.84A0.8 0.8 0 0 0 9.31 60.12L44.38 60.12A0.8 0.8 0 0 0 45.02 59.81L60.21 39.99A0.8 0.8 0 0 0 60.21 39.01L45.02 19.19A0.8 0.8 0 0 0 44.38 18.88L27.02 18.88A0.8 0.8 0 0 0 26.39 19.19L22.69 24.01A0.8 0.8 0 0 0 22.69 24.99L26.39 29.81A0.8 0.8 0 0 0 27.02 30.12L39.22 30.12L46.41 39.5L39.22 48.88Z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..100,500..800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="{{UP}}book.css">
+{{CSS}}
+<noscript><style>main noscript p { max-width: var(--col); margin-inline: auto; } figure.anim, figure.stepper, .search, .themebtn, .cmbtn { display: none; }</style></noscript>
+<script>try { var t = localStorage.getItem('book-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+</head>
+<body class="{{KIND}}" data-up="{{UP}}">
+<header class="top">
+  <a class="name" href="{{UP}}index.html">seqlz</a>
+  <nav aria-label="Book"><a href="{{UP}}index.html" data-k="start">10 minutes</a><a href="{{UP}}index.html#topics" data-k="topic">Topics</a><a href="{{UP}}index.html#code" data-k="code">Code</a></nav>
+  <div class="search" role="search"><input type="search" id="q" placeholder="Search" aria-label="Search the book" autocomplete="off" aria-controls="hits"><kbd>/</kbd><ul id="hits" hidden></ul></div>
+  <button type="button" class="icon themebtn" aria-label="Light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+</header>
+<main>
+{{BODY}}
+<footer>The code is at commit {{COMMIT}}, <a href="https://github.com/martinus/seqlz">github.com/martinus/seqlz</a></footer>
+</main>
+{{JS}}
+<script src="{{UP}}search.js"></script>
+<script src="{{UP}}book.js"></script>
+</body>
+</html>

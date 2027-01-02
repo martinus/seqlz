@@ -5,8 +5,8 @@ seqlz compresses one block, for zram a memory page, into one compressed block. T
 decoder can be written from it alone, and it says which compressed blocks are valid. It describes the
 format for blocks of 4 and of 16 KiB.
 Sentences marked *Why:* explain a choice and are not part of the format; the measurements behind them are in
-[explored-designs.md](explored-designs.md). How seqlz works, for a reader new to compression, is
-in the book [seqlz, line by line](https://martin.ankerl.com/seqlz/), the result and the numbers in
+[explored-designs.md](explored-designs.md). For a reader new to compression there is
+[How seqlz works](https://martin.ankerl.com/seqlz/), the result and the numbers in
 [why.md](why.md).
 
 `tools/seqlz-ref/seqlz_ref.py` and `tools/seqlz-ref/seqlz_ref.c` are decoders written from this

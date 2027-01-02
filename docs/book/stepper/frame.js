@@ -1,20 +1,15 @@
 /*
  * The frame both step-throughs share, stepper.js for seqlz_decompress() and match.js for
  * seqlz_match_block(): the controls and the arrow keys, the page buttons, the comments button, the code
- * pane that keeps the current line a third down, the redraw in the other theme, and the links to the
- * same sequence of chapter 16's page in the other figures. A view, made by makeView(ctx), does the rest:
+ * pane that keeps the current line a third down, and the redraw in the other theme. A view, made by makeView(ctx), does the rest:
  *
  *   load(id)       -> { steps, groups }: the steps of page id, and the first step of each group (a
  *                     sequence), for the sequence buttons and shift + arrow
  *   line(k)        -> the line of src/ that step k stands in front of
  *   draw(k)        draws its panes for step k, from nothing or over what is there
  *   say(k), pos(k) -> the sentence of step k, and the text after the slider
- *   seq(k)         -> the sequence of chapter 16's page that step k shows, or null
- *   stepOfSeq(seq) -> the step to show for that sequence
- *   linkLabel      -> how the other figures name this one
  */
 (function () {
-  if (window.BookStepper) return;
   var calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   var U = {
@@ -65,7 +60,7 @@
   };
 
   function start(fig, makeView) {
-    var data = JSON.parse(document.getElementById((fig.getAttribute('data-src') || fig.id) + '-data').textContent);
+    var data = JSON.parse(document.getElementById(fig.id + '-data').textContent);
     var rows = {}, stmt = {}, tops = {};
     fig.querySelectorAll('.st-code .line').forEach(function (r) {
       var n = r.querySelector('.ln').getAttribute('data-n');
@@ -81,9 +76,7 @@
       if (!(n in tops)) tops[n] = rows[n].offsetTop;
       U.scrollBox(codeBox, tops[n] - codeBox.clientHeight / 3);
     }
-    // a step-through in a closed panel had no layout; the panel sends resize when it opens
     window.addEventListener('resize', function () { tops = {}; if (cur) go(i); });
-    document.addEventListener('book-size', function () { tops = {}; });
 
     function load(id) {
       var r = view.load(id);
@@ -101,7 +94,6 @@
       view.draw(i);
       scrub.value = i;
       posEl.textContent = view.pos(i);
-      if (window.BookLinks) window.BookLinks.show(fig.id, cur.id === 'slab' ? view.seq(i) : null);
     }
     // to the start of the next group, or of this one or the one before
     function groupStep(dir) {
@@ -113,6 +105,7 @@
     function play(on) {
       if (timer) { clearInterval(timer); timer = null; }
       fig.classList.toggle('playing', on);
+      fig.querySelector('.st-say').setAttribute('aria-live', on ? 'off' : 'polite');
       if (on) {
         if (i >= cur.n - 1) go(0);
         timer = setInterval(function () { if (i >= cur.n - 1) play(false); else go(i + 1); }, 420);
@@ -143,18 +136,13 @@
     });
     scrub.addEventListener('input', function () { play(false); go(+scrub.value); });
     fig.addEventListener('keydown', function (ev) {
-      if (ev.target === scrub) return;
+      if (ev.target === scrub || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       if (ev.key === 'ArrowRight') { play(false); ev.shiftKey ? groupStep(1) : go(i + 1); ev.preventDefault(); }
       if (ev.key === 'ArrowLeft') { play(false); ev.shiftKey ? groupStep(-1) : go(i - 1); ev.preventDefault(); }
     });
     // colours follow the theme
     document.addEventListener('book-theme', function () { setTimeout(function () { go(i); }, 0); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { go(i); });
-    if (window.BookLinks) window.BookLinks.add(fig.id, view.linkLabel, fig, function (seq) {
-      play(false);
-      if (cur.id !== 'slab') load('slab');
-      go(view.stepOfSeq(seq));
-    });
     load(fig.querySelector('.st-pages button').getAttribute('data-page'));
   }
 

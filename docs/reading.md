@@ -2,8 +2,8 @@
 
 The codec is about 2600 lines, and the decoder is the part that has to be safe for any input. So read
 it in five passes, each one a piece that can be judged by itself, and the decoder before the
-compressor. The book, [seqlz, line by line](https://martin.ankerl.com/seqlz/), explains every line
-when the reason for one is not obvious; it describes the code of the commit it names, the code on
+compressor. [How seqlz works](https://martin.ankerl.com/seqlz/) is the introduction, and it has the code
+with a note next to each block; it describes the code of the commit it names, the code on
 `main` may be a bit newer.
 
 ## Before the code
@@ -77,6 +77,7 @@ harness's glue, `seqlz_lengths.h` is a generated table.
   the comments as they would be sent. [`tools/kernel-port/check.sh`](../tools/kernel-port/check.sh) builds and checks it the same way.
 - **Notes, not edits.** For each finding the file and line, and whether it is a bug, a question or a
   matter of style. A list like that is easy to turn into fixes, one commit each.
-- **Why it is like that.** Before calling a line odd: the book has its reason, and
+- **Why it is like that.** Before calling a line odd: the comment or the [note next to
+  it](https://martin.ankerl.com/seqlz/index.html#code) may have its reason, and
   [explored-designs.md](explored-designs.md) has the measurement behind most choices, also the ones
   that were tried and not kept.

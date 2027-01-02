@@ -136,10 +136,9 @@ jobs:
       - run: tools/seqlz-ref/check.sh
       - run: tools/check-links.py
 
-  # The book docs/book/ from the code of its commit, "src" in book.json, not from src/ as it is: --check
-  # fails on a line of src/ in no listing and on a link to an id the page does not have, and the C
-  # programs of its figures check themselves against that commit's codec.
-  # The page it builds goes to GitHub Pages from main, see the job pages.
+  # The book docs/book/ from the code of its commit, "src" in book.json, not from src/ as it is. The build
+  # fails on a link that goes nowhere and on a line of the code in no block.
+  # The pages it builds go to GitHub Pages from main, see the job pages.
   book:
     runs-on: ubuntu-latest
     steps:
@@ -149,18 +148,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
       - run: pip install markdown pygments
-      - run: cd docs/book && npm ci
-      - run: python3 docs/book/build.py --check --site _site
+      - run: python3 docs/book/build.py _site
       - run: python3 docs/book/lint.py
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
-  # The book's page on GitHub Pages, from main only. Not in ci-ok: it publishes, it checks nothing.
+  # The book on GitHub Pages, from main only. Not in ci-ok: it publishes, it checks nothing.
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: book

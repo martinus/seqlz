@@ -9,50 +9,7 @@
  * step k from nothing or over what is there; it must give the same picture for k whatever came before.
  */
 (function () {
-  if (window.BookAnim) return;
-
-  /*
-   * The same sequence of chapter 16's page in every figure that shows it: a figure adds itself with
-   * BookLinks.add(id, label, fig, go), where go(seq) jumps it to sequence seq (0-based), and calls
-   * BookLinks.show(id, seq) whenever its step shows a sequence of that page, or null. Under its
-   * sentence it then gets links to the same sequence in the other figures.
-   */
-  var links = [], shown = {};
-  window.BookLinks = {
-    add: function (id, label, fig, go) {
-      links.push({ id: id, label: label, fig: fig, go: go });
-      links.sort(function (a, b) { return a.fig.compareDocumentPosition(b.fig) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
-      Object.keys(shown).forEach(function (k) { window.BookLinks.show(k, shown[k]); });
-    },
-    show: function (id, seq) {
-      shown[id] = seq;
-      var me = links.filter(function (l) { return l.id === id; })[0];
-      if (!me) return;
-      var box = me.fig.querySelector('.xlinks');
-      if (!box) {
-        box = el('p', 'xlinks');
-        var say = me.fig.querySelector('.an-say, .st-say');
-        say.parentNode.insertBefore(box, say.nextSibling);
-      }
-      box.textContent = '';
-      var others = links.filter(function (l) { return l.id !== id; });
-      if (seq == null || !others.length) { box.hidden = true; return; }
-      box.hidden = false;
-      el('span', 'xl-head', 'Sequence ' + (seq + 1) + ' of chapter {{chapter:ch-trace}}\u2019s page:', box);
-      others.forEach(function (l) {
-        var a = el('a', null, l.label, box);
-        a.href = '#' + l.fig.id;
-        a.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          l.go(seq);
-          l.fig.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
-          l.fig.focus({ preventScroll: true });
-        });
-      });
-    }
-  };
   var defs = {};
-  var calm = matchMedia('(prefers-reduced-motion: reduce)');
   var NARROW = 600;
   var NS = 'http://www.w3.org/2000/svg';
 
@@ -82,8 +39,7 @@
 
   function start(fig) {
     var name = fig.getAttribute('data-anim');
-    // a second copy of a figure reads the first one's data
-    var dataEl = document.getElementById((fig.getAttribute('data-src') || fig.id) + '-data');
+    var dataEl = document.getElementById(fig.id + '-data');
     var bar = fig.querySelector('.an-bar'), sayEl = fig.querySelector('.an-say'), stage = fig.querySelector('.an-stage');
     // the step buttons last, at the right edge: a right hand that taps them does not cover the stage
     var scrub = el('input', 'an-scrub', null, bar);
@@ -100,12 +56,6 @@
       plural: function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); },
       data: dataEl ? JSON.parse(dataEl.textContent) : null,
       say: function (t) { sayEl.textContent = t; },
-      // an element that stays from step to step, so that CSS transitions move it
-      keyed: function (parent, key, make) {
-        var e = parent.querySelector('[data-key="' + key + '"]');
-        if (!e) { e = make(); e.setAttribute('data-key', key); parent.appendChild(e); }
-        return e;
-      },
       // extra controls of an animation go into the bar, e.g. a choice of input
       bar: bar,
       // see the head of this file; set again below, once the animation said how wide it is
@@ -121,13 +71,11 @@
       scrub.max = n() - 1; scrub.value = i;
       pos.textContent = 'step ' + (i + 1) + ' of ' + n();
       a.draw(i);
-      if (a.link) window.BookLinks.show(fig.id, a.link.seqAt(i));
     }
-    // an animation of chapter 16's page sequence by sequence: { label, seqAt(k), stepOf(seq) }
-    if (a.link) window.BookLinks.add(fig.id, a.link.label, fig, function (seq) { play(false); go(a.link.stepOf(seq)); });
     function play(on) {
       if (timer) { clearInterval(timer); timer = null; }
       fig.classList.toggle('playing', on);
+      sayEl.setAttribute('aria-live', on ? 'off' : 'polite'); // a sentence a second is too much to read aloud
       if (on) {
         if (i >= n() - 1) go(0);
         timer = setInterval(function () { if (i >= n() - 1) play(false); else go(i + 1); }, a.interval || 900);
@@ -144,21 +92,19 @@
     });
     scrub.addEventListener('input', function () { play(false); go(+scrub.value); });
     fig.addEventListener('keydown', function (ev) {
-      if (ev.target === scrub || ev.target.tagName === 'SELECT') return;
+      if (ev.target === scrub || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       if (ev.key === 'ArrowRight') { play(false); go(i + 1); ev.preventDefault(); }
       if (ev.key === 'ArrowLeft') { play(false); go(i - 1); ev.preventDefault(); }
     });
     // a change of input from the animation's own controls: steps may change
-    ctx.restart = function () { play(false); go(0); };
-    ctx.go = function (k) { play(false); go(k); };
-    document.addEventListener('book-theme', function () { setTimeout(function () { go(i); }, 0); });
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { go(i); });
+    ctx.restart = function () { play(false); go(n() - 1); };
     // the other layout when the stage gets narrower or wider than the wide layout, e.g. a phone turned
     if (window.ResizeObserver) new ResizeObserver(function () {
       var nw = stage.clientWidth < wide;
       if (nw !== ctx.narrow) { ctx.narrow = nw; fig.classList.toggle('narrow', nw); go(i); }
     }).observe(stage);
-    go(0);
+    // the finished picture first; play starts at the beginning
+    go(n() - 1);
   }
 
   window.BookAnim = {

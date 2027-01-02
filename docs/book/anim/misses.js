@@ -1,5 +1,5 @@
 /*
- * A model of 8 table lookups that miss the cache, about 100 ns each (chapter 3), with 20 ns of work
+ * A model of 8 table lookups that miss the cache, about 100 ns each, with 20 ns of work
  * after each that needs the lookup's entry. Three ways: an in-order core that stops at each miss, an
  * out-of-order core whose window holds the work of 3 lookups, and all 8 lines prefetched first. One
  * step is 20 ns.
