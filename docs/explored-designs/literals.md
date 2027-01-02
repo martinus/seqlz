@@ -1635,3 +1635,21 @@ What it would simplify is small: about 10 lines of the decoder and 5 of the comp
 means raw, keeps the branch and adds a byte to each raw page, so it gains nothing either.
 
 Not measured: zram in the phone's own kernel, and the kernel VM. The swap cost above is from the cycles of the codec alone.
+
+## Deltas only where they save more than 12 bytes: no better at 20 to 100 bytes, not kept
+
+Status: not kept, 2027-01-02. Now: current.
+
+*The literals are coded as deltas where that saves 12 bytes more than coding them as they are (`LIT_DELTA_SAVES`). Undoing them takes time, so would a higher threshold be better for the PC? No: only 4% to 8% of the PC's pages have deltas, so there is almost
+nothing to save, and on phone pages the bytes lost cost more than the time. 12 stays.* Code: `LIT_DELTA_SAVES` in `src/seqlz_compress_literals.c`.
+
+20 000 pages per set for the sizes, zsmalloc's rounding to 16 bytes included. Times in userspace with the kernel's flags, gcc 16, Ryzen 9 7950X, 4000 pages, the best of 9 rounds in one process, as a share of the 13.5 µs that a read and a write take in the VM:
+
+| threshold | p3: bytes | read + write | swap cost | zram0: bytes | read + write | swap cost |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 28 | +0.12% | -0.15% | +0.1% | +0.09% | -0.1% | +0.1% |
+| 60 | +0.46% | -0.5% | +0.4% | +0.23% | -0.2% | +0.3% |
+| 100 | +1.02% | -1.1% | +0.9% | +0.31% | -0.4% | +0.3% |
+| no deltas at all | +10.7% | -2.6% | +19% | +1.15% | -0.6% | +1.7% |
+
+Not measured: the kernel VM, the phone, thresholds below 12. Cold reads are not in these times.
