@@ -18,6 +18,6 @@ Facts for it, 2 January 2027:
 - Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188
   KiB.
 - Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP, 2
-  boots, preempt=full and lazy, 45 minutes each: 98.6 million pages
-  swapped out and 98.1 million in, 145 million compared, none different,
+  boots, preempt=full and lazy, 45 minutes each: 73.3 million pages
+  swapped out and 72.8 million in, 105 million compared, none different,
   no report.
