@@ -8,7 +8,7 @@ this one job. It gets close to the small ones in size and stays close to the fas
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 340" role="img" aria-label="Memory per page in percent of its size against the time per page written, for lz4, lzo-rle, the three levels of seqlz and zstd 3. seqlz-1 to seqlz-3 lie a little to the right of lz4 and far below it; zstd 3 is as low as seqlz-3 and twice as far to the right.">
+<svg viewBox="0 0 720 340" role="img" aria-label="Memory per page in percent of its size against the time per page written, for lz4, lzo-rle, seqlz and zstd 3. seqlz lies a little to the right of lz4 and far below it; zstd 3 is as low as seqlz and twice as far to the right.">
   <g class="mut" fill="none" stroke="currentColor" stroke-width="0.6">
     <line x1="70" y1="227.5" x2="690" y2="227.5"/><line x1="70" y1="165" x2="690" y2="165"/>
     <line x1="70" y1="102.5" x2="690" y2="102.5"/><line x1="70" y1="40" x2="690" y2="40"/>
@@ -27,25 +27,23 @@ this one job. It gets close to the small ones in size and stays close to the fas
     <text x="70" y="26">memory per page, % of its size</text>
   </g>
   <g fill="currentColor">
-    <circle cx="336.6" cy="61.9" r="4.5"/><circle cx="340" cy="71.9" r="4.5"/><circle cx="636.1" cy="131.9" r="4.5"/>
+    <circle cx="338.3" cy="61.9" r="4.5"/><circle cx="341.7" cy="71.9" r="4.5"/><circle cx="639.8" cy="131.9" r="4.5"/>
   </g>
   <g class="acc" fill="currentColor">
-    <circle cx="344.8" cy="108.1" r="5.5"/><circle cx="360.3" cy="125" r="5.5"/><circle cx="394.1" cy="133.8" r="5.5"/>
+    <circle cx="357.1" cy="130.6" r="5.5"/>
   </g>
   <g font-size="12" class="halo">
-    <text x="327" y="62" text-anchor="end">lz4</text><text x="350" y="76">lzo-rle</text>
-    <text x="335" y="112" text-anchor="end">seqlz-1</text><text x="350" y="144" text-anchor="end">seqlz-2</text>
-    <text x="404" y="138">seqlz-3</text><text x="636" y="152" text-anchor="middle">zstd 3</text>
+    <text x="329" y="62" text-anchor="end">lz4</text><text x="352" y="76">lzo-rle</text>
+    <text x="368" y="135">seqlz</text><text x="640" y="152" text-anchor="middle">zstd 3</text>
   </g>
 </svg>
 </div>
-<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 22nd December 2026 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus the reads that follow it; <a href="#ch-zram--score">chapter 1</a> has the definition.</figcaption>
+<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 1st January 2027 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus the reads that follow it; <a href="#ch-zram--score">chapter 1</a> has the definition.</figcaption>
 </figure>
 
-seqlz has three **levels**, called `seqlz-1` to `seqlz-3`, and each one spends a little more time to make
-the page smaller. They all write the same format, and one decoder reads them all. The price of the smaller
-pages is that reading one back takes longer than with `lz4`, and a program is waiting for it. How much
-longer, and when it is worth it, is a question that this book comes back to several times.
+The price of the smaller pages is that reading one back takes longer than with `lz4`, and a program is
+waiting for it. How much longer, and when it is worth it, is a question that this book comes back to
+several times.
 
 All of it is {{ch00.src_lines|grp}} lines of C. This book goes through every one of them. It does not repeat what the C and its comments already say. It is about what they
 leave out: which problem a piece of code solves, why the obvious solution was not good enough, and what
@@ -67,13 +65,13 @@ sentence, and each step after it solves a problem that the step before left.
 3. **How a sequence is written down decides the size.** `lz4` spends 3 bytes or more on each one. seqlz
    puts the number of new bytes, the length of the copy and the kind of distance into one symbol, a
    **token**, and gives frequent tokens short codes. An average sequence takes less than 2 bytes then. And because it is one symbol, the decoder needs only one table lookup per sequence. Small and fast go together here,
-   which is why the whole codec is built around it. This is level 1.
-4. **The new bytes are now the largest part.** Level 2 gives those short codes too. That normally
+   which is why the whole codec is built around it.
+4. **The new bytes are now the largest part.** They get short codes too, on the pages where it pays. That normally
    makes a decoder slow, as each code has to be decoded before the next one can start. So the bytes are
    dealt to **8 streams**, and the CPU works on all 8 at the same time.
-5. **One set of codes does not fit every page.** Level 2 picks one of 8 trained tables for each page.
-   Level 3 can afford a table made for this one page, and it can store the bytes as differences to earlier
-   bytes, which are often small numbers.
+5. **One set of codes does not fit every page.** For each page the compressor picks the best of 8
+   trained tables. And it can store the new bytes combined with bytes from a few positions before. Two
+   pointers that stand next to each other have most of their bytes in common, so what is left is mostly zeros.
 6. **The decoder trusts nothing.** It runs in the kernel, and a page can be damaged in memory. Whatever
    bytes it gets, it stays inside its buffers and it stops. Every shortcut that makes it fast has to
    keep that promise, and a good part of the book is about how.
@@ -90,16 +88,15 @@ for each other, and not by how many lines it has.
 - **Part I, before the code**, explains the problem and the solution without the code:
   [what zram wants](#ch-zram), [how compression works](#ch-compression), [what makes a CPU
   wait](#ch-cpu), and [the format](#ch-format), which is where the first three meet.
-- **Parts II, III and IV are the code**, one part per level. Part II is level 1, a complete codec of its
-  own. Parts III and IV show only what a level adds. In each part the files of `src/` stand as they
-  are, with a note next to each block, and buttons under a note open the details.
-- **Part V** follows [one page through all of it](#ch-trace), and then asks for each big decision
+- **Part II is the code.** The files of `src/` stand there as they are, with a note next to each block,
+  and buttons under a note open the details.
+- **Part III** follows [one page through all of it](#ch-trace), and then asks for each big decision
   [what else would have been possible](#ch-decisions).
 
 There are three good ways to read it:
 
 - **To understand the design**, read Part I, [the map](#map) and [chapter 6](#ch-decisions).
-- **To understand the code**, read Part I and then the code parts in order. The
+- **To understand the code**, read Part I and then Part II in order. The
   [trace](#ch-trace) helps when you want to see real bytes.
 - **To review the code**, start at [the map](#map), and look at
   [the decoder's safety](#ch-decode--safety) first. [The glossary](#glossary) has every term.
