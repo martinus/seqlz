@@ -6,7 +6,7 @@ roughly what each part does, here you can see how they work together.
 
 The sequences, the bits and the sizes come from a small program that calls the real code. It is [at the
 end](#ch-trace--program), so you can change the page and watch what happens. Other parts of the book
-use the same page: [the matcher finds the sequences](#stepper-match), [the cache lines the decoder
+use the same page: [the whole page in one animation](#anim-squeeze), [the matcher finds the sequences](#stepper-match), [the cache lines the decoder
 touches](#anim-lines), and [the decoder reads them](#stepper-decode).
 
 ## The page {#ch-trace--page}

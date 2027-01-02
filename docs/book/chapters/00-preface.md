@@ -76,6 +76,13 @@ sentence, and each step after it solves a problem that the step before left.
    bytes it gets, it stays inside its buffers and it stops. Every shortcut that makes it fast has to
    keep that promise, and a good part of the book is about how.
 
+Here is step 2 on a whole page, with the sequences that the real compressor finds:
+
+@anim squeeze wide The page of [chapter {{chapter:ch-trace}}](#ch-trace), one sequence per step, and the block that is written for it, drawn to the same scale.
+
+Only {{slab.lits}} of the 4096 bytes are new, all others are copied. Most of the new ones are in the text, which has few
+repeats, and there the short codes of step 4 help.
+
 ## Who this is for {#preface--who}
 
 You know C or C++ well. The book does not explain the language. You need not know anything about the
