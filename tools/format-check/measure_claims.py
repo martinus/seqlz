@@ -22,6 +22,15 @@ from seqlz_ref import OFFSET_SCALE, Bits, P, offset_bits
 
 TABLES = seqlz_ref.load_tables()
 OFFSET_BITS = offset_bits(P)
+TOK_LENGTHS = seqlz_ref.load_lengths()["TOK"]
+
+
+def shortest_class(off, last):
+    """class 0 for the last offset, else the class with the fewest offset bits that holds off"""
+    if off == last:
+        return 0
+    holds = [k for k in range(1, 6) if off % OFFSET_SCALE[k] == 0 and off // OFFSET_SCALE[k] < 1 << OFFSET_BITS[k]]
+    return min(holds, key=lambda k: OFFSET_BITS[k])
 
 
 def count(block):
@@ -81,6 +90,7 @@ def count(block):
         t = bits.symbol(tok_codes)
         if t == 3072:
             t = bits.read(12)
+            c["C85 wrong"] += TOK_LENGTHS[t] != 0
         ll, mlf, cl = t & 15, (t >> 4) & 31, t >> 9
         off = bits.read(OFFSET_BITS[cl]) * OFFSET_SCALE[cl] if cl else last
         match_bits = bits.pos - at
@@ -90,6 +100,7 @@ def count(block):
         at = bits.pos
         ml = mlf + 4 if mlf < 31 else 35 + value()
         match_bits += bits.pos - at
+        c["C85 wrong"] += cl != shortest_class(off, last)
         last = off
         c["matches"] += 1
         c[f"class {cl}"] += 1
@@ -130,15 +141,16 @@ def main():
                 Path(name).unlink()
                 Path(name + ".seqlz").unlink()
     print(f"{t['blocks']} blocks, {t['coded']} with coded literals")
-    print(f"  N2: w is {t['bits_spare'] / t['coded']:.2f} bits more on average than the largest stream needs")
-    print(f"  C41: a match of 4 bytes {t['match_4_bits'] / t['match_4']:.1f} bits of token, offset and length, "
+    print(f"  C20: w is {t['bits_spare'] / t['coded']:.2f} bits more on average than the largest stream needs")
+    print(f"  C49: a match of 4 bytes {t['match_4_bits'] / t['match_4']:.1f} bits of token, offset and length, "
           f"a literal {t['literal_bits'] / t['literals']:.2f} bits")
     explicit = t["matches"] - t["class 0"]
     offsets = sorted(((v, int(key[7:])) for key, v in t.items() if key.startswith("offset ")), reverse=True)
-    print(f"  C45: the repeat offset {t['class 0'] / t['matches']:.1%} of the matches; of the others "
+    print(f"  C53: the repeat offset {t['class 0'] / t['matches']:.1%} of the matches; of the others "
           + ", ".join(f"{o} {v / explicit:.1%}" for v, o in offsets[:4]))
-    print(f"  C56: {t['delta_zero'] / t['delta_literals']:.1%} of the literals as deltas are 0, "
+    print(f"  C72: {t['delta_zero'] / t['delta_literals']:.1%} of the literals as deltas are 0, "
           f"{t['delta_zero_without'] / t['delta_literals']:.1%} would be without")
+    print(f"  C85: {t['C85 wrong']} of {t['matches']} tokens with a longer class than needed, or escaped with a code")
 
 
 if __name__ == "__main__":

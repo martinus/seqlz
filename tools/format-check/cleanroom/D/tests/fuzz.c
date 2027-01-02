@@ -1,21 +1,24 @@
-/* libFuzzer target: any input must return 0 or -1, with no sanitizer finding. */
-#include "../src/cr_decode.h"
+/* libFuzzer: cr_decode() and ref_decode() have to agree on any input. */
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
-int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+#include "../src/cr_decode.h"
+#include "ref.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *d, size_t len)
 {
-    unsigned char out[CR_BLOCK];
-    int r = cr_decode(data, size, out);
-    if (r != 0 && r != -1)
-        abort();
-    if (r == 0) {
-        /* make MSan look at every byte of a valid block's output */
-        unsigned x = 0;
-        for (int i = 0; i < CR_BLOCK; i++)
-            x += out[i];
-        if (x == 0xffffffffu)
+    static int ready;
+    if (!ready)
+        ref_init(), ready = 1;
+    for (unsigned p = 12; p <= 14; p += 2) {
+        size_t size = (size_t)1 << p;
+        unsigned char *a = malloc(size), *b = malloc(size);
+        int r = cr_decode(d, len, a, p);
+        if (r != ref_decode(d, len, b, p) || (r == 0 && memcmp(a, b, size)))
             abort();
+        free(a);
+        free(b);
     }
     return 0;
 }

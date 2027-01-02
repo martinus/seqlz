@@ -1,0 +1,14 @@
+  Bash: cd /room; cat BRIEF.md; ls -la
+  Bash: cd /room; cat format.md; ls -la tables; sha256sum tables/*; gcc --version; which clang python3
+  Bash: cd /room; python3 -I - <<'E' from collections import Counter def d(n,b): c=Counter(b);print(n,len(b),sorted(c.items()),"kraft",sum(2.0**-l*k for l,k in c.items() if l)) d("TOK",open("tables/TOK.bin","
+  Bash: cd /room; cat > QUESTIONS.md <<'E' # Questions about format.md Every place where I had to choose between two readings, or where format.md does not say whether a block is valid. Numbered in the order t
+  Bash: cd /room; python3 -I - <<'E' out=["/* The code lengths of tables/{TOK,VAL,LIT}.bin, in symbol order. cr-test compares them with the files. */", "#ifndef CR_TABLES_H","#define CR_TABLES_H",""] for n,s 
+  Bash: cd /room; cat > cr_check.h <<'E' /* A strict decoder, bit by bit as format.md says it, that also counts what a block uses. It shares only * the tables with the writer. */ #ifndef CR_CHECK_H #define CR
+  Bash: paste <(cut -c1-90 /tmp/s12 | awk '{print $0}') /dev/null | awk '{print $1,$(NF-1),$NF}' | paste -sd'|' | fold -w 3000; echo; awk '{print $1,$(NF-1),$NF}' /tmp/s14 | paste -sd'|'; tail -15 /tmp/s12; t
+  Bash: cd /room; python3 -I - <<'E' s=open("cr_write.c").read() def r(a,b): global s assert s.count(a)==1,a; s=s.replace(a,b) r("MINIMAL, EXTREME, MIXED,","MINIMAL, EXTREME, TINY, MIXED,") r(""" ll = pick_ex
+  Bash: cd /room; python3 -I - <<'E' s=open("cr-test.c").read() def r(a,b): global s assert s.count(a)==1,a; s=s.replace(a,b) r(''' invalid("bits needed past the end of B", z2, 8); ''',''' invalid("too many l
+  Bash: cd /room; python3 -I - <<'E' def sub(f,prs): s=open(f).read() for a,b in prs: assert s.count(a)==1,a; s=s.replace(a,b) open(f,"w").write(s) sub("cr_write.h",[("uses about 90 KiB of stack.","uses about
+  Bash: cd /room; sed -i 's/CR_SET_OFFSET, size - 4)/CR_SET_OFFSET, size - 8)/' cr-gen.c && make cr-gen || exit 1 D=$(cat /tmp/crgen-dir) (time ./cr-gen 12 1 100000 $D/12 >counts-12.txt) 2>/tmp/e12 & a=$! (ti
+  Bash: cd /room; python3 -I - <<'E' s=open("FEATURES.md").read() a="then `pick` of the symbols with that length; a field" assert a in s s=s.replace(a,"then `pick` of the symbols with that length (the escape 
+12 tool calls, 0 marked
+result: 13 turns, 13.1 min, 1.8345086 USD

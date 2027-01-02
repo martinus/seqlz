@@ -29,28 +29,28 @@ MUTANTS = [
      "\tif (n_lit > SEQLZ_BLOCK_SIZE + 1U)\n\t\treturn -EINVAL;"),
     ("raw literals one byte past len", "R3", D,
      "if (SEQLZ_HEADER + n_lit > src_len)", "if (SEQLZ_HEADER + n_lit > src_len + 1U)"),
-    ("an escaped token of 3072", "R13", D,
+    ("an escaped token of 3072", "R7", D,
      "if (idx >= SEQLZ_TOKEN_SYMBOLS)", "if (idx > SEQLZ_TOKEN_SYMBOLS)"),
-    ("fast path: an offset of |out| + 1", "R15", D,
+    ("fast path: an offset of |out| + 1", "R11", D,
      "if ((unsigned long)d - off < (unsigned long)dst ||", "if ((unsigned long)d - off + 1U < (unsigned long)dst ||"),
-    ("fast path: an offset of 0", "R14", D,
+    ("fast path: an offset of 0", "R10", D,
      "\t\tif (!off)\n\t\t\treturn false;\n", ""),
-    ("one literal more than are left", "R17", D,
+    ("one literal more than are left", "R8", D,
      "nl > (unsigned int)(lit_end - lit) ||", "nl > (unsigned int)(lit_end - lit) + 1U ||"),
-    ("literals one past the block's end", "R18", D,
+    ("literals one past the block's end", "R9", D,
      "\t\t    nl > (unsigned int)(d_end - d))", "\t\t    nl > (unsigned int)(d_end - d) + 1U)"),
-    ("slow path: an offset of |out| + 1", "R15", D,
+    ("slow path: an offset of |out| + 1", "R11", D,
      "\t\tif (off - 1U >= (unsigned long)(d - (u8 *)dst) ||",
      "\t\tif (off - 1U > (unsigned long)(d - (u8 *)dst) ||"),
-    ("a match one past the block's end", "R16", D,
+    ("a match one past the block's end", "R12", D,
      "\t\t    len > (unsigned int)(d_end - d))", "\t\t    len > (unsigned int)(d_end - d) + 1U)"),
-    ("8 to 15 bits left at the end", "R12", D,
+    ("8 to 15 bits left at the end", "R14", D,
      "if ((unsigned int)br->count >= 8U || br->p != br->end ||",
      "if ((br->count >= 16 || br->count < 0) || br->p != br->end ||"),
-    ("bits needed past the end of B", "R11", D,
+    ("bits needed past the end of B", "R13", D,
      "if ((unsigned int)br->count >= 8U || br->p != br->end ||",
      "if ((br->count >= 8 && br->count < 64) || br->p != br->end ||"),
-    ("the padding of B not checked", "R12b", D,
+    ("the padding of B not checked", "R15", D,
      "(br->end[-1] & ((1U << br->count) - 1U)))", "(br->end[-1] & ((1U << br->count) - 1U) & 0U))"),
     ("the last offset starts at 0", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 0;"),
     ("the last offset starts at 2", "Offsets", D, "end_gap, last = 1;", "end_gap, last = 2;"),
@@ -64,18 +64,18 @@ MUTANTS = [
     ("a delta's distance always 8", "deltas", F, "far = !(last & 7U);", "far = 0U & last;"),
     ("8 deltas added, not exclusive or", "deltas", D,
      "get_unaligned_le64(src) ^ get_unaligned_le64(p - dist)", "get_unaligned_le64(src) + get_unaligned_le64(p - dist)"),
-    ("a block of 16 bytes with coded literals", "R4, R5", L,
+    ("a block of 16 bytes with coded literals", "R4", L,
      "src_len < SEQLZ_LIT_BLOCK_MIN)", "src_len + 1U < SEQLZ_LIT_BLOCK_MIN)"),
-    ("a byte 2 of 16", "R7", L, "\tif (set >= SEQLZ_LIT_SETS)", "\tif (set >= SEQLZ_LIT_SETS && set != 16U)"),
+    ("a byte 2 of 16", "R5", L, "\tif (set >= SEQLZ_LIT_SETS)", "\tif (set >= SEQLZ_LIT_SETS && set != 16U)"),
     ("w from n + 8", "Layout", L, "width = seqlz_size_bits(n_lit);", "width = seqlz_size_bits(n_lit + 8U);"),
-    ("the streams one byte past len", "R9", L,
+    ("the streams one byte past len", "R6", L,
      "sz > (size_t)(end - start[i]))", "sz > (size_t)(end - start[i]) + 1U)"),
     ("literal j read from stream j + 1", "Coded literals", L,
      "\t\tb[i] = 1;\n\t\tstart[i + 1] = start[i] + sz;\n\t}\n",
      "\t\tb[i] = 1;\n\t\tstart[i + 1] = start[i] + sz;\n\t}\n\tfor (i = 0; i < SEQLZ_LIT_STREAMS; i++)\n\t\tip[i] = start[(i + 1U) & 7U];\n"),
-    ("a stream's codes 8 bits short of its end", "R19, R21", L,
+    ("a stream's codes 8 bits short of its end", "R17, R19", L,
      "return left >= 0 && left <= 7 &&", "return left >= 0 && left <= 8 &&"),
-    ("a stream's padding not checked", "R20", L,
+    ("a stream's padding not checked", "R18", L,
      "(left == 0 || !(end[-1] & ((1U << left) - 1U)));", "(left == 0 || 1);"),
     ("n > BLOCK not checked again in the literals", "R2, equivalent", L,
      "\tif (n_lit > SEQLZ_BLOCK_SIZE || src_len", "\tif (src_len"),
@@ -165,11 +165,13 @@ def main():
     parser.add_argument("work")
     parser.add_argument("pages", nargs="+")
     parser.add_argument("--only", default="", help="the mutants whose name holds this text")
+    parser.add_argument("--part", default="0/1", metavar="K/N", help="only every Nth mutant from K on, to run N parts at once")
     parser.add_argument("--fuzz", type=int, default=0, metavar="SECONDS",
                         help="for each mutant the checks do not find, diff and gen with ASan and UBSan this long")
     args = parser.parse_args()
     copy = Copy(Path(args.work).resolve(), [str(Path(p).resolve()) for p in args.pages], args.fuzz)
-    mutants = [m for m in MUTANTS if args.only in m[0]]
+    k, n = map(int, args.part.split("/"))
+    mutants = [m for m in MUTANTS if args.only in m[0]][k::n]
     survived = 0
     for name, rule, file, old, new in mutants:
         path = copy.src / file

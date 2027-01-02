@@ -13,8 +13,8 @@ cr=tools/format-check/cleanroom
 # shellcheck disable=SC2086
 {
     $CC $CFLAGS -std=c11 -Dcr_decode=cr_decode_d -c "$cr/D/src/cr_decode.c" -o "$WORK/cleanroom_d.o"
-    $CC $CFLAGS -std=c11 -Dcr_decode=cr_decode_r -c "$cr/R/seqlz.c" -o "$WORK/cleanroom_r.o"
-    $CC $CFLAGS -std=c11 -c "$cr/W/cr.c" -o "$WORK/cleanroom_w.o"
+    $CC $CFLAGS -std=c11 -Dcr_decode=cr_decode_r -c "$cr/R/cr_decode.c" -o "$WORK/cleanroom_r.o"
+    $CC $CFLAGS -std=c11 -c "$cr/W/cr_write.c" -o "$WORK/cleanroom_w.o"
 }
 decoders="-Itools/seqlz-ref tools/seqlz-ref/seqlz_ref.c $WORK/cleanroom_d.o $WORK/cleanroom_r.o"
 for t in decode roundtrip diff encode gen; do
@@ -45,5 +45,5 @@ cp "$OUT/seqlz_decode_fuzz_seed_corpus.zip" "$OUT/seqlz_diff_fuzz_seed_corpus.zi
 printf '[libfuzzer]\nmax_len = 8192\n' > "$OUT/seqlz_decode_fuzz.options"
 printf '[libfuzzer]\nmax_len = 8192\n' > "$OUT/seqlz_diff_fuzz.options"
 printf '[libfuzzer]\nmax_len = 4097\n' > "$OUT/seqlz_roundtrip_fuzz.options"
-# the choices of a writer, as fuzz/afl.sh gives them
+# the block size and the choices of a writer, as fuzz/afl.sh gives them
 printf '[libfuzzer]\nmax_len = 4096\n' > "$OUT/seqlz_gen_fuzz.options"

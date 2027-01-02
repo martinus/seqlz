@@ -5,22 +5,30 @@
  * format leaves open, also the ones seqlz_compress() never makes, and writes a valid block and the page it
  * decodes to. Every decoder of decoders.h must decode the block to that page. Then the last three bytes
  * of the input damage the block at one place, a bit flipped or a cut, and the decoders must agree on it.
+ * The first byte picks the block size, 16 KiB for one input in 4, as seqlz_decompress() does 4 KiB only.
  * A difference is a bug in W, in a decoder, or a place where docs/format.md is not clear: W read it too.
  */
-#include "cr.h"
+#include "cr_write.h"
 #include "decoders.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    static unsigned char dst[CR_MAX_BLOCK], page[SEQLZ_BLOCK_SIZE];
+    /* two blocks are enough for any choices, see cr_write.h */
+    static unsigned char dst[2U << SEQLZ_MAX_BLOCK_BITS], page[1U << SEQLZ_MAX_BLOCK_BITS];
+    unsigned int p;
     size_t len, at;
 
+    if (!size)
+        return 0;
     decoders_init();
-    len = cr_write(data, size, dst, sizeof dst, page);
+    p = data[0] & 3U ? SEQLZ_BLOCK_BITS : SEQLZ_MAX_BLOCK_BITS;
+    data++;
+    size--;
+    len = cr_write(data, size, dst, (size_t)2 << p, page, p);
     if (!len)
         abort();
-    if (!decoders_agree(dst, len, page))
+    if (!decoders_agree_on(dst, len, page, p))
         abort();
     if (size < 3)
         return 0;
@@ -30,7 +38,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         dst[at] ^= (unsigned char)(1U << (data[size - 1] & 7U));
     else
         len = at;
-    if (!decoders_agree(dst, len, NULL))
+    if (!decoders_agree_on(dst, len, NULL, p))
         abort();
     return 0;
 }

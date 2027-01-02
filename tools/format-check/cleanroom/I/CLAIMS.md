@@ -1,89 +1,146 @@
-# Claims in format.md that could be wrong
+# Numbers and statements in format.md that could be wrong
 
-Every number and statement that follows from the rules or the tables, *Why:* sentences included. The
-"Status here" column says what was checked for this list, using only `format.md` and the files in `tables/`.
-Those checks were by hand, `sha256sum`, and `od | sort | uniq -c` histograms of the table files. No code was
-written. "Open" means it needs a decoder, a corpus or the repository.
+Taken from format.md only; `tables/` was not opened and nothing was run. "l. 86" is a line of format.md.
 
-| ID | Section | Sentence quoted | How it could be checked | Status here |
-| --- | --- | --- | --- | --- |
-| C1 | intro | "level 2 codes them with one of 8 fixed tables" | `code` 0–7 are 8 fixed tables. `LIT` is 2048 bytes = 8 × 256. | Agrees (`tables/LIT.bin` is 2048 bytes). |
-| C2 | intro | "`seqlz-1`, `seqlz-2` and `seqlz-3` … are the same format … A decoder for one decodes all of them." | Decode the blocks of every level with one decoder. The layout has no level field. | Agrees with the layout. Running it is open. |
-| C3 | Block size | "`P` 12, `BLOCK` 4096" | `2^12 = 4096`. | Agrees. |
-| C4 | Block size | "`LEN_SYMBOLS` 24, `12 + P`" | `12 + 12 = 24`. Symbols 0–15 plus 16 to `11+P` = 23 is 24 symbols. `LL.bin` and `ML.bin` have 24 bytes. | Agrees. |
-| C5 | Layout | "Its highest bit, `h & 0x8000` (bit 7 of byte 1)" | Little-endian 16-bit: bit 15 is bit 7 of the high byte, byte 1. | Agrees. |
-| C6 | Layout | "15 bits could count up to 32767" | `2^15 - 1`. | Agrees. |
-| C7 | Layout | Offsets in the coded table: `3`, `3 + e`, `3 + w + e`, `3 + w + e + d`, `3 + w + e + d + Σs` | Add up the sizes row by row: 2 + 1 + `e` + `w` + `d` + Σs. | Agrees. |
-| C8 | Layout | "8 sizes of `w` bits fill exactly `w` bytes" | `8w` bits = `w` bytes. | Agrees. |
-| C9 | Layout | "`w` is 5 to 12, `S` has 40 to 96 bits" | `5 + (0..7)`, `8·5 = 40`, `8·12 = 96`. | Agrees. |
-| C10 | Layout, *Why:* | "a stream holds at most every 8th literal, of at most 10 bits, so at most `BLOCK * 10 / 64` bytes, 640 in a 4 KiB block" | 4096 / 8 = 512 literals × 10 bits = 5120 bits = 640 bytes = 4096·10/64. "at most 10 bits" needs every fixed literal table's longest code to be ≤ 10 (C24) and the own table's `l ≤ 10` (stated). | Agrees: LIT tables longest 10, own `l` 1–10. |
-| C11 | Layout, *Why:* | "the largest stream of most blocks is below 128 bytes" | Count `max s[j]` over the coded blocks of a corpus. | Open (corpus). |
-| C12 | Layout, *Why:* | "so 7 bits each do" | `2^7 - 1 = 127` holds sizes below 128. | Agrees. |
-| C13 | Layout, *Why:* | "2 bytes each made blocks about 5 bytes larger on average" | 8 × 2 = 16 bytes instead of `w` bytes (≥ 5) saves 16 − `w` per coded block. With mostly `w ≈ 7` that is about 9 bytes per coded block, so "about 5 on average" holds only if it is averaged over all blocks, raw-literal ones included (about half coded). Measure in explored-designs.md. | Plausible only with that reading. Open (measurement). |
-| C14 | Layout | "so `start[0] = 3 + w + e + d`" | From the formula, with an empty sum. | Agrees. |
-| C15 | Layout, *Why:* | "8 streams are 8 chains, which a CPU works on side by side" | Benchmark a decoder with 1 vs 8 streams. | Open (performance). |
-| C16 | Layout | "`len < 3`, which leaves no byte 2" | Byte 2 exists only for `len ≥ 3`. | Agrees. |
-| C17 | Layout | "`code` 0 to 7 is fixed literal table `code`, the 256 code lengths at bytes `256 * code` to `256 * code + 255` of `LIT`" | `LIT.bin` = 8 × 256 bytes. Each 256-byte slice is a complete table (C20). | Agrees: each slice has Kraft sum 1. |
-| C18 | Prefix codes | "with the three symbols A, B, C and the codes `0`, `10`, `11`, the bits `0 11 10` are A C B" | Decode by hand. | Agrees. |
-| C19 | Prefix codes | "the lengths A 1, B 2, C 2 give A the number 0, B 2 and C 3" and "as in deflate (RFC 1951, section 3.2.2)" | `count[1]=1`, `count[2]=2`, `first[1]=0`, `first[2]=(0+1)·2=2`. Compare steps 1–4 with RFC 1951 3.2.2 (`code = (code + bl_count[bits-1]) << 1`). | Agrees. |
-| C20 | Prefix codes | "Every table is **complete** … `2^-l` summed over all codes is exactly 1." | Kraft sum of `TOK`, `LL`, `ML`, each of the 8 `LIT` tables and `OWN`. | **Agrees for all 12.** TOK, in units of `2^-11`: 3·128+3·64+5·32+16·16+26·8+57·4+89·2+442 = 2048. LL: 4/8+3/16+6/32+7/64+4/256 = 1. ML: 1/4+2/8+3/16+4/32+10/64+4/128 = 1. OWN: 2/4+2/8+2/16+2/32+1/64+2/128+8/256 = 1. LIT 0–7, each 1024 in units of `2^-10`. |
-| C21 | Prefix codes | "Then every long enough string of bits starts with exactly one code, and a decoder never meets bits that are no code." | Follows from prefix-free + Kraft = 1, given at least 2 codes (true for every table). | Agrees. |
-| C22 | The tables | "a block cannot say that it uses others" | No field in the layout names a table set. | Agrees. |
-| C23 | The tables | "`TOK` 3073 symbols, longest code 11 bits" | File size, max byte. Also 3073 = 3072 tokens + escape (Tokens). | Agrees: 3073 bytes, max 11. |
-| C24 | The tables | "`LL` 24 / 8 bits; `ML` 24 / 7 bits; literal tables 256 each / 10 bits; `OWN` 19 / 8 bits" | File sizes and max byte of each. `OWN` 19 = 10 length symbols + 9 run symbols (own-table section). | Agrees: LL max 8, ML max 7, every LIT table max 10, OWN max 8. |
-| C25 | The tables | Kernel copy table = this file's table | Compare the two tables row by row. | Agrees (only the header path differs). |
-| C26 | The tables | SHA-256 of `TOK`, `LL`, `ML`, `LIT`, `OWN` | `sha256sum` of the length bytes in symbol order (LIT: tables 0–7 one after the other). | **Agrees for all 5** with `tables/*.bin`. |
-| C27 | Where the tables come from | "1 091 983 pages", "each literal table's over 10 590 pages or more", "200 000 pages of its zram dump", "three sessions" | Sums in `bench/seqlz_counts.txt`. These do not follow from the rules; listed for completeness. | Open (repository). |
-| C28 | Where the tables come from | "`gen-seqlz-lengths.py` turns the counts into the tables … `check.sh` checks … byte for byte"; "`seqlz-train --from-counts` … gives the same tables" | Run the generator on the counts and compare with `tables/*.bin` / the hashes. | Open (repository). |
-| C29 | Bitstream | "bit `i` of `B` is bit `7 - (i mod 8)` of byte `i div 8`, as in the literal streams" | Compare with Coded literals ("bit `i` of stream `j` is bit `7 - (i mod 8)` …") and the own table. | Agrees: same order in all three. |
-| C30 | Bitstream, *Why:* | "in a table indexed by them each code's entries are one range … read the other way round, the entries of a code are spread over the whole table" | MSB-first codes: a code `c` of length `l` covers indices `[c·2^(L-l), (c+1)·2^(L-l))`. LSB-first: indices `≡ rev(c) mod 2^l`, every `2^l`-th entry. | Agrees (by reasoning). "fewer cache lines" is open (performance). |
-| C31 | Bitstream, *Why:* | "this is what tells a damaged block from a valid one, at one compare per block" | The end check is one compare of position + padding. It cannot catch all damage. Fuzz: fraction of random damage still valid. | Open. "tells a damaged block from a valid one" is too strong: damage that yields another valid block passes. |
-| C32 | Bitstream | "A decoder may read zeros past the end … the result is the same as checking at every read." | Argue: any use of a zero past the end is invalid by R11 at the end. Reading zeros cannot make an invalid block valid. A decoder that stops early on a different rule still says invalid. Termination: ≤ 1025 sequences (C47), own table ≤ 257 symbols (C57), streams by count. Fuzz both strategies. | Agrees by reasoning. Fuzzing is open. |
-| C33 | Length values | "A length value is a number from 0 up to `2^P - 1`" | Largest: symbol 23 (`b = 11`): `2^11 + 2^11 - 1 = 4095`. | Agrees. |
-| C34 | Length values | "The symbols 16 to `11 + P` stand for the ranges `[2^b, 2^(b+1))` with `b = s - 12`, i.e. 16 to 31, 32 to 63, and so on" | `s = 16 → b = 4 → [16, 32)`, `s = 17 → [32, 64)`, `s = 23 → [2048, 4096)`. Contiguous with 0–15. | Agrees. |
-| C35 | Length values | "E.g. 100 is in `[64, 128)`, so `b = 6`, the symbol is 18, and `read(6)` gives `100 - 64 = 36`" | 6 + 12 = 18, 100 − 64 = 36 < 64. | Agrees. |
-| C36 | Length values, *Why:* | "the largest value a block needs is `ll - 15` of `BLOCK - 4` literals before a block's only match, `BLOCK - 19`, so a symbol for `[2^P, 2^(P+1))` would never be sent" | `ll ≤ BLOCK - 4` (a match of ≥ 4 must follow): 4092 − 15 = 4077 = BLOCK − 19 < 4096. Also check `ML`: largest `ml` = BLOCK − 1 (n ≥ 1), value 4095 − 35 = 4060 < 4096. | Agrees (ML also fits). |
-| C37 | Tokens | "`ll` 0 to 15 … `mlf` 0 to 31 … `c` the class of the offset, 0 to 5" | For token 0–3071: `&15`, `(>>4)&31`, `>>9` = 0–5 (3071 >> 9 = 5). | Agrees. |
-| C38 | Tokens | "That is 16 * 32 * 6 = 3072 tokens." | Arithmetic. Bits 0–3, 4–8, 9–11 of a 12-bit number. | Agrees. |
-| C39 | Tokens | "the escape: it is followed by the token's number in 12 bits" | `2^12 = 4096 ≥ 3072`. Values 3072–4095 invalid (R13). | Agrees. |
-| C40 | Tokens, *Why:* | "there are only 2048 codes of 11 bits, fewer than the 3072 tokens, and most tokens are rare, so only the frequent ones have a code" | A complete code with longest 11 bits has at most `2^11` codes. Count of non-zero lengths in TOK. | Agrees: 641 symbols have a code (640 tokens + escape), 2432 have none. "rare" is open (counts). |
-| C41 | Tokens, *Why:* | "shorter matches cost more bits than the literals they replace" | Ambiguous as a statement. Compare token code lengths for small `mlf` with the literal bits they replace, on a corpus. | Open. |
-| C42 | Offsets | Table "offsets it can send": class 1 → 2; class 2 → 1 to 255; class 3 → 1 to `BLOCK - 1`; class 4 → 8 to 248; class 5 → 8 to 2040 | `read(1)·2 ∈ {0,2}`, `read(8) ≤ 255`, `read(12) ≤ 4095`, `31·8 = 248`, `255·8 = 2040`, 0 removed (R14). | Agrees. |
-| C43 | Offsets | "Class 1 stores the offset divided by 2, classes 4 and 5 divided by 8." | From the table. | Agrees. |
-| C44 | Offsets | "an offset of 0, which classes 1 to 5 give for offset bits of 0" | Each formula is 0 for bits 0. Class 0 can't give 0, since `last ≥ 1`. | Agrees. |
-| C45 | Offsets, *Why:* | "small offsets are frequent, and so are multiples of 8 … they get classes with fewer bits. Offset 2 … is the most frequent of all and gets a class of its own." | Class bits: 1, 8, 5, 8 vs 12. Offset frequency from the counts / corpus. Note that class 1's single bit carries no information in a valid block (it must be 1, I5), so "a class of its own" costs 1 wasted bit. | Bit counts agree. Frequencies are open. |
-| C46 | Decoding | "with `off = 1` and `ml = 10` it repeats the last byte 10 times"; "A block copy like `memcpy` gives other bytes when `off < ml`" | Trace the byte loop. | Agrees. |
-| C47 | Decoding | "a decoder stops after at most `BLOCK / 4 + 1` sequences, also on blocks that are not valid" | Every sequence that passes its checks and is not the last writes ≥ 4 bytes, so ≤ 1024 of them. Then one more sequence (last or failing): 1025. | Agrees. For valid blocks the bound is 1024 (I11). |
-| C48 | Decoding | "once the literals left are as many as the bytes the block still needs, no match can follow: the literals left are the last sequence" | See RULES I1/I2: a further match would leave more literals than bytes. | Agrees. |
-| C49 | Decoding | "a block of literals only has `n = BLOCK` and no bits in `B`" | Stop condition at once ⇔ `n = BLOCK`; R12 then forces `|B| = 0`. | Agrees. |
-| C50 | Decoding, *Why:* | "a token for the last sequence would only say what the decoder knows already, in about 1.2 bytes per block" | Average extra bits of a final token on a corpus. | Open (measurement). |
-| C51 | Decoding | "a valid block has `n >= 1`, because the first match needs a byte before it, and the first match's offset is at most that sequence's `ll`" | `|out| = ll` before the first match, `off ≥ 1`. The `n = BLOCK` block has no match, but `n ≥ 1` holds anyway. | Agrees. The full range is narrower: `n ∈ [1, 4092] ∪ {4096}` (RULES I1). |
-| C52 | Coded literals | "Stream `j` holds literal `j`, `j + 8`, … below `n`"; "which are streams `n` to 7 when `n < 8`" | `j < n` ⇔ stream `j` is not empty. | Agrees. |
-| C53 | Coded literals | "A decoder may read past the end of a stream, the next stream's bytes or zeros, if it checks these rules; the result is the same." | The rules fix where each stream's codes end, so the bytes after do not matter. Fuzz. | Agrees by reasoning. |
-| C54 | Literals as deltas | "`x = 4` for `last` 1 or 2, 6 for `last = 3`, else `last`" | Smallest multiple ≥ 4: 1→4, 2→4, 3→6, `last ≥ 4` → `last`. | Agrees. |
-| C55 | Literals as deltas, *Why:* | "With `x` at least 4, the bytes a word of 4 adds are all written before it, and a decoder can add 4 bytes at a time." | For literals at `p..p+3`, the bytes `p+i-x ≤ p-1`. Note: this holds only within one `copy` that has ≥ 4 literals left; a word of 4 across a sequence boundary is not written as literals. | Agrees. |
-| C56 | Literals as deltas, *Why:* | "memory pages are full of 4- and 8-byte fields … As deltas, such literals are many zeros and few other values, which the literal tables code in fewer bits." | Corpus. Tables: byte 0 has a short code in tables 1 and 4 (2 bits) and table 6 (3 bits), which fits "many zeros". Table 7's one 2-bit code is for another byte. | Tables partly fit. Open (corpus). |
-| C57 | A block's own literal table | "symbol `l - 1`, for `l` from 1 to 10 … symbol `9 + k`, for `k` from 1 to 9" | Symbols 0–9 and 10–18 = 19 = `OWN` size. `k = 9` gives runs 256–511. | Agrees. |
-| C58 | A block's own literal table | "`k = 1` is one byte value, `read(0)` is 0" | `2^0 + 0 = 1`. | Agrees. |
-| C59 | A block's own literal table | "Each symbol is for at least one byte value, so a table has at most 256 symbols, and a 257th always makes the block invalid: the list always ends." | After 256 symbols every byte value 0–255 is taken. A 257th length symbol is above 255 (R8b), a run is past 255 (R8c). | Agrees. |
-| C60 | A block's own literal table | "Bits past `len` are read as 0" (with "the list always ends") | Zeros as `OWN`: the first code of the shortest length is symbol 8 (length 2, code `00`), i.e. `l = 9`. 256 × `2^-9` = 1/2 < 1, so the list then ends by R8b. | Agrees: it ends, invalid. |
-| C61 | A block's own literal table | "Symbol 18 (`k = 9`), a run of 256 byte values or more, is in no valid block: a complete table has at least two byte values with a code." | One code gives at most `2^-1`. A run ≥ 256 leaves no byte value. | Agrees. |
-| C62 | A block's own literal table, *Why:* | "the long lengths, which most bytes of a block's own table have, get the shortest codes in `OWN`" | OWN: symbols 8, 9 (`l` 9, 10) have 2 bits, 6, 7 (`l` 7, 8) 3 bits, 5 (`l` 6) and 10 (run of 1) 4 bits. The "most bytes" part comes from the counts. | Table part agrees. Open (counts). |
-| C63 | A block's own literal table, *Why:* | "A table takes 0.4 to 0.5 bytes per byte value with a code, 40 to 100 bytes on most blocks that have one." | Corpus. Consistency: this means about 80–250 coded byte values. The shortest `OWN` code is 2 bits = 0.25 bytes per coded value, so 0.4–0.5 is possible. | Open (corpus). Consistent. |
-| C64 | Example | "The 9 bytes `02 00 61 62 23 f2 ff fb 60` are a 4 KiB block of `ab` 2048 times" | Decode by hand (below). | **Agrees.** |
-| C65 | Example | "`02 00`: `h = 2`, raw literals, `n = 2`; then the literals `61 62`, `a` and `b`." | ASCII. | Agrees. |
-| C66 | Example | "`B` is `23 f2 ff fb 60`, 40 bits" | 5 bytes. | Agrees. |
-| C67 | Example | "`0010` \| `symbol(TOK)` = 3072" | TOK has no codes of length 1–3, so `first[4] = 0`. Length 4 has 3 symbols. 3072 is the highest-numbered of them, so it gets number 2 = `0010`. | Agrees (`TOK[3072] = 4`, histogram: none shorter than 4, three of 4). |
-| C68 | Example | "`001111110010` \| `read(12)` = 1010 \| `ll = 2`, `mlf = 31`, class 1"; "the escape: the token has no code of its own" | `0x3F2 = 1010`; `1010 & 15 = 2`, `(1010 >> 4) & 31 = 31`, `1010 >> 9 = 1`. `TOK[1010] = 0`. | Agrees. |
-| C69 | Example | "`1` \| `read(1)` = 1 \| `off = 1 * 2 = 2`" and "`a b` appended" | Bit 16 is the top bit of `ff`. `off = 2 ≤ |out| = 2`. The bit comes before the ML symbol, as in Decoding. | Agrees. |
-| C70 | Example | "`1111111` \| `symbol(ML)` = 23, `b = 11`" | ML is complete with longest 7. Symbol 23 is the highest-numbered of the length-7 symbols {14, 15, 22, 23}, so its code is all ones. `23 − 12 = 11`. | Agrees. |
-| C71 | Example | "`11111011011` \| `read(11)` = 2011 \| `ml = 35 + 2^11 + 2011 = 4094`" | Bits 24–34: `fb` + top 3 bits of `60` (`011`) = `0x7DB` = 2011. 35 + 2048 + 2011 = 4094. 2 + 4094 = 4096. | Agrees. |
-| C72 | Example | "0 literals left for 0 bytes of the block: the last sequence, the end"; "`00000` the rest of the last byte" | Bits used: 4+12+1+7+11 = 35. Bits 35–39 of `60` are 0. | Agrees. |
-| C73 | What the compressor writes | "`m` is not the size of the header" | Coded header is `3 + w + e` ≥ 8 bytes, ≠ 35, ≠ 19 in general. | Agrees. |
-| C74 | What the compressor writes | "the smallest `w` that holds every `s[j]`, at least 5" | Consistent with `w` 5–12 and `s[j] ≤ 640` (≤ 10 bits). | Agrees. |
-| C75 | What the compressor writes | "Its code lengths are close to a Huffman code's, at most 10 bits" | Matches `l ≤ 10` of the own table. | Agrees. |
-| C76 | What the compressor writes | "adds 1 bit for the byte `dt` (its 8 bits scaled by 1/11 as the sums are, at least 1)" | 8/11 ≈ 0.73, rounded up to at least 1 → 1. | Agrees. |
-| C77 | What the compressor writes | "zram gives it two pages, which every block fits" | Bound the largest valid block: raw ≤ 2 + 4096. Coded ≤ 16 header bytes, own table ≤ ~260 bytes, streams ≤ 8·640 = 5120. Matches cost at most 28 bits (4-bit escape + 12 + 12 offset bits) per 4 bytes (7 bits/byte), a coded `LL` adds ≤ 19 bits per ≥ 15 literals. Every combination is far below 8192. | Agrees (by estimate). |
-| C78 | No version in the block | "The values of byte 2 with a code above 8, and the values of `dt` other than 1 to 3, are invalid now" | Layout rules R6, R7. Byte 2 with `t & 15 > 8` is 7 × 16 = 112 of 256 values. `dt` has 253 invalid values. | Agrees. |
-| C79 | How this file was checked | "1.7 billion inputs", "1.94 billion", "15 000 pages", "2088 of 16 KiB", "5.8 million blocks", dates | Logs of the fuzz runs. Do not follow from the rules; listed for completeness. | Open. |
-| C80 | Status / How this file was checked | "This is the format of 22nd October 2026" vs "Until 1st November 2026 this file also had blocks of 16 KiB" | The file was changed after 22nd October (16 KiB removed). Check that the 4 KiB rules did not change then, i.e. that "format of 22nd October" is still true. | Open (history). |
+The last column says how to check a claim and, where the file alone is enough, what came out by hand:
+
+- **holds**: follows from the rules, derived by hand.
+- **WRONG** / **loose**: does not follow as written / true, but not exact.
+- **tables**: needs the table files. **outside**: needs the source, the training data or a measurement.
+
+Found wrong or loose: **C14, C23, C35, C43, C50, C55, C59, C88**. Worth checking first of the open ones: **C18**.
+
+## The idea, Notation, Block size
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C1 | Status (l. 35) | "`src/` does blocks of 4 KiB only, with any page size, and the zram backend is for 4 KiB pages only." | outside: source |
+| C2 | Status (l. 36) | "Blocks of 16 KiB are read by the two reference decoders, and a prototype of the codec wrote and read them" | outside: give the reference decoders the 16 KiB example |
+| C3 | Status (l. 36, in the link) | "nothing lost at 4 KiB, 16 KiB 6 to 10% smaller than four blocks" (from the link's anchor) | outside: measurement |
+| C4 | The idea (l. 43) | "The last sequence has literals only, the ones left, and no bits" | holds: the stop comes before any read |
+| C5 | The idea (l. 46) | "*Why:* a block is too small to carry tables of its own." | outside: measure blocks with their own tables |
+| C6 | Notation (l. 57) | "`read(3)` of the bits 1, 1, 0 is the number 6" | holds: 4 + 2 + 0 |
+| C7 | Block size (l. 65) | "Both have the same layout and the same tables." | holds, no rule depends on the block size except through `BLOCK` and `P` |
+| C8 | Block size (l. 68) | "Two numbers in this document depend on it" | holds for the rules. Other numbers that differ come from these two (the largest `w`, the example) |
+| C9 | Block size (l. 72) | "`P` \| 12 \| 14 \| log2 of the block size", "`BLOCK` \| 4096 \| 16384" | holds: 2^12 = 4096, 2^14 = 16384 |
+| C10 | Block size (l. 75) | "tables trained on blocks of 16 KiB made those only 0.6% to 1.6% smaller" | outside: measurement |
+
+## Layout of a compressed block
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C11 | Layout (l. 84) | "15 bits could count up to 32767, but a block has at most `BLOCK` literals" | holds: 2^15 - 1 |
+| C12 | Layout (l. 86) | "So 16 KiB is the largest block size that this header can hold." | holds for powers of two: a block of 32 KiB of literals needs `n` = 32768, one more than fits. It follows from the 15 bits, not from the sentence before it about `n > BLOCK`, as "So" suggests |
+| C13 | Layout (l. 83) | "`h & 0x8000` (bit 7 of byte 1)" | holds: little endian, bit 15 |
+| C14 | Layout (l. 94, 104) | size of `B`: "up to `len`" | loose: as a size it is `len - 2 - n`, or `len - 3 - w - s[0] - ... - s[7]`. "up to `len`" is where it ends. See Q1 |
+| C15 | Layout (l. 109) | "A stream has at most every 8th literal, rounded up, of at most 10 bits each" | holds if C29 does: stream 0 has `(n + 7) div 8` literals, the others no more |
+| C16 | Layout (l. 110) | "`w` is the number of bits of the largest size that gives" | holds: the smallest `w` with `2^w > m` is the bit length of `m` |
+| C17 | Layout (l. 117) | "1000 literals are at most 125 per stream, `m = 157` bytes, `w = 8`"; "4096 literals has `m = 640`, `w = 10`, one of 16384 literals `m = 2560`, `w = 12`" | holds: 1257 div 8 = 157 < 256; 5127 div 8 = 640 < 1024; 20487 div 8 = 2560 < 4096; one bit less is too few each time |
+| C18 | Layout (l. 135) | "The compressor never writes one that short." | outside: source. By hand it depends on what "35 bytes less" counts. A block with `n >= 8` has 8 streams of at least 1 byte, and a 4 KiB block with so few literals needs 2 bytes or more of `B`. If the estimate counts byte 2, the sizes and whole stream bytes, then `n >= 47`, `w` = 4, and the shortest is 3 + 4 + 8 + 2 = 17, exactly the limit. If it counts only the bits of the codes, `n` = 40 with codes of 1 bit saves 35, and 3 + 3 + 8 + 2 = **16 would be possible**. And it is an estimate from every 7th literal, which "can be wrong". Look for an explicit check in the source, and for 1-bit codes in `LIT` |
+| C19 | Layout (l. 134) | "*Why 17:* a decoder can then load each size with a 4-byte load and no other check; with `w = 12` the last load ends at byte 17" | holds: `s[7]` starts at bit 84, byte 3 + 10 = 13, the load takes bytes 13 to 16. It ends before byte 17. Smaller `w` end earlier (`w` = 10: bytes 11 to 14), and a size never spans more than 4 bytes |
+| C20 | Layout (l. 118) | "the `w` that fits the sizes a block really has would be 0.6 bits less on average, so 0.6 bytes per block" | the step from bits to bytes holds: 8 sizes, 1 bit each, 1 byte. 0.6 itself: outside, measurement |
+| C21 | Layout (l. 122) | "8 sizes of `w` bits fill exactly `w` bytes" | holds: `8 * w` bits |
+| C22 | Layout (l. 127) | "so `start[0] = 3 + w`" | holds: an empty sum |
+| C23 | No version in the block (l. 468) | "The values of byte 2 above 15 are invalid now and free for a format that has to tell itself apart." | WRONG as written: only with coded literals. In a raw block byte 2 is the first literal, and any value is valid (A has `61`) |
+| C24 | Layout (l. 127) | "8 streams are 8 chains, which a CPU works on side by side" | outside: measure 1 stream against 8 |
+
+## Prefix codes and tables
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C25 | Prefix codes (l. 142) | "with the three symbols A, B, C and the codes `0`, `10`, `11`, the bits `0 11 10` are A C B" | holds |
+| C26 | Prefix codes (l. 156) | "the lengths A 1, B 2, C 2 give A the number 0, B 2 and C 3" | holds: `first[2] = (0 + 1) * 2 = 2` |
+| C27 | Prefix codes (l. 145) | "follow from the lengths, as in deflate (RFC 1951, section 3.2.2)" | compare with the RFC (not done, the brief excludes other texts). Within the file, "`count[0]` is taken as 0" has no effect: `first[l]` starts from `first[1] = 0` and uses `count[1]` and up |
+| C28 | Prefix codes (l. 159) | "Every table is **complete**: [...] `2^-l` summed over all codes is exactly 1." | tables: sum for `TOK`, `VAL` and each of the 8 literal tables |
+| C29 | The tables (l. 179) | "`TOK` \| 3073 \| 11 bits", "`VAL` \| 26 \| 8 bits", "literal tables 0 to 7 \| 256 each \| 10 bits" | tables: file sizes 3073, 26 and 2048, and the largest length in each. The symbol counts agree with the rules: 3072 tokens + escape; 16 + 10 value symbols |
+| C30 | Prefix codes (l. 160) | "Then every long enough string of bits starts with exactly one code, and a decoder never meets bits that are no code." | holds if C28 does. At the end of `B` or of a stream a code can be cut off: R13, R16 |
+| C31 | The tables (l. 185) | "with one each, blocks were 0.03% smaller, and a decoder has 512 bytes more of tables" | 0.03%: outside. 512 agrees with 2^8 entries of 2 bytes; check the entry size in the source |
+| C32 | The tables (l. 184) | "`VAL` codes the lengths `ll` and `ml` of a sequence when they are too large for a token." | holds, but it codes `ll - 15` and `ml - 35`, not the lengths themselves |
+| C33 | Where the tables come from (l. 223) | the three SHA-256 of `TOK`, `VAL`, `LIT` | tables: `sha256sum` of the three files |
+| C34 | Where the tables come from (l. 210) | "counted on 1 091 983 pages", "200 000 pages of its zram dump of 28th September 2026", "each literal table's over 11 727 pages or more" | outside: training data. No contradiction: 8 * 11 727 < 1 091 983 |
+| C35 | Where the tables come from (l. 212) | "The counts can't give those back: they are sums over all pages" | loose: a page can't be rebuilt from sums, but "over all pages" is true only for the tokens and value symbols; each literal table's counts cover only its own pages, as the same sentence goes on to say |
+| C36 | Where the tables come from (l. 204) | "turns the counts into the tables in `src/`, and `tools/seqlz-ref/check.sh` checks in CI that they are its output, byte for byte" | outside: run the generator, compare |
+
+## Bitstream, length values, tokens
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C37 | The bitstream (l. 255) | "the result is the same as checking at every read" | holds for valid or invalid: a block that needed such a bit fails at the end or before. Test: two decoders, one of each kind, on cut blocks |
+| C38 | The bitstream (l. 249) | "in a table indexed by them each code's entries are one range [...]; read the other way round, the entries of a code are spread over the whole table" | holds: a code of `l` bits is the top bits of `2^(max - l)` indexes in a row; in the other order they are `2^l` apart |
+| C39 | The bitstream (l. 253) | "fewer than 8 bits of `B` are left, all in its last byte" | holds, if `B` is not empty. See Q4 for an empty one |
+| C40 | Length values (l. 262) | "a number from 0 up to 16383" | holds: symbol 25 gives at most 2^13 + 8191 |
+| C41 | Length values (l. 271) | "The symbols 16 to 25 stand for the ranges `[2^b, 2^(b+1))` with `b = s - 12`, i.e. 16 to 31, 32 to 63, and so on up to 8192 to 16383" | holds: `b` from 4 to 13, no gap after value 15 |
+| C42 | Length values (l. 272) | "100 is in `[64, 128)`, so `b = 6`, the symbol is 18, and `read(6)` gives `100 - 64 = 36`" | holds |
+| C43 | The bitstream (l. 257) | "this is what tells a damaged block from a valid one, at one compare per block" | WRONG as a general statement: many damaged blocks stay valid, e.g. A with a literal changed, `61` -> `63`. It finds some of the damage. To check: flip each bit of many blocks and count how many still decode |
+| C44 | Length values (l. 273) | "The largest value a block needs is `ll - 15` of `BLOCK - 4` literals before a block's only match, `BLOCK - 19`." | holds: 4077 and 16365. For `ml` it is less: `BLOCK - 1 - 35` = `BLOCK - 36` |
+| C45 | Length values (l. 274) | "So the symbols 24 and 25, for 4096 and more, only occur in blocks of 16 KiB." | holds: 4077 < 4096. And both can occur in 16 KiB |
+| C46 | Length values (l. 276) | "the length they give is longer than the block, which makes it invalid" | holds: at least 15 + 4096 |
+| C47 | Tokens (l. 289) | "16 * 32 * 6 = 3072 tokens"; `c` is "0 to 5" | holds: 3071 >> 9 = 5; with the escape 3073 symbols |
+| C48 | Tokens (l. 294) | "*Why:* there are only 2048 codes of 11 bits, fewer than the 3072 tokens, and most tokens are rare, so only the frequent ones have a code." | 2^11 = 2048 holds. tables: count the lengths above 0 in `TOK`, it must be at most 2048, and the escape must have one |
+| C49 | Tokens (l. 291) | "matches of 3 bytes at the last offset would make a block about 1.5% smaller for 8% more sequences" | outside: measurement |
+
+## Offsets, decoding
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C50 | Offsets (l. 320, 324) | class 3: "1 to `BLOCK - 1`", with "The last column has the offsets of a valid block" | WRONG at the top end: a match has at least 4 bytes, so `\|out\| <= BLOCK - 4` when it starts, and `off <= \|out\|`. A valid block has at most `BLOCK - 4` (4092, 16380). `BLOCK - 1` is what the bits can send |
+| C51 | Offsets (l. 318) | class 1: "2"; class 2: "1 to 255"; class 4: "8 to 248, multiples of 8"; class 5: "8 to 2040, multiples of 8" | holds: 31 * 8 = 248, 255 * 8 = 2040, without 0. All fit in a 4 KiB block |
+| C52 | Offsets (l. 325) | "an offset of 0, which classes 1 to 5 give for offset bits of 0" | holds. Class 0 never gives 0: `last` starts as 1 and is only used again after R10 |
+| C53 | Offsets (l. 311) | "Offset 2, at which 16-bit values repeat, is with 8 the most frequent offset other than the last one" | outside: count the offsets on the training pages |
+| C54 | Decoding (l. 358) | "with `off = 1` and `ml = 10` it repeats the last byte 10 times" | holds |
+| C55 | Decoding (l. 358) | "A block copy like `memcpy` gives other bytes when `off < ml`." | loose: it can give other bytes. It need not, when the bytes in `out` are already there by chance or `memcpy` copies forward in small steps |
+| C56 | Decoding (l. 361) | "once the literals left are as many as the bytes the block still needs, no match can follow" | holds: a match of 4 or more would leave too little room for the literals (I4) |
+| C57 | Decoding (l. 364) | "a block of literals only has `n = BLOCK` and no bits in `B`" | holds: and with `n < BLOCK` there must be a match |
+| C58 | Decoding (l. 364) | "Every sequence before the last writes at least 4 bytes" | holds; the first one at least 5, it needs a literal |
+| C59 | Decoding (l. 365) | "a decoder stops after at most `BLOCK / 4 + 1` sequences, also on blocks that are not valid" | loose, by one: the first sequence writes at least 5 bytes, so at most `BLOCK / 4 - 1` complete sequences fit, and with the one after them it is `BLOCK / 4` (1024, 4096) |
+| C60 | Decoding (l. 366) | "a token for the last sequence would only say what the decoder knows already, in about 1.2 bytes per block" | first half holds. 1.2: outside, measurement |
+| C61 | Decoding (l. 369) | "a valid block has `n >= 1`, because the first match needs a byte before it" | holds: I1. A block of literals only has `n = BLOCK` |
+| C62 | Decoding (l. 370) | "the first match's offset is at most that sequence's `ll`" | holds: I2 |
+
+## Coded literals, deltas
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C63 | Coded literals (l. 381) | "`8 * s[j] - 8 < bits <= 8 * s[j]`: the codes end in the stream's last byte" | holds |
+| C64 | Coded literals (l. 384) | "has no literals, which are streams `n` to 7 when `n < 8`" | holds: stream `j` is empty exactly if `j >= n` |
+| C65 | Coded literals (l. 386) | "A decoder may read past the end of a stream, the next stream's bytes or zeros, if it checks these rules; the result is the same." | holds: if the codes pass the end, `bits > 8 * s[j]`, whatever was read there. Test with R16 |
+| C66 | Literals as deltas (l. 400) | "`copy(ll)` comes before `last = off`, so a sequence's literals use the offset of the sequence before" | holds from the pseudocode |
+| C67 | Literals as deltas (l. 401) | "the last sequence's literals the offset of the last match, 1 in a block without one" | holds |
+| C68 | Literals as deltas (l. 402) | "In a valid block `last` is never 0 and never more than `q`, or it is the 1 of the start, so the byte `x` before `p` is always there." | holds: `q >= 8`: `x` is 8 or `last`, both at most `q`. `q < 8`: deltas only from `p >= q + 16`, and `last <= q < 8` is no multiple of 8, so `x = 8` |
+| C69 | Literals as deltas (l. 411) | "With `x` at least 8, the bytes that 8 deltas are to are all written before them" | holds: `p + 7 - x < p` |
+| C70 | Literals as deltas (l. 412) | "It can also undo 16 for every sequence, however many literals that has." | holds in the sense that no byte before the block is read (`q >= 8`, `x <= q`), in two steps of 8 if `x = 8`. The buffers need room past their ends. See Q9 |
+| C71 | Literals as deltas (l. 412) | "For a sequence that starts before byte 8 some of them would need a byte before the block" | holds: with `x = 8` the literals at `p < 8`, and every such sequence has one. `q` can only be 0, 5, 6 or 7 |
+| C72 | Literals as deltas (l. 407) | "As deltas, such literals are many zeros and few other values, which the literal tables code in fewer bits." | outside: measurement. tables: some table should have a short code for byte 0 |
+
+## Example
+
+Every row was worked out by hand from the bytes; the codes themselves need the tables.
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C73 | Example (l. 418) | "The 9 bytes `02 00 61 62 33 f2 fe fb 60` are a 4 KiB block of `ab` 2048 times" | holds, if C76 and C78 do: 2 + 4094 = 4096. Test: decode |
+| C74 | Example (l. 420) | "`h = 2`, raw literals, `n = 2`; then the literals `61 62`, `a` and `b`" | holds |
+| C75 | Example (l. 421) | "40 bits" | holds: 5 bytes; 4 + 12 + 1 + 7 + 11 + 5 = 40 |
+| C76 | Example (l. 425) | "`0011` \| `symbol(TOK)` = 3072" | tables: `TOK[3072]` = 4 and its code is number 3. As 3072 is the last symbol, the codes of up to 4 bits must fill exactly 4 of the 16 bit strings of 4 bits |
+| C77 | Example (l. 425) | "the token has no code of its own" | tables: `TOK[1010]` = 0 |
+| C78 | Example (l. 429) | "`1111110` \| `symbol(VAL)` = 23, `b = 11`" | tables: `VAL[23]` = 7, code number 126. 23 - 12 = 11 holds |
+| C79 | Example (l. 426) | "`001111110010` \| `read(12)` = 1010 \| `ll = 2`, `mlf = 31`, class 1" | holds: 2 + 31 * 16 + 1 * 512 = 1010 = 0x3f2 |
+| C80 | Example (l. 427) | "`read(1)` = 1 \| `off = 1 * 2 = 2`" | holds |
+| C81 | Example (l. 430) | "`11111011011` \| `read(11)` = 2011 \| `ml = 35 + 2^11 + 2011 = 4094`" | holds: 2047 - 32 - 4 = 2011; 35 + 2048 + 2011 = 4094 |
+| C82 | Example (l. 434) | "A 16 KiB block of `ab` 8192 times is `02 00 61 62 33 f2 ff ff 6c`. It differs from the match's length on" | holds, if C83 does: 2 + 16382 = 16384; the first bit that differs is the last one of byte 6, in the symbol |
+| C83 | Example (l. 435) | "`11111111` is `symbol(VAL)` = 25, `b = 13`" | tables: `VAL[25]` = 8, code number 255. With C78 and C28 exactly two symbols then have 8 bits |
+| C84 | Example (l. 435) | "`1111111011011` is `read(13)` = 8155, so `ml = 35 + 2^13 + 8155 = 16382`, and 2 bits are left, `00`" | holds: 8191 - 32 - 4 = 8155; 35 + 8192 + 8155 = 16382; 4 + 12 + 1 + 8 + 13 + 2 = 40 |
+
+## What the compressor writes, No version, How this file was checked
+
+| ID | section | sentence | how to check |
+| --- | --- | --- | --- |
+| C85 | What the compressor writes (l. 445) | "each offset with class 0 when it is the last one, else the class with the fewest offset bits that holds it"; "the escape only for a token without a code" | outside: parse its blocks. Classes 2 and 5 both have 8 bits, but class 4 comes before both for the offsets they share (8 to 248), so there is no tie |
+| C86 | What the compressor writes (l. 448) | "at least 1/16 of `n` and 35 bytes less than raw ones, by an estimate from every 7th literal"; deltas at "more than 12 bytes less" | outside: source; blocks on both sides of each limit |
+| C87 | What the compressor writes (l. 454) | "a block with more than 3824 literals without its matches: all its bytes as one run of literals" | outside: blocks with 3824 and 3825 literals. Then `n` is never 3825 to 4095 in its blocks |
+| C88 | What the compressor writes (l. 450) | "The estimate can be wrong, the few blocks where it is stay as they are" | loose together with "coded literals only where they take at least 1/16 of `n` and 35 bytes less": the "only" is about the estimate, not about the bytes written |
+| C89 | What the compressor writes (l. 456) | "The compressor needs a buffer of two blocks, which every compressed block fits, and never fails." | the bound holds for every valid block: a literal costs at most 10 bits, a match of 4 bytes at most 30 (escape 4 + 12, offset 14), with long lengths spread over more bytes, always below 16 bits per byte written, and the header and padding are about 20 bytes. "never fails": outside |
+| C90 | No version in the block (l. 462) | "zram keeps its pages only while the kernel that wrote them runs"; "which zram does not do" | outside: kernel source, for the version it goes into |
+| C91 | How this file was checked (l. 486) | "On 2nd November 2026 [...] 25 billion inputs on x86-64, 32-bit x86 and s390x, no difference. On the way 26 places of this file changed" | outside: format-check-results.md. It is about an older format, as the file says |
+| C92 | How this file was checked (l. 478) | "`test/seqlz_ref_test.cpp` checks the examples above, [...]"; "has a valid and an invalid block for each rule of the clean-room list of rules" | outside: compare the tests with RULES.md. R2 and R9 can't be broken alone |
+| C93 | How this file was checked (l. 491) | "the length values got two more symbols, for blocks of 16 KiB" | agrees with C45: symbols 24 and 25, 26 in all |
