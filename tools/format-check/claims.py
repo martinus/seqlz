@@ -18,9 +18,10 @@ sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
 
-P = 12
+P = 12  # the blocks of 4 KiB that src/ writes
 BLOCK = 1 << P
 T = seqlz_ref.load_lengths()  # also checks their SHA-256 against format.md, C26
+TABLES = seqlz_ref.load_tables()
 SPEC = (REPO / "docs" / "format.md").read_text()
 LIT = [T["LIT"][256 * k : 256 * (k + 1)] for k in range(8)]
 results = []
@@ -52,13 +53,24 @@ def first_symbol_of_zeros(lengths):
     return lengths.index(shortest), shortest
 
 
+def example_bytes(p):
+    """format.md's example for blocks of 2^p bytes, ab to the end, as today's tables code it: 2 raw literals, the
+    token 1010 (ll 2, mlf 31, class 1) as it is or escaped, the offset bit 1, and the match length"""
+    bits = code_of(T["TOK"], 1010) if T["TOK"][1010] else code_of(T["TOK"], 3072) + format(1010, "012b")
+    v = (1 << p) - 2 - 35
+    b = v.bit_length() - 1
+    bits += "1" + code_of(T["VAL"], 12 + b) + format(v - (1 << b), f"0{b}b")
+    bits += "0" * (-len(bits) % 8)
+    return b"\x02\x00ab" + int(bits, 2).to_bytes(len(bits) // 8, "big")
+
+
 claim("C1", len(T["LIT"]) == 8 * 256, "LIT holds 8 tables of 256 lengths")
 claim("C3", BLOCK == 4096, "2^12 = 4096")
-claim("C4", len(T["VAL"]) == 12 + P == 24, "VAL has 12 + P = 24 symbols")
+claim("C4", len(T["VAL"]) == 26 == 12 + 14, "VAL has 26 symbols, 12 + P for blocks of 16 KiB")
 claim("C5", (0x8000 >> 8) == 1 << 7, "bit 15 of a little endian u16 is bit 7 of byte 1")
 claim("C6", (1 << 15) - 1 == 32767, "2^15 - 1")
 claim("C7", "argued", "the offsets add up the sizes of the rows before them")
-claim("C8", all(8 * w // 8 == w for w in range(1, 11)), "8 sizes of w bits are w bytes")
+claim("C8", all(8 * w // 8 == w for w in range(1, 13)), "8 sizes of w bits are w bytes")
 claim("C10", max(max(t) for t in LIT) <= 10 and BLOCK // 8 * 10 // 8 == BLOCK * 10 // 64 == 640,
       "every literal table's codes at most 10 bits; 512 literals of 10 bits are 640 bytes")
 claim("C14", "argued", "start[0] is the formula with an empty sum")
@@ -73,8 +85,8 @@ claim("C20", all(complete(T[n]) for n in ("TOK", "VAL")) and all(complete(t) for
 claim("C21", "argued", "a complete prefix code of 2 or more codes: every long enough bit string starts with one")
 claim("C22", "argued", "no field of the layout names a set of tables")
 claim("C23", len(T["TOK"]) == 3073 and max(T["TOK"]) == 11, "TOK: 3073 symbols, longest code 11 bits")
-claim("C24", (len(T["VAL"]), max(T["VAL"]), max(max(t) for t in LIT)) == (24, 7, 10),
-      "VAL 24/7, literal tables 256/10; tools/seqlz-ref/check.sh holds the column too")
+claim("C24", (len(T["VAL"]), max(T["VAL"]), max(max(t) for t in LIT)) == (26, 8, 10),
+      "VAL 26/8, literal tables 256/10; tools/seqlz-ref/check.sh holds the column too")
 claim("C25", "argued", "tools/seqlz-ref/check.sh holds both copies of the table against the tables")
 claim("C26", True, "load_lengths() checked every table's SHA-256 against format.md")
 
@@ -102,9 +114,10 @@ claim("C30", "measured", "the ranges follow from MSB first; 42.5 instead of 55.3
 claim("C31", "argued", "the sentence says what the end check is for, not that it finds all damage: steps 4 and 7"
       " decode damaged blocks, some of which are valid")
 claim("C32", "argued", "seqlz_decompress() reads ahead, seqlz_ref.c bit by bit; steps 4 and 7 find no difference")
-claim("C33", (1 << 11) + (1 << 11) - 1 == BLOCK - 1, "symbol 23: 2^11 + 2^11 - 1 = 4095 = 2^P - 1")
-claim("C34", [(1 << (s - 12), (1 << (s - 11)) - 1) for s in (16, 17, 23)] == [(16, 31), (32, 63), (2048, 4095)],
-      "symbols 16, 17, 23 are [16, 32), [32, 64), [2048, 4096)")
+claim("C33", (1 << 11) + (1 << 11) - 1 == BLOCK - 1, "symbol 23: 2^11 + 2^11 - 1 = 4095, the last one of a 4 KiB block")
+claim("C34", [(1 << (s - 12), (1 << (s - 11)) - 1) for s in (16, 17, 24, 25)]
+      == [(16, 31), (32, 63), (4096, 8191), (8192, 16383)],
+      "symbols 16, 17, 24, 25 are [16, 32), [32, 64), [4096, 8192), [8192, 16384)")
 claim("C35", (100).bit_length() - 1 == 6 and 6 + 12 == 18 and 100 - 64 == 36, "100: b = 6, symbol 18, read(6) = 36")
 claim("C36", BLOCK - 4 - 15 == BLOCK - 19 < BLOCK and BLOCK - 1 - 35 < BLOCK,
       "the largest ll value, BLOCK - 19 = 4077, and ml value, 4060, are below 2^P")
@@ -140,9 +153,15 @@ claim("C55", "argued", "x >= 8: the 8 bytes x back are written before a word of 
 claim("C56", "measured", "30.9% of the literals as deltas are 0, 13.3% would be without; measure_claims.py, 20 000 pages "
       "of the 10 samples")
 
-example = bytes.fromhex("0200616233f2fffb60")
-page = seqlz_ref.decode(example, seqlz_ref.load_tables())
-claim("C64", page == b"ab" * 2048, "seqlz_ref.py decodes the example to ab 2048 times")
+# the two examples of format.md, blocks of 4 and of 16 KiB
+examples = [bytes.fromhex(m) for m in re.findall(r"`((?:[0-9a-f]{2} ){4,}[0-9a-f]{2})`", SPEC)
+            if m.startswith("02 00 61 62 ")]
+for p, block in zip((P, 14), examples, strict=True):
+    if block != example_bytes(p):
+        print(f"format.md's example for 2^{p} bytes has to be {example_bytes(p).hex(' ')}")
+example, example_16k = examples
+claim("C64", example == example_bytes(P) and seqlz_ref.decode(example, TABLES) == b"ab" * 2048,
+      "seqlz_ref.py decodes the example to ab 2048 times")
 claim("C65", example[:4] == b"\x02\x00ab", "h = 2, raw, the literals a and b")
 claim("C66", len(example) - 4 == 5, "B is 5 bytes")
 claim("C67", T["TOK"][3072] == 4 and code_of(T["TOK"], 3072) == "0011", "the escape's code is 0011")
@@ -151,7 +170,7 @@ fields = (1010 & 15, (1010 >> 4) & 31, 1010 >> 9)
 claim("C68", int(bits[4:16], 2) == 1010 and T["TOK"][1010] == 0 and fields == (2, 31, 1),
       "read(12) = 1010: ll 2, mlf 31, class 1, no code of its own")
 claim("C69", bits[16] == "1", "the offset bit of class 1 is 1, offset 2")
-claim("C70", code_of(T["VAL"], 23) == "1111111" and bits[17:24] == "1111111", "VAL symbol 23's code is 1111111")
+claim("C70", code_of(T["VAL"], 23) == "1111110" and bits[17:24] == "1111110", "VAL symbol 23's code is 1111110")
 claim("C71", int(bits[24:35], 2) == 2011 and 35 + 2048 + 2011 == 4094, "read(11) = 2011, ml = 4094")
 claim("C72", bits[35:] == "00000", "the 5 bits after bit 35 are 0")
 cr_h = (REPO / "tools" / "format-check" / "cleanroom" / "W" / "cr.h").read_text()
@@ -160,7 +179,7 @@ claim("C77", w_max <= 2 * BLOCK, f"the clean-room writer W bounds every block it
 claim("C78", sum(1 for t in range(256) if t > 15) == 240, "240 values of byte 2 are free")
 claim("C79", "measured", "the old runs' numbers are gone; the section names the check of 2nd November, whose "
       "numbers are in format-check.md's Runs and format-check-results.md")
-claim("C80", "argued", "the decoder's rules changed last on 1st January 2027")
+claim("C80", "argued", "the decoder's rules changed last on 2nd January 2027")
 
 
 def largest_stream(n):
@@ -173,13 +192,24 @@ claim("N1", (1007 // 8, largest_stream(1000), largest_stream(1000).bit_length())
       "1000 literals: 125 per stream, m = 157, w = 8; 4096: m = 640, w = 10")
 claim("N2", "measured", "the w that fits the largest stream is 0.65 bits smaller on average; measure_claims.py, 20 000 pages of the "
       "10 samples")
-# a block with n coded literals: the header, a byte or more per stream, and a sequence of ll = n and ml = BLOCK - n
-# at the least: the shortest token with both lengths at their caps, or the escape, and two length values
-shortest = [min(c for c in lengths if c) for lengths in (T["TOK"], T["VAL"])]
-least = {n: 3 + largest_stream(n).bit_length() + 8 + (shortest[0] + shortest[1] + (n - 15).bit_length() - 1 + 7) // 8
-         for n in range(38, 2048)}
-claim("N3", min(least.values()) >= 16, f"38 literals or more: at least {min(least.values())} bytes; the compressor codes "
-      "38 or more, as its rule needs n - n / 16 above 36")
+# The shortest block the compressor codes literals in: it codes n of them only if their bits, estimated from every 7th,
+# and LIT_CODED_SAVES bytes are less than n - n / 16, see seqlz_code_literals(). The estimate is at least that of the shortest
+# code for all. Then the header, 8 streams of the shortest code, and a token and a length value
+short_lit, short_tok, short_val = min(T["LIT"]), min(c for c in T["TOK"] if c), min(T["VAL"])
+coder = (REPO / "src" / "seqlz_compress_literals.c").read_text()
+saves, step = (int(re.search(rf"#define {name} (\d+)U", coder)[1]) for name in ("LIT_CODED_SAVES", "LIT_SAMPLE_STEP"))
+coded = [n for n in range(1, BLOCK + 1) if ((n + step - 1) // step * short_lit * step + 7) // 8 + saves < n - n // 16]
+least = min(3 + largest_stream(n).bit_length() + sum(((n + 7 - j) // 8 * short_lit + 7) // 8 for j in range(8))
+            + (short_tok + short_val + 7) // 8 for n in coded)
+claim("N3", least >= 17,
+      f"the compressor codes no fewer than {min(coded)} literals, in blocks of at least {least} bytes")
+bits = "".join(format(b, "08b") for b in example_16k[4:])
+claim("N5", example_16k == example_bytes(14) and seqlz_ref.decode(example_16k, TABLES, 14) == b"ab" * 8192
+      and bits[17:25] == code_of(T["VAL"], 25) == "11111111" and int(bits[25:38], 2) == 8155
+      and 35 + 8192 + 8155 == 16382 and bits[38:] == "00",
+      "the 16 KiB example: symbol 25, read(13) = 8155, ml = 16382, ab 8192 times")
+claim("N6", (largest_stream(16384), largest_stream(16384).bit_length()) == (2560, 12) and 16384 <= 0x7FFF < 32768
+      and 3 + 7 * 12 // 8 + 4 == 17, "16384 literals: m = 2560, w = 12, the last size's 4 bytes end at 17; 32 KiB has no n")
 claim("N4", "measured", "one table for both length values: 0.03% larger blocks (explored-designs.md, One level)")
 
 wrong = 0

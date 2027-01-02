@@ -112,8 +112,8 @@ static const unsigned char seqlz_tok_len[3073] = {
     10, 11, 11, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 4,
 };
 
-static const unsigned char seqlz_val_len[24] = {
-    4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 5, 5, 5, 6, 6, 3, 3, 4, 5, 6, 6, 7, 7,
+static const unsigned char seqlz_val_len[26] = {
+    4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 5, 5, 5, 6, 6, 3, 3, 4, 5, 6, 7, 7, 7, 8, 8,
 };
 
 static const unsigned char seqlz_lit_len[8][256] = {

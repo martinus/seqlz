@@ -103,9 +103,9 @@ static const unsigned char cr_len_TOK[3073] = {
     4,
 };
 
-/* VAL: SHA-256 40e4138c50dbfd17dfec69ab9d18aba77ebf792bf00427e2a2077ac01cadb83c */
-static const unsigned char cr_len_VAL[24] = {
-    4,4,4,4,4,5,5,5,5,5,6,5,5,5,6,6,3,3,4,5,6,6,7,7,
+/* VAL: SHA-256 d9cffc5037f79dadf6f411ea2a2967fe258dc8c647d32644b7f1e77e9b9dd5f2 */
+static const unsigned char cr_len_VAL[26] = {
+    4,4,4,4,4,5,5,5,5,5,6,5,5,5,6,6,3,3,4,5,6,7,7,7,8,8,
 };
 
 /* LIT: SHA-256 fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29 */

@@ -132,6 +132,64 @@ TEST_CASE("seqlz_ref: the example of docs/format.md is ab 2048 times") {
     CHECK(seqlz_ref_decode(r.get(), with_token.data(), with_token.size(), out.data()) == -1);
 }
 
+TEST_CASE("seqlz_ref: blocks of 16 KiB, which only the reference decoders read") {
+    auto const size = 1U << SEQLZ_MAX_BLOCK_BITS;
+    auto const r = make_ref(SEQLZ_MAX_BLOCK_BITS);
+    auto const t = format_tables();
+    CHECK(seqlz_ref_init(std::make_unique<seqlz_ref>().get(), &t, 13) == -1);
+    auto const decodes_to = [&](octets const& c, octets const& want) {
+        auto out = octets(size);
+        return seqlz_ref_decode(r.get(), c.data(), c.size(), out.data()) == 0 && out == want;
+    };
+    // the second example of docs/format.md, ab 8192 times
+    auto const ab = example_page(size);
+    CHECK(decodes_to(example_16k, ab));
+    CHECK_FALSE(decodes_to(cut(example_16k, example_16k.size() - 1), ab));
+    // a block of one size is none of the other
+    CHECK_FALSE(valid(*make_ref(), example_16k));
+    CHECK_FALSE(decodes_to(example, ab));
+
+    // an offset of 14 bits: 10 000 literals, then the rest of the block from 9999 back; and from 10 001 back, a
+    // byte before the block
+    auto rng = std::mt19937_64(16);
+    auto literals = octets(10000);
+    std::generate(literals.begin(), literals.end(), [&] {
+        return static_cast<unsigned char>(rng());
+    });
+    auto const far = [&](unsigned int off) {
+        auto w = bit_writer{};
+        w.token(r->tok, 15 + 16 * 31 + 512 * 3);
+        w.put(off, SEQLZ_MAX_BLOCK_BITS);
+        w.value(r->val, 10000 - 15);
+        w.value(r->val, size - 10000 - 35);
+        return raw_block(literals, w.bytes);
+    };
+    auto page = literals;
+    while (page.size() < size) {
+        page.push_back(page[page.size() - 9999]);
+    }
+    CHECK(decodes_to(far(9999), page));
+    CHECK_FALSE(decodes_to(far(10001), page));
+
+    // coded literals only, whose stream sizes have 12 bits, as they are and as deltas
+    auto const none = octets{};
+    for (auto const deltas : {false, true}) {
+        CAPTURE(deltas);
+        auto stored = octets(size);
+        std::generate(stored.begin(), stored.end(), [&] {
+            return static_cast<unsigned char>(rng() % 20);
+        });
+        auto want = stored;
+        for (std::size_t k = 16; deltas && k < want.size(); ++k) {
+            want[k] = static_cast<unsigned char>(want[k] ^ want[k - 8]);
+        }
+        auto const c = coded_block(*r, stored, deltas, {}, &none);
+        CHECK(size_width(header_count(c)) == 12);
+        CHECK(decodes_to(c, want));
+        CHECK_FALSE(decodes_to(cut(c, c.size() - 1), want));
+    }
+}
+
 TEST_CASE("seqlz_ref: the compressor's pages decode the same with both decoders, raw and coded literals") {
     auto const r = make_ref();
     auto rng = std::mt19937_64(41);
@@ -269,7 +327,7 @@ TEST_CASE("seqlz_ref: damaged pages are valid or invalid for both decoders alike
 TEST_CASE("seqlz_ref: tables that are no complete prefix code are refused") {
     auto r = std::make_unique<seqlz_ref>();
     auto t = format_tables();
-    CHECK(seqlz_ref_init(r.get(), &t) == 0);
+    CHECK(seqlz_ref_init(r.get(), &t, SEQLZ_BLOCK_BITS) == 0);
     // one code a bit longer leaves a gap
     auto tok = std::vector<unsigned char>(seqlz_default_lengths.token, seqlz_default_lengths.token + SEQLZ_TOKEN_SYMBOLS + 1);
     for (auto& l : tok) {
@@ -279,7 +337,7 @@ TEST_CASE("seqlz_ref: tables that are no complete prefix code are refused") {
         }
     }
     t.tok = tok.data();
-    CHECK(seqlz_ref_init(r.get(), &t) == -1);
+    CHECK(seqlz_ref_init(r.get(), &t, SEQLZ_BLOCK_BITS) == -1);
 }
 
 TEST_CASE("seqlz_ref: a page of literals only has no bits, and as many literals as the page") {

@@ -224,12 +224,14 @@ TEST_CASE("seqlz: pages from random sequences come back, encoded and compressed,
     }
 }
 
-TEST_CASE("seqlz: the largest length value a page needs is the last length symbol") {
+TEST_CASE("seqlz: the largest length value a page needs is the last length symbol of 4 KiB") {
     auto extra = 0U;
     // ll - 15 of all literals but a last match of 4 bytes, and ml - 35 of a match of all but the first byte
-    CHECK(seqlz_len_symbol(page_size - 4 - SEQLZ_LL_CAP, &extra) == SEQLZ_LEN_SYMBOLS - 1);
+    CHECK(seqlz_len_symbol(page_size - 4 - SEQLZ_LL_CAP, &extra) == SEQLZ_LEN_LOG_BASE + SEQLZ_BLOCK_BITS - 1);
     CHECK(extra == SEQLZ_BLOCK_BITS - 1);
-    CHECK(seqlz_len_symbol(page_size - 1 - 4 - SEQLZ_ML_CAP, &extra) == SEQLZ_LEN_SYMBOLS - 1);
+    CHECK(seqlz_len_symbol(page_size - 1 - 4 - SEQLZ_ML_CAP, &extra) == SEQLZ_LEN_LOG_BASE + SEQLZ_BLOCK_BITS - 1);
+    // and of a block of 16 KiB the last one of the table
+    CHECK(seqlz_len_symbol((1U << SEQLZ_MAX_BLOCK_BITS) - 1 - 4 - SEQLZ_ML_CAP, &extra) == SEQLZ_LEN_SYMBOLS - 1);
     // the direct symbols end at 15, the ranges start at 16
     CHECK(seqlz_len_symbol(15, &extra) == 15);
     CHECK(extra == 0);
@@ -637,10 +639,11 @@ TEST_CASE("seqlz: seqlz_encode() rejects sequences that do not make a page, befo
 
 TEST_CASE("seqlz: the tables need a code for every symbol the compressor may write") {
     // a complete code where one length symbol has none: fine for the decoder, not for the
-    // encoder, so the tables are not built. Two codes of 2 bits, eleven of 5 and ten of 6,
-    // 2/4 + 11/32 + 10/64 = 1. The last symbol none.
+    // encoder, so the tables are not built. Two codes of 2 bits, nine of 5 and 14 of 6,
+    // 2/4 + 9/32 + 14/64 = 1. The last symbol none.
     auto l = seqlz_default_lengths;
-    unsigned char const value[SEQLZ_LEN_SYMBOLS] = {2, 2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 0};
+    unsigned char const value[SEQLZ_LEN_SYMBOLS] = {2, 2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6,
+                                                    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 0};
     std::memcpy(l.value, value, sizeof(value));
     // still a complete code, as its Kraft sum says, otherwise this test tests nothing
     auto kraft = 0U;
@@ -1232,7 +1235,7 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
     }
 }
 
-TEST_CASE("seqlz: a block with coded literals has at least 16 bytes") {
+TEST_CASE("seqlz: a block with coded literals has at least 17 bytes") {
     // the decoder reads the stream sizes without another check
     auto out = std::vector<unsigned char>();
     for (unsigned len = 2; len < SEQLZ_LIT_BLOCK_MIN; ++len) {

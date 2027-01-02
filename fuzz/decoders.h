@@ -37,7 +37,7 @@ static void decoders_init(void) {
         if (!(decoders_out[k] = malloc(SEQLZ_BLOCK_SIZE)))
             abort();
     decoders_scratch = malloc(SEQLZ_MEM_DECOMPRESS);
-    if (!decoders_scratch || seqlz_ref_init(&decoders_ref, &t))
+    if (!decoders_scratch || seqlz_ref_init(&decoders_ref, &t, SEQLZ_BLOCK_BITS))
         abort();
 }
 

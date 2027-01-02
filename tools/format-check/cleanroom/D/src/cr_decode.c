@@ -7,7 +7,7 @@
 
 #define P 12
 #define BLOCK CR_BLOCK
-#define LEN_SYMBOLS (12 + P)
+#define LEN_SYMBOLS 26
 #define ESCAPE 3072
 
 /* ---- prefix codes ------------------------------------------------------------------------- */
@@ -163,7 +163,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         bstart = 2 + (size_t)n;
     } else {
         /* coded literals */
-        if (len < 16)
+        if (len < 17)
             return -1;
         unsigned t = src[2];
         if (t > 15)

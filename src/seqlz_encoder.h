@@ -38,12 +38,10 @@ struct seqlz_encoder {
  * Bits are collected in a 64-bit accumulator, and enc_flush() writes it 8 bytes
  * at a time: the whole bytes move the write position down, and the at most 7
  * bits left over are written again with the next ones. So a sequence's token,
- * offset and match length value fit into it: 7 + 31 + 20 = 58 bits. Only a
- * literal length value, 20 bits more, needs a flush of its own.
+ * offset and match length value fit into it: 7 + 31 + 21 = 59 bits. Only a
+ * literal length value, 21 bits more, needs a flush of its own.
  */
-/* the most bits of a length value: its code and the bits below its top bit */
-#define ENC_VALUE_BITS (SEQLZ_VALUE_BITS + SEQLZ_BLOCK_BITS)
-static_assert(7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS < 64U,
+static_assert(7U + SEQLZ_SEQ_BITS + SEQLZ_LEN_VALUE_BITS < 64U,
 	      "a token, its offset and a length value fit the accumulator");
 
 /*

@@ -52,7 +52,7 @@ static void sha256_hex(const unsigned char *d, size_t len, char hex[65]) {
 struct tab { const char *name, *file, *sha; size_t len; int parts; };
 static const struct tab tabs[] = {
     {"TOK", "TOK.bin", "d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289", 3073, 1},
-    {"VAL", "VAL.bin", "40e4138c50dbfd17dfec69ab9d18aba77ebf792bf00427e2a2077ac01cadb83c", 24, 1},
+    {"VAL", "VAL.bin", "d9cffc5037f79dadf6f411ea2a2967fe258dc8c647d32644b7f1e77e9b9dd5f2", 26, 1},
     {"LIT", "LIT.bin", "fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29", 2048, 8},
 };
 

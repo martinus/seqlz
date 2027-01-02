@@ -3,8 +3,8 @@
 <!-- not in the kernel's copy -->
 seqlz compresses one block, for zram a memory page, into one compressed block. This file describes the bytes, so that a
 decoder can be written from it alone, and it says which compressed blocks are valid. It describes the
-format as `src/` writes and reads it. Sentences marked *Why:* explain a choice and are
-not part of the format; the measurements behind them are in
+format for blocks of 4 and of 16 KiB.
+Sentences marked *Why:* explain a choice and are not part of the format; the measurements behind them are in
 [explored-designs.md](explored-designs.md). How seqlz works, for a reader new to compression, is
 in the book [seqlz, line by line](https://martin.ankerl.com/seqlz/), the result and the numbers in
 [why.md](why.md).
@@ -26,16 +26,14 @@ bytes, so that a decoder can be written from it alone, and it says which compres
 ## Status
 
 > [!IMPORTANT]
-> This is the format of 1st January 2027 for 4 KiB pages, and nobody uses it yet. Until seqlz has users
+> This is the format of 2nd January 2027 for pages of 4 and of 16 KiB, and nobody uses it yet. Until seqlz has users
 > it may still change, the tables included, and such a change updates this file: its rules, the hashes
-> of the tables and the example. Once seqlz is in a kernel, zram's pages still live only as long as the
+> of the tables and the examples. Once seqlz is in a kernel, zram's pages still live only as long as the
 > kernel that wrote them, so a change needs no new name in zram, see
 > [No version in the block](#no-version-in-the-block).
 
-There is no format for blocks of 16 KiB. The library compresses blocks of 4 KiB with any page size,
-and the zram backend is for 4 KiB pages only. Until 1st November 2026 this file also had blocks of
-16 KiB, with tables of their own trained on a zram dump of the Android 17 emulator
-([explored-designs.md](explored-designs/16k-pages.md#android-17-in-the-emulator-the-4-kib-tables-fit-the-16-kib-ones-trained-again-26-smaller)).
+`src/` does blocks of 4 KiB only, with any page size, and the zram backend is for 4 KiB pages only. Blocks of
+16 KiB are read by the two reference decoders, and a prototype of the codec wrote and read them ([explored-designs.md](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).
 <!-- end -->
 
 ## The idea
@@ -45,8 +43,8 @@ Like lz4 and zstd, seqlz describes a block as a list of **sequences**. Each sequ
 of `ml` bytes that starts `off` bytes back in the output, its **offset**. The last sequence has literals
 only, the ones left, and no bits: they fill the rest of the block, and that is how a decoder knows it is
 the last. The numbers `ll`, `ml` and `off` are stored with **prefix codes** (Huffman
-codes) from fixed tables that are part of the format and not in the compressed block. *Why:* a block of
-4 KiB is too small to carry tables of its own.
+codes) from fixed tables that are part of the format and not in the compressed block. *Why:* a block
+is too small to carry tables of its own.
 
 ## Notation
 
@@ -64,14 +62,17 @@ codes) from fixed tables that are part of the format and not in the compressed b
 
 ## Block size
 
-seqlz is defined for blocks of 4 KiB, whatever the page size is. The block size is not stored in the
-compressed block. Some numbers depend on it:
+seqlz is defined for blocks of 4 KiB and of 16 KiB, whatever the page size is. Both have the same layout and
+the same tables. The block size is not stored in the compressed block: who decompresses it has to know it, as
+zram does, whose blocks all have the page size. `seqlz_compress()` and `seqlz_decompress()` do blocks of 4 KiB so
+far. Two numbers in this document depend on it:
 
-| name | value | what it is |
-| --- | --- | --- |
-| `P` | 12 | log2 of the block size |
-| `BLOCK` | 4096 | bytes of the uncompressed block |
-| `LEN_SYMBOLS` | 24 | symbols of a length value, `12 + P`, see [Length values](#length-values) |
+| name | 4 KiB | 16 KiB | what it is |
+| --- | --- | --- | --- |
+| `P` | 12 | 14 | log2 of the block size |
+| `BLOCK` | 4096 | 16384 | bytes of the uncompressed block |
+
+*Why one set of tables:* tables trained on blocks of 16 KiB made those only 0.6% to 1.6% smaller.
 
 The compressed block is a byte string of length `len`. Its length is not stored in it either: zram
 stores it and gives it to the decoder.
@@ -82,7 +83,7 @@ There are two layouts: one with the literals stored as they are (**raw literals*
 (**coded literals**). Bytes 0 and 1 are a 2-byte number `h`. Its highest bit, `h & 0x8000` (bit 7 of
 byte 1), says which layout it is. The other 15 bits, `n = h & 0x7fff`, are the number of literals; 15
 bits could count up to 32767, but a block has at most `BLOCK` literals, and `n > BLOCK` is invalid in both
-layouts.
+layouts. So 16 KiB is the largest block size that this header can hold.
 
 **Raw literals**, `h & 0x8000` is 0:
 
@@ -114,7 +115,7 @@ w = the smallest number with 2^w > m
 ```
 
 E.g. 1000 literals are at most 125 per stream, `m = 157` bytes, `w = 8`. A block of 4096 literals has
-`m = 640`, `w = 10`. *Why:* the `w` that fits the sizes a block really has would be 0.6 bits less on average,
+`m = 640`, `w = 10`, one of 16384 literals `m = 2560`, `w = 12`. *Why:* the `w` that fits the sizes a block really has would be 0.6 bits less on average,
 so 0.6 bytes per block with coded literals, but it would need a field of its own and a rule for it.
 
 The `w` bytes from byte 3 on are one number `S` of `8 * w` bits, little endian, and
@@ -130,9 +131,9 @@ A block is invalid if
 
 - `len < 2`, or `n > BLOCK`;
 - with raw literals `2 + n > len`;
-- with coded literals `len < 16`, `t > 15`, or `3 + w + s[0] + ... + s[7] > len`. *Why 16:* a decoder can
-  then load each size with a 4-byte load and no other check. A block with 38 coded literals or more is
-  always longer, and the compressor codes no fewer.
+- with coded literals `len < 17`, `t > 15`, or `3 + w + s[0] + ... + s[7] > len`. *Why 17:* a decoder can
+  then load each size with a 4-byte load and no other check; with `w = 12` the last load ends at byte 17. The
+  compressor never writes one that short.
 
 ## Prefix codes
 
@@ -169,14 +170,14 @@ is a list of code lengths, one byte per symbol, symbol 0 first:
 | table | symbols | longest code | in `lib/seqlz/seqlz_lengths.h` |
 | --- | --- | --- | --- |
 | tokens and escape, `TOK` | 3073 | 11 bits | `seqlz_default_lengths.token` |
-| length values, `VAL` | `LEN_SYMBOLS` | 7 bits | `seqlz_default_lengths.value` |
+| length values, `VAL` | 26 | 8 bits | `seqlz_default_lengths.value` |
 | literal tables 0 to 7 | 256 each | 10 bits | `seqlz_default_lengths.lit[0]` to `[7]` |
 -->
 <!-- not in the kernel's copy -->
 | table | symbols | longest code | in `src/seqlz_lengths.h` |
 | --- | --- | --- | --- |
 | tokens and escape, `TOK` | 3073 | 11 bits | `seqlz_default_lengths.token` |
-| length values, `VAL` | `LEN_SYMBOLS` | 7 bits | `seqlz_default_lengths.value` |
+| length values, `VAL` | 26 | 8 bits | `seqlz_default_lengths.value` |
 | literal tables 0 to 7 | 256 each | 10 bits | `seqlz_default_lengths.lit[0]` to `[7]` |
 <!-- end -->
 
@@ -220,7 +221,7 @@ so that a decoder can check that it has the right ones:
 | table | SHA-256 |
 | --- | --- |
 | `TOK` | `d879efa4c845b03d8a5b9227da5539541f5eba2ebae852fef81ef628c0fe3289` |
-| `VAL` | `40e4138c50dbfd17dfec69ab9d18aba77ebf792bf00427e2a2077ac01cadb83c` |
+| `VAL` | `d9cffc5037f79dadf6f411ea2a2967fe258dc8c647d32644b7f1e77e9b9dd5f2` |
 | `LIT` | `fa6318c9ea76008ee8f3dbd8282c36a579f09bfc94be55567a464bbe01097c29` |
 
 <!-- not in the kernel's copy -->
@@ -258,7 +259,7 @@ per block, and the compressor writes nothing else.
 
 ### Length values
 
-A length value is a number from 0 up to `2^P - 1`. Small values are a symbol of their own, larger
+A length value is a number from 0 up to 16383. Small values are a symbol of their own, larger
 ones a symbol for a range of values plus bits that say which one in the range:
 
 ```text
@@ -267,11 +268,12 @@ if s < 16:  value = s
 else:       b = s - 12;  value = 2^b + read(b)
 ```
 
-The symbols 16 to `11 + P` stand for the ranges `[2^b, 2^(b+1))` with `b = s - 12`, i.e. 16 to 31, 32 to
-63, and so on, and `read(b)` says how far into the range the value is. E.g. 100 is in `[64, 128)`, so
-`b = 6`, the symbol is 18, and `read(6)` gives `100 - 64 = 36`. *Why `2^P - 1`:* the largest value a
-block needs is `ll - 15` of `BLOCK - 4` literals before a block's only match, `BLOCK - 19`, so a symbol for `[2^P, 2^(P+1))`
-would never be sent.
+The symbols 16 to 25 stand for the ranges `[2^b, 2^(b+1))` with `b = s - 12`, i.e. 16 to 31, 32 to
+63, and so on up to 8192 to 16383, and `read(b)` says how far into the range the value is. E.g. 100 is in `[64, 128)`, so
+`b = 6`, the symbol is 18, and `read(6)` gives `100 - 64 = 36`. The largest value a
+block needs is `ll - 15` of `BLOCK - 4` literals before a block's only match, `BLOCK - 19`. So the symbols 24 and 25,
+for 4096 and more, only occur in blocks of 16 KiB. In a block of 4 KiB they are no error of their own, but the
+length they give is longer than the block, which makes it invalid, see [Decoding](#decoding).
 
 ### Tokens
 
@@ -413,10 +415,10 @@ are.
 
 ## Example
 
-The 9 bytes `02 00 61 62 33 f2 ff fb 60` are a 4 KiB block of `ab` 2048 times:
+The 9 bytes `02 00 61 62 33 f2 fe fb 60` are a 4 KiB block of `ab` 2048 times:
 
 - `02 00`: `h = 2`, raw literals, `n = 2`; then the literals `61 62`, `a` and `b`.
-- `B` is `33 f2 ff fb 60`, 40 bits, read most significant bit first:
+- `B` is `33 f2 fe fb 60`, 40 bits, read most significant bit first:
 
 | bits | read as | means |
 | --- | --- | --- |
@@ -424,10 +426,14 @@ The 9 bytes `02 00 61 62 33 f2 ff fb 60` are a 4 KiB block of `ab` 2048 times:
 | `001111110010` | `read(12)` = 1010 | `ll = 2`, `mlf = 31`, class 1 |
 | `1` | `read(1)` = 1 | `off = 1 * 2 = 2` |
 | | | `a b` appended |
-| `1111111` | `symbol(VAL)` = 23, `b = 11` | |
+| `1111110` | `symbol(VAL)` = 23, `b = 11` | |
 | `11111011011` | `read(11)` = 2011 | `ml = 35 + 2^11 + 2011 = 4094`, `ab` repeated |
 | | | 0 literals left for 0 bytes of the block: the last sequence, the end |
 | `00000` | | the rest of the last byte |
+
+A 16 KiB block of `ab` 8192 times is `02 00 61 62 33 f2 ff ff 6c`. It differs from the match's length on:
+`11111111` is `symbol(VAL)` = 25, `b = 13`, then `1111111011011` is `read(13)` = 8155, so
+`ml = 35 + 2^13 + 8155 = 16382`, and 2 bits are left, `00`.
 
 <!-- not in the kernel's copy -->
 ## What the compressor writes
@@ -469,7 +475,7 @@ is the same in C, fast enough to be fuzzed: `fuzz/seqlz_diff_fuzz.c` gives any i
 `seqlz_decompress()`, and fails when they disagree, whether a block is valid or what it decodes to.
 `fuzz/smoke.sh` runs it for a minute in CI, `fuzz/afl.sh` for longer.
 
-`test/seqlz_ref_test.cpp` checks the example above, the compressor's blocks, damaged
+`test/seqlz_ref_test.cpp` checks the examples above, the compressor's blocks, damaged
 blocks, blocks whose literals are deltas, and blocks made by hand for the rules that damage
 rarely reaches: a byte 2 above 15, a literal code outside its stream, a block of literals only, and bits
 after the last sequence that are not 0, e.g. a token. `test/seqlz_rules_test.cpp` has a valid and an invalid block for each rule of the
@@ -482,6 +488,7 @@ every block this file allows, against `seqlz_decompress()` and `seqlz_ref.c`: 25
 x86-64, 32-bit x86 and s390x, no difference. On the way 26 places of this file changed, none of them the
 format. [format-check-results.md](format-check-results.md) has the numbers. That was the format before
 1st January 2027, when the rule for the deltas changed, and the format lost a block's own literal table,
-the second table of length values and the field for `w`: the clean-room programs were changed by hand for
-it, from this file, and no new clean room has read it yet.
+the second table of length values and the field for `w`. On 2nd January the length values got two more
+symbols, for blocks of 16 KiB, and a block with coded literals at least 17 bytes. The clean-room programs, for blocks of 4 KiB, were
+changed by hand for both, from this file, and no new clean room has read it yet.
 <!-- end -->

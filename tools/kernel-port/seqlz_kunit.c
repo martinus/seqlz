@@ -9,6 +9,7 @@
 #include <kunit/test.h>
 #include <linux/bitops.h>
 #include <linux/hex.h>
+#include <linux/log2.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/prandom.h>
@@ -854,7 +855,7 @@ static void seqlz_test_invalid(struct kunit *test)
 {
 	static const unsigned int lls[] = { 2, SEQLZ_LL_CAP + 1 };
 	struct maker *m = get_maker(test);
-	unsigned int len, ll, k;
+	unsigned int len, ll, v, k;
 	struct bufs b;
 	struct bits w;
 
@@ -901,6 +902,22 @@ static void seqlz_test_invalid(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE, 0, &w);
 	expect_invalid(&b, b.c, len);
+
+	/*
+	 * Lengths that only a block of 16 KiB can have: the smallest and the
+	 * largest of the last two symbols of the length values, for a match and
+	 * for literals
+	 */
+	for (v = SEQLZ_BLOCK_SIZE; v < 1U << SEQLZ_MAX_BLOCK_BITS;
+	     v = is_power_of_2(v) ? 2 * v - 1 : v + 1) {
+		len = match_then_literals(
+			m, b.c, SEQLZ_MIN_MATCH + SEQLZ_ML_CAP + v, 0, &w);
+		expect_invalid(&b, b.c, len);
+		len = literals_only(b.c, 100);
+		w = (struct bits){ .p = b.c + len };
+		put_seq(m, &w, SEQLZ_LL_CAP + v, SEQLZ_MIN_MATCH, 2, 1);
+		expect_invalid(&b, b.c, len + bytes(&w));
+	}
 
 	/*
 	 * A block that wants more bits than it has: its match length value

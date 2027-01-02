@@ -604,3 +604,32 @@ The cold reads are noisy, two builds of `main` are up to 7% apart there. So a ga
 **Size.** The tables grow from 47 840 to 68 324 bytes. With the literals' `enc[]` in 2 bytes per entry instead of 4 it is 64 228, below the limit of 64 KiB, with the same speed in the VM. That alone would save 4 KiB in today's codec, too.
 
 Not measured: clang in the VM; the phone on a PC's pages; the literal tables trained again together with it.
+
+## Text and source code in the training pages: at most 1.2% smaller there, up to 0.6% larger elsewhere, not kept
+
+Status: not kept, 2027-01-02. Now: current.
+
+*The tables are trained on one phone and one desktop, without a job that is mostly text or source code. Is the format worse there than it has to be? Hardly. Pages of a kernel build, a search server and a browser with Wikipedia articles, added to the training pages, make such
+pages up to 1.2% smaller and eleven other samples up to 0.6% larger. Even tables made for nothing else save only 1.5% to 1.8% there, and cost up to 6.8% elsewhere. So the tables stay.* Code: none, the steps below.
+
+**Setup.** The jobs' zram dumps of 31st December (`docs/swap-cost.md`, public data in a VM). The first half of each dump is for training, without the pages that are also in the second half: 71 491, 69 239 and 120 981 pages. 20 000 pages
+of the second half are for the test. Added to `train-mix-1012`, all of them or a random third, `seqlz-train` with 128 starts as for today's tables. The code of `cbdcdb3`. Compressed bytes per page, a page above 3264 bytes counted as 4096:
+
+| sample | today's tables | with a third | with all | trained on them alone |
+| --- | ---: | ---: | ---: | ---: |
+| kernel build | 582.8 | -0.49% | +0.13% | -1.83% |
+| search server | 1469.6 | -0.50% | -1.15% | -1.63% |
+| browser | 817.1 | -0.29% | -0.74% | -1.49% |
+| p3 | 895.3 | +0.06% | +0.01% | +1.58% |
+| p5 | 860.0 | +0.13% | 0.00% | +1.36% |
+| phone-mi9t-2026-10-04 | 822.8 | +0.09% | 0.00% | +0.94% |
+| Mi 9T, 16th October | 670.3 | 0.00% | +0.14% | +1.09% |
+| Android 13 emulator | 880.2 | 0.00% | +0.17% | +0.95% |
+| Android 15 emulator | 920.7 | +0.07% | +0.20% | +1.18% |
+| zram0 | 941.8 | +0.28% | +0.34% | +0.34% |
+| zram0-2026-09-24 | 1172.5 | +0.22% | +0.15% | +5.29% |
+| zram0-2026-10-22 | 1217.8 | 0.00% | +0.58% | +6.75% |
+| Chrome | 926.9 | +0.14% | +0.33% | +0.09% |
+| Firefox | 879.1 | +0.09% | +0.21% | +0.06% |
+
+Not measured: times, as the tables' sizes stay the same; text other than English and C; program files; a server's pages.

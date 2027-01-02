@@ -60,7 +60,7 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
         memcpy(lits, z + 2, n);
         bstart = 2 + n;
     } else {
-        if (len < 16) return "len < 16";
+        if (len < 17) return "len < 17";
         unsigned t = z[2], m = ((n + 7) / 8 * 10 + 7) / 8, w = 0;
         if (t > 15) return "t > 15";
         e = t >> 3;
@@ -135,11 +135,11 @@ static const char *decode(const unsigned char *z, size_t len, unsigned char *out
 }
 
 int main(int argc, char **argv) {
-    mkdec(&TOK, TOK_LEN, 3073); mkdec(&VAL, VAL_LEN, 24);
+    mkdec(&TOK, TOK_LEN, 3073); mkdec(&VAL, VAL_LEN, 26);
     for (int t = 0; t < 8; t++) mkdec(&LIT[t], LIT_LEN + 256 * t, 256);
     static unsigned char out[BLOCK], want[BLOCK], z[1 << 16];
     if (argc < 3) {
-        static const unsigned char ex[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+        static const unsigned char ex[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0x60};
         const char *why = decode(ex, sizeof ex, out);
         if (why) { printf("example: invalid: %s\n", why); return 1; }
         for (int i = 0; i < BLOCK; i++) if (out[i] != "ab"[i & 1]) { printf("example: wrong byte %d\n", i); return 1; }

@@ -74,6 +74,30 @@ TEST_CASE("format rules: the raw example of docs/format.md, and each rule that o
     }
 }
 
+TEST_CASE("format rules: R16 to R18 with the lengths that only a block of 16 KiB can have") {
+    // the last two symbols of the length values, their smallest and their largest value, since 2nd January 2027
+    auto const r = make_ref();
+    auto const literals = octets(100, 'a');
+    auto const page = repeat_last(literals);
+    REQUIRE(valid(*r, raw_block(literals, rest_of_block(*r, 100)), &page));
+    for (auto v = SEQLZ_BLOCK_SIZE; v < 1U << SEQLZ_MAX_BLOCK_BITS; v = std::has_single_bit(v) ? 2 * v - 1 : v + 1) {
+        CAPTURE(v);
+        auto match = bit_writer{};
+        match.token(r->tok, 14 + 16 * 31);
+        match.value(r->val, v);
+        CHECK_FALSE(valid(*r, raw_block(literals, match.bytes)));
+        CHECK_FALSE(valid(*r, coded_block(*r, literals, false, {}, &match.bytes)));
+        auto lits = bit_writer{};
+        lits.token(r->tok, 15);
+        lits.value(r->val, v);
+        CHECK_FALSE(valid(*r, raw_block(literals, lits.bytes)));
+        CHECK_FALSE(valid(*r, coded_block(*r, literals, false, {}, &lits.bytes)));
+        // and with enough bits after it for the decoder's fast path
+        lits.bytes.resize(lits.bytes.size() + 40);
+        CHECK_FALSE(valid(*r, raw_block(literals, lits.bytes)));
+    }
+}
+
 TEST_CASE("format rules: R18, a sequence with more literals than the block has bytes left") {
     auto const r = make_ref();
     // the example's sequence, ab to the end of the block, with a third literal that is left over: a
@@ -172,18 +196,18 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
     auto const page = repeat_last(literals);
     auto const good = coded_block(*r, literals);
     REQUIRE(valid(*r, good, &page));
-    SUBCASE("R4 and R5, since 1st January 2027: fewer than 16 bytes") {
-        for (std::size_t len = 2; len < 16; ++len) {
+    SUBCASE("R4 and R5, since 2nd January 2027: fewer than 17 bytes") {
+        for (std::size_t len = 2; len < 17; ++len) {
             CAPTURE(len);
             CHECK_FALSE(valid(*r, cut(good, len)));
         }
         // blocks that are right but for their length
-        for (unsigned int n = 1; n < 16; ++n) {
+        for (unsigned int n = 1; n < 17; ++n) {
             CAPTURE(n);
             auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
             auto const c = coded_block(*r, lits);
-            CHECK(valid(*r, c, &p) == (c.size() >= 16));
+            CHECK(valid(*r, c, &p) == (c.size() >= 17));
         }
     }
     SUBCASE("deltas, a rule of 1st January 2027: the block's first 16 literals as they are") {
@@ -243,7 +267,7 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
             CAPTURE(n);
             auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
-            // enough matches that the block has 16 bytes
+            // enough matches that the block has 17 bytes
             auto const b = rest_of_block(*r, n, 20);
             CHECK(valid(*r, coded_block(*r, lits, false, {}, &b), &p));
             CHECK_FALSE(valid(*r,

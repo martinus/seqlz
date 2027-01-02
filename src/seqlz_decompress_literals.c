@@ -136,11 +136,6 @@ static __always_inline bool lit_stream_ends(const u8 *end, const u8 *ip, u64 b)
  * starts, or NULL if the block is not valid. Not inlined: in the loop over the
  * sequences its registers would slow blocks with raw literals too.
  */
-static_assert(SEQLZ_LIT_HEADER((SEQLZ_LIT_STREAMS - 1U) * SEQLZ_SIZE_BITS /
-			       8U) +
-			      sizeof(u32) <=
-		      SEQLZ_LIT_BLOCK_MIN,
-	      "the stream sizes can be read in any block with coded literals");
 noinline const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 					 unsigned int n_lit, u8 *scratch)
 {

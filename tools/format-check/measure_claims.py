@@ -18,9 +18,10 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
-from seqlz_ref import OFFSET_BITS, OFFSET_SCALE, Bits, P
+from seqlz_ref import OFFSET_SCALE, Bits, P, offset_bits
 
 TABLES = seqlz_ref.load_tables()
+OFFSET_BITS = offset_bits(P)
 
 
 def count(block):

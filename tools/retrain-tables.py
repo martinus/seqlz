@@ -17,10 +17,8 @@ base's file name. --counts takes counts trained before. Then, from the repositor
 - the tables of the clean-room decoders and writer the tests and fuzzers build,
   tools/format-check/cleanroom/, by their own generators.
 
-Prints which tables changed. Not done here: docs/format.md's example, its Status and the pages per literal
-table it names; the example's bytes (tools/seqlz-compress/compress.c makes them) in test/seqlz_ref_test.cpp,
-test/seqlz_rules_test.cpp, tools/format-check/claims.py and the clean-room code's own tests, D/tests/test_decode.c,
-R/tests.c and W/cr-check.c, which nothing runs by itself; the entry in docs/explored-designs.md."""
+Prints which tables changed. The steps left to do by hand are in .claude/rules/format-and-tables.md,
+"Retrain"."""
 
 import argparse
 import hashlib
@@ -158,8 +156,7 @@ def main():
     for key in after:
         print(f"{key}: {'changed' if after[key] != before[key] else 'the same'}")
     if after != before:
-        print("next: docs/format.md's example, Status and pages per literal table, the example's bytes in test/, "
-              "claims.py and cleanroom/'s tests (tools/seqlz-compress/compress.c), docs/explored-designs.md")
+        print('next: the steps by hand, .claude/rules/format-and-tables.md, "Retrain"')
 
 
 if __name__ == "__main__":

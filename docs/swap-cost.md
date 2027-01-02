@@ -193,6 +193,6 @@ All numbers and how they were measured: [explored-designs.md](explored-designs/s
 - Writes cost less on the phone than the formula says, the kernel does them mostly in the background.
 - When memory is so short that the pages in use do not fit any more, everything gets slower at once. With 800 bytes more per page
   the search server took 4.6 times as long, the formula says 2.6.
-- It is one phone and one PC, with pages of 4 KiB. 16 KiB pages are not in the command, seqlz has blocks of 4 KiB only.
+- It is one phone and one PC, with pages of 4 KiB. 16 KiB pages are not in the command, the code has blocks of 4 KiB only.
 - The kernel VM runs on x86-64. A change that is good there can be bad on the little cores of a phone, so we measure on the phone
   before a release.

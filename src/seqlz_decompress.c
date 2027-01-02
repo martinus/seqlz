@@ -187,8 +187,8 @@ static inline void seqlz_br_drop(struct seqlz_bit_reader *r, unsigned int n)
 
 /*
  * Reads one length value, whose table's entries seqlz_tables.h describes: its
- * code and the x extra bits after it. Takes up to
- * SEQLZ_VALUE_BITS + SEQLZ_BLOCK_BITS bits, 20; the caller refills before.
+ * code and the x extra bits after it. Takes up to SEQLZ_LEN_VALUE_BITS bits, 21;
+ * the caller refills before.
  */
 static inline unsigned int seqlz_br_value(struct seqlz_bit_reader *r)
 {

@@ -58,10 +58,18 @@
 /* SEQLZ_BLOCK_BITS is the log2 of SEQLZ_BLOCK_SIZE, see linux/seqlz.h */
 #define SEQLZ_BLOCK_BITS 12U
 /*
+ * The largest block the format has room for, 16 KiB: its blocks use the same
+ * layout and the same code lengths. This code does blocks of 4 KiB only, and
+ * the tables it builds from the lengths are for those, see SEQLZ_RAW_BITS().
+ */
+#define SEQLZ_MAX_BLOCK_BITS 14U
+/*
  * The longest code of a length value: its decode table has 256 entries, 512
  * bytes. A larger table is slower to read cold.
  */
 #define SEQLZ_VALUE_BITS 8U
+/* the most bits of a length value: its code and the bits below its top bit */
+#define SEQLZ_LEN_VALUE_BITS (SEQLZ_VALUE_BITS + SEQLZ_MAX_BLOCK_BITS - 1U)
 /*
  * The longest code of a token: its decode table has 2048 entries, 8 KiB. With
  * 10 bits, more tokens would take the escape.
@@ -92,11 +100,12 @@
  * The most bits a token and its offset take, the escape included. The encoder
  * counts on it to know that zram's two pages are always room enough for a
  * compressed block, see the encoder's ENC_EXCESS. It limits the escape's
- * code: the longest offset follows an escaped token, in SEQLZ_BLOCK_BITS bits.
+ * code: the longest offset follows an escaped token, in SEQLZ_MAX_BLOCK_BITS
+ * bits.
  */
 #define SEQLZ_SEQ_BITS 31U
 #define SEQLZ_MAX_ESCAPE_LEN \
-	(SEQLZ_SEQ_BITS - SEQLZ_BLOCK_BITS - SEQLZ_ESCAPE_BITS)
+	(SEQLZ_SEQ_BITS - SEQLZ_MAX_BLOCK_BITS - SEQLZ_ESCAPE_BITS)
 /* the shortest match; a token holds ml - SEQLZ_MIN_MATCH */
 #define SEQLZ_MIN_MATCH 4U
 /* the largest ll and ml - SEQLZ_MIN_MATCH a token holds: 15 and 31 */
@@ -108,13 +117,15 @@
 #define SEQLZ_LEN_LOG_BASE (SEQLZ_LEN_DIRECT - 4U)
 /*
  * The symbols of length values: 16 direct ones, then one per highest bit from 4
- * up to SEQLZ_BLOCK_BITS - 1: a length value is below SEQLZ_BLOCK_SIZE.
+ * up to SEQLZ_MAX_BLOCK_BITS - 1: a length value is below the block size. The
+ * encoder never sends the last two, which only blocks of 16 KiB need, and in a
+ * damaged block the decoder finds that the length does not fit.
  */
-#define SEQLZ_LEN_SYMBOLS (SEQLZ_LEN_LOG_BASE + SEQLZ_BLOCK_BITS)
+#define SEQLZ_LEN_SYMBOLS (SEQLZ_LEN_LOG_BASE + SEQLZ_MAX_BLOCK_BITS)
 /* the u16 at the start of every block */
 #define SEQLZ_HEADER 2U
 /*
- * Set in that u16 when the literals are Huffman coded. A block has at most 4
+ * Set in that u16 when the literals are Huffman coded. A block has at most 16
  * KiB of literals, so the top bit is free.
  */
 #define SEQLZ_LIT_CODED 0x8000U
@@ -174,17 +185,24 @@ static_assert(SEQLZ_LIT_STREAMS == 8U,
  * then the sizes of the 8 streams in bytes, w bits each, lowest bit first. The
  * decoder needs them to know where each stream starts. w is the fewest bits
  * that hold SEQLZ_LIT_STREAM_MAX() of the block's literals, at most
- * SEQLZ_SIZE_BITS.
+ * SEQLZ_SIZE_BITS here and SEQLZ_MAX_SIZE_BITS in a block of 16 KiB.
  *
- * Such a block has at least SEQLZ_LIT_BLOCK_MIN bytes, so a decoder can load
- * the sizes without looking where the block ends. The encoder only codes
- * literals of blocks that are longer.
+ * Such a block has at least SEQLZ_LIT_BLOCK_MIN bytes, 17: that is where a load
+ * of 4 bytes for the last size ends when w is 12, so a decoder can load the
+ * sizes without looking where the block ends. The encoder only codes literals
+ * of blocks that are longer.
  */
 #define SEQLZ_LIT_HEADER(w) (SEQLZ_HEADER + 1U + (w))
 #define SEQLZ_SIZE_BITS 10U
-#define SEQLZ_LIT_BLOCK_MIN 16U
+#define SEQLZ_MAX_SIZE_BITS 12U
+#define SEQLZ_LIT_BLOCK_MIN                                                \
+	(SEQLZ_LIT_HEADER((SEQLZ_LIT_STREAMS - 1U) * SEQLZ_MAX_SIZE_BITS / \
+			  8U) +                                            \
+	 4U)
 static_assert(SEQLZ_LIT_STREAM_MAX(1U << SEQLZ_BLOCK_BITS) <
-		      1U << SEQLZ_SIZE_BITS,
+			      1U << SEQLZ_SIZE_BITS &&
+		      SEQLZ_LIT_STREAM_MAX(1U << SEQLZ_MAX_BLOCK_BITS) <
+			      1U << SEQLZ_MAX_SIZE_BITS,
 	      "a stream's size fits its bits");
 static inline unsigned int seqlz_size_bits(unsigned int n_lit)
 {

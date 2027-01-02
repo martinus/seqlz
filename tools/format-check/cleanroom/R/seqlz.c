@@ -13,7 +13,7 @@
 /* Block constants (seqlz.rst, "Block size"). */
 #define P 12
 #define BLOCK 4096
-#define LEN_SYMBOLS 24 /* 12 + P */
+#define LEN_SYMBOLS 26
 
 /* ---- canonical prefix-code decode table ------------------------------- */
 
@@ -168,7 +168,7 @@ static long br_value(breader *b)
 
 static dectab tok_tab, lit_tab[8];
 static uint16_t tok_sorted[3073];
-static uint16_t val_sorted[24];
+static uint16_t val_sorted[LEN_SYMBOLS];
 static uint16_t lit_sorted[8][256];
 static int tables_ready;
 
@@ -176,7 +176,7 @@ static void init_tables(void)
 {
     int i;
     build_dectab(&tok_tab, seqlz_tok_len, 3073, tok_sorted);
-    build_dectab(&val_tab, seqlz_val_len, 24, val_sorted);
+    build_dectab(&val_tab, seqlz_val_len, LEN_SYMBOLS, val_sorted);
     for (i = 0; i < 8; i++)
         build_dectab(&lit_tab[i], seqlz_lit_len[i], 256, lit_sorted[i]);
     tables_ready = 1;
@@ -221,7 +221,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         dectab *lt; /* table used for the literals */
         int j;
 
-        if (len < 16)
+        if (len < 17)
             return -1;
         t = src[2];
         if (t > 15)

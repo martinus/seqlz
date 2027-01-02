@@ -6,8 +6,9 @@ without ever seeing `src/`. Their questions, audits and the runner's notes are i
 Only the files the agents brought into their room are kept, not the spec, the tables they were given or
 what their builds made; the table headers are their own generators' output. When the tables change,
 `tools/retrain-tables.py` runs those generators again, and the example of format.md in their tests follows
-by hand, last on 1st January 2027. That day the format changed twice, the rule for deltas and then the header, with one table for the
-length values and no literal table of a block's own. D, R and W, and the tests of D and R, were changed for it by hand, from `docs/format.md`.
+by hand, last on 2nd January 2027. On 1st January the format changed twice, the rule for deltas and then the header, with one table for the
+length values and no literal table of a block's own; on 2nd January it got 26 symbols for the length values and blocks with coded
+literals of at least 17 bytes. D, R and W, and the tests of D and R, were changed for both by hand, from `docs/format.md`.
 `I/` is a record of its day, its rules R5 to R9 are about the header of then. `make test` and `build_and_test.sh` need the room's `tables/`. Without it:
 `clang -fsanitize=address,undefined D/src/cr_decode.c D/tests/test_decode.c` and `cc R/seqlz.c R/tests.c`.
 
