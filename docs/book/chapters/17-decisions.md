@@ -1,6 +1,6 @@
 # Why seqlz is shaped this way {#ch-decisions}
 
-Parts II to IV explain each decision where the code makes it. This chapter puts them in a row, as one
+[Part II](#part-2) explains each decision where the code makes it. This chapter puts them in a row, as one
 argument: what the problem was, what else we could have done, and why it is the way it is. It has few
 numbers. Each links to its entry in
 [`docs/explored-designs.md`](https://github.com/martinus/seqlz/blob/main/docs/explored-designs.md), the
@@ -50,29 +50,27 @@ The project first tried to answer that with limits, e.g. "at p99 at most 1.2 tim
 This did not work well. A design that saved a lot of memory failed because it was slightly over the
 limit, and nobody had asked what that bit of time is worth
 ([plan.md](https://github.com/martinus/seqlz/blob/main/docs/plan.md#11-the-score-memory-against-time-not-bars)).
-So now there is a price instead, the [score of chapter 1](#ch-zram--score): how many bytes per page does
-a change save for each µs per page it costs? If that is more than what the next codec on the hull
-offers, the change is good. If it is less, you are better off with the next codec, and nobody needs the
-change.
+So now there is a price instead, the [swap cost of chapter 1](#ch-zram--swap-cost), $\text{bytes}^2 \times (\text{read} + \text{write})$. An
+idea is good when it makes that number smaller. So 1% fewer bytes may cost up to 2% more time.
 
-A few examples show how far apart ideas can be, and that a gain in bytes alone says little:
+A few examples show that a gain in bytes alone says little:
 
-| idea | bytes saved per µs | kept? |
-| --- | ---: | --- |
-| offsets that are multiples of 8 get their own classes | [65](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8) | yes |
-| level 3 instead of level 2 | [27](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept) | yes |
-| a lazy matcher at level 3 | [10](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept) | no longer |
-| an optimal parser that compresses idle pages again | [0.35](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/recompression.md#recompression-measured-not-pursued) | no |
+| idea | what it does | swap cost | kept? |
+| --- | --- | ---: | --- |
+| try the repeat offset one byte further on | a bit smaller, and faster to write | [-3.9%](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-repeated-offset-tried-one-byte-further-on-and-tables-trained-for-it-the-swap-cost-39-lower-in-the-vm-and-06-to-20-on-the-mi-9t-kept) | yes |
+| store literals as deltas | a lot smaller on a phone's pages, slower | [-3.1%](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept) | yes |
+| a literal table for a single page | 1.5% smaller, writes take 5% longer | [+0.6%](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept) | no |
+| code the literals of every page | less than 1% smaller, reads take 11% to 17% longer | [+5% to +6%](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#every-block-with-coded-literals-no-raw-ones-03-to-07-fewer-bytes-6-to-8-more-cycles-on-the-mi-9t-not-kept) | no |
 
-The first and the last are from the PC, the two in the middle from the big core of a Mi 9T, so compare
-only the magnitude.
+The first three are means over several sets of pages in a virtual machine on a Ryzen 9 7950X, the last one is from a Mi 9T, 31st December 2026 to 1st January 2027.
+Below 1% it is hard to tell a gain from noise, so an idea that adds something to the format has to bring more than that.
 
 Three things are not in the price:
 
 - **Safety is not for sale.** A decoder in the kernel must be safe and must finish in bounded time for
   any input. No number of saved bytes changes that.
 - **Code costs too.** Each new path in the format has to be reviewed, fuzzed, specified and maintained
-  by someone. A few ideas in [this list](#ch-decisions--not-kept) paid by the score and were still
+  by someone. A few ideas in [this list](#ch-decisions--not-kept) paid by this number and were still
   dropped, because the gain was too small for what they add.
 - **p99 is a warning, not a verdict.** When the slowest 1% of the pages get slower, we look for the
   pages that cause it. The mean decides, because a burst of swap-ins after you switch to another app
@@ -81,8 +79,8 @@ Three things are not in the price:
 ::: warn A fast benchmark can be a wrong benchmark
 The obvious way to time a decoder is to decode a page many times and take the mean. For seqlz this gives
 a number that is far too good. After the first pass the branch predictor knows the page by heart, and
-the tables are in the cache. A swap-in decodes a page once, and then it is on the order of 100
-mispredicted branches more expensive
+the tables are in the cache. A swap-in decodes a page once. When this was found, that was a difference of about 110
+mispredicted branches per page
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 Several designs won in the loop and lost in the kernel. So a comparison between codecs comes from real
 swapping, in a virtual machine or in the phone's kernel.
@@ -263,10 +261,9 @@ wrote it, so there can never be a page of an old version
 
 ## The literals {#ch-decisions--literals}
 
-After level 1, about two thirds of the output are literals. So this is where the next bytes are. On the
-other hand level 1 copies them 16 at a time, and nothing that decodes them one by one gets close to
-that. This is why there is a level 1 and a level 2, and not only one of them: on a slow core you may
-prefer the speed.
+With the sequences in bits, most of what is left in a compressed page is literals. So this is where the next bytes are. But it is
+also where the decoder can lose a lot of time. Raw literals are copied 16 at a time, and nothing that decodes them one by one gets close to
+that. So every decision here is about getting the bytes without losing too much of that speed.
 
 ### 8 fixed tables, and why not 16 {#ch-decisions--literal-tables}
 
@@ -310,7 +307,7 @@ bad compromise. More tables fit better. But how many
 <text x="227.6" y="95.3" font-size="12" text-anchor="middle">16</text>
 <text x="636.4" y="52.3" font-size="12" text-anchor="end">64</text>
 <text x="380" y="266" font-size="11.5" text-anchor="middle">number of fixed literal tables</text>
-<text x="20" y="132" font-size="11.5" text-anchor="middle" transform="rotate(-90 20 132)">saved, % of level 1's output</text>
+<text x="20" y="132" font-size="11.5" text-anchor="middle" transform="rotate(-90 20 132)">saved, % of the page with raw literals</text>
 </svg>
 </div>
 <figcaption>Each doubling gives less. The 8 tables have codes of at most 10 bits, the others 11.</figcaption>
@@ -343,13 +340,16 @@ But each read of this page then has to load a literal table and has to decode al
 And because of zsmalloc's size classes, these 5 bytes most often save nothing at all.
 
 So there is a minimum: the literals have to become at least $\frac{1}{16}$ smaller, and some bytes on
-top. This threshold is a price as well. Level 2 asks for more than level 3, because who chooses level 3
-wants the memory ([the rule](#ch-literals-enc--rule),
+top, {{ch11.coded_min}} of them. This threshold is a price as well, and it was found by trying several ([the rule](#ch-literals-enc--rule),
 [explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)).
+
+It would be simpler to code the literals of every page, as the format would then have only one layout. But about half of the pages stay raw, and their literals need no work at all in
+the decoder. This is its fast path, and it is worth the second layout
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#every-block-with-coded-literals-no-raw-ones-03-to-07-fewer-bytes-6-to-8-more-cycles-on-the-mi-9t-not-kept)).
 
 ### An estimate is enough {#ch-decisions--estimates}
 
-To pick the best of the 8 tables exactly, you have to look at each literal. At level 2 that had become a
+To pick the best of the 8 tables exactly, you have to look at each literal. That had become a
 third of the work of coding them. But the compressor only needs to know which table is the best, not by
 how much, and for this it is enough to look at every {{ch11.sample.step}}th literal. Sometimes the
 choice is then a bit worse, or literals stay raw although coding them would have paid. Together that
@@ -360,6 +360,26 @@ This idea comes up several times in the compressor. A wrong choice never makes a
 that is a bit larger. So whenever a decision is expensive, it is worth asking if a rough answer is good
 enough.
 
+### Literals as deltas {#ch-decisions--deltas}
+
+Why are there still so many literals in a page full of records? Because the matcher only finds bytes
+that are exactly the same. A counter that goes up by one in each record, or a pointer to the next
+object, is almost the same, and almost is not a match. So a literal can also be stored as what changed since an earlier byte
+([chapter 5](#ch-format--deltas)).
+
+The idea is old. The question was how to do it so cheaply that it is worth the time
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)):
+
+- **XOR, not a difference.** A difference gives better values for everything that counts. But XOR does 8 bytes in one instruction, on both sides, and keeps
+  most of the gain.
+- **One rule for the distance.** It is the last offset when that is a multiple of 8, else 8. Both sides know it already, so there is nothing to choose and nothing to store. And the distance is never below 8, so the
+  decoder can undo 8 bytes at once.
+- **The bytes are collected on the way.** While the encoder copies the literals of a sequence, it also copies the bytes that they would be combined with. That is one more load and store per sequence and no
+  branch. Only if the sample says that deltas pay, the two are combined.
+
+And it is used only where the sample says that it saves more than {{delta.saves}} bytes. Asking for more than that was tried too, and it was not better
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#deltas-only-where-they-save-more-than-12-bytes-no-better-at-20-to-100-bytes-not-kept)).
+
 ## The matcher {#ch-decisions--matcher}
 
 Most of the time to write a page goes into finding matches. It is the only part that looks at every
@@ -367,13 +387,13 @@ position, so each instruction there counts up to 4096 times.
 
 ### Take the first match {#ch-decisions--greedy}
 
-At each position the matcher looks at just two candidates: the repeat offset, and the one position that
-the hash table remembers. If one of them matches, it is taken, without checking if a better one starts
+At each position the matcher looks at just two candidates: the one place that
+the hash table remembers, and the repeat offset, one byte further on. If one of them matches, it is taken, without checking if a better one starts
 one byte later. This sounds careless, and there are many well known ways to do better. We tried most of
 them: wait one position (lazy matching), remember two positions per hash, follow a chain of older
-positions. All of them make the pages smaller, and all of them cost more than they save
+positions. Most of them make the pages smaller, and all of them cost more than they save
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#seqlz-fast-lit-by-the-score-no-budget-offsets-in-steps-of-8),
-[explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
+[explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#level-3-toward-zstd-3-on-the-desktop-dumps-a-second-hash-table-hash-chains-more-repeat-offsets-rules-for-the-candidates-at-most-09-bytes-per-page-per-1000-instructions-not-kept)).
 
 There are two reasons for this. First, a page has only 4 KiB of history, so there are few candidates to
 choose from. Second, a deeper search does not just mean more instructions. It means more decisions that
@@ -381,7 +401,9 @@ the CPU cannot predict, as they depend on the data, and a wrong guess takes as l
 of simple search.
 
 The repeat offset is checked at each position because it is nearly free: no hash and no table is needed,
-and when it matches, the offset costs no bits.
+and when it matches, the offset costs no bits. That is also why it wins when both candidates match, although it costs one more literal. It is tried one byte further on because those bytes are
+already loaded for the next step, and in this way both answers are there for a single branch
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/matcher.md#the-repeated-offset-tried-one-byte-further-on-and-tables-trained-for-it-the-swap-cost-39-lower-in-the-vm-and-06-to-20-on-the-mi-9t-kept)).
 
 ### A hash of 5 bytes {#ch-decisions--hash}
 
@@ -407,9 +429,9 @@ stored uncompressed anyway
 
 ## The decoder {#ch-decisions--decoder}
 
-The decoder of seqlz executes about twice as many instructions as `lz4`'s, and in a hot loop it takes
-only about 1.5 times as long, because the CPU can do more of them at the same time
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)).
+The decoder of seqlz executes about twice as many instructions as `lz4`'s, and in a hot loop on the Ryzen it takes
+only about 1.4 times as long, because the CPU can do more of them at the same time
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 1st January 2027).
 Everything here is about keeping it that way.
 
 ### Fetch the next token before copying {#ch-decisions--next-token}
@@ -438,8 +460,8 @@ for branches that are really unpredictable.
 
 Between two swap-ins the kernel and the program run, and they use the cache too. So a good part of the
 tables may be gone. Without a prefetch the decoder would notice this one cache line at a time, and wait
-for memory each time. So it first asks for all lines of the tables at once. They then arrive while it
-already works on the first sequences ([why](#ch-dec-basics--prefetch)). On the small core of the phone
+for memory each time. So it asks for all lines of the tables before it needs them. They then arrive while it
+already works on something else, e.g. on the coded literals ([why](#ch-dec-basics--prefetch)). On the small core of the phone
 this was one of the largest improvements
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
 
@@ -459,9 +481,9 @@ CPU
 ### Safe for any input {#ch-decisions--safety}
 
 A bug in a decoder in the kernel is a security hole, so each length and each offset is checked before it
-is used. The interesting part is how few checks that takes. The fast path asks a single question, if
-there is room for the most it could do, and all others are answered by that ([why no input can break the
-decoder](#ch-decode--safety)). The time is bounded too. Each sequence has at least 4 bytes of output, so
+is used. The interesting part is how few checks that takes. The fast path asks a single question for two sequences together, if
+there is room for the most they could do, and all others are answered by that ([why no input can break the
+decoder](#ch-decode--safety), [explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)). The time is bounded too. Each sequence has at least 4 bytes of output, so
 there can never be more than about 1000 of them in a page. The slowest page we could construct for the
 decoder still takes less time to read than the slowest one takes to write
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#the-worst-case-the-slowest-pages-found-cost-13-times-the-p99-of-real-ones-as-for-lz4)).
@@ -471,107 +493,29 @@ decoder still takes less time to read than the slowest one takes to write
 zram needs the work memory of a codec once per CPU, and it is taken all the time, also when nothing is
 swapped. The compressor needs 8 KiB and uses them twice: as the hash table while matching, then as
 buffer for the literals. This works because the two are never needed at the same time, and nothing has
-to be kept from one page to the next. From level 2 on the decoder needs 8 KiB too, for the decoded
+to be kept from one page to the next. The decoder gets 8 KiB too, for the decoded
 literals. In today's zram both can share one block, as a CPU never does both at once.
 
 For most machines the difference to other codecs does not matter much, as a few KiB per CPU are nothing
 when there is 1 GiB in zram. It matters when zram holds little and there are many CPUs. The score takes
 it into account ([chapter 1](#ch-zram--work-memory)).
 
-### Blocks of 4 KiB only {#ch-decisions--16k}
+### The format does 16 KiB, the code does not yet {#ch-decisions--16k}
 
-Some devices have pages of 16 KiB, and a larger block compresses better. For some time `src/` could do
-both. But the hash table and the buffers have to grow with the block, and there was no phone with such
-pages to measure on. So the support for 16 KiB blocks was removed on 1st November 2026. A page of 16 KiB
-can be stored as four blocks of 4 KiB, which takes 7% to 9% more memory and needs nothing new
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/16k-pages.md#16-kib-pages-as-four-blocks-of-4-kib-70-to-86-more-memory-than-one-block-of-16-kib-measured)).
+Some devices have pages of 16 KiB, and a larger block compresses better. A prototype needs 6% to 10% less memory for such a page as one block than as four blocks of 4 KiB
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).
+The format allows it, with the same tables, so nothing in it has to change when somebody needs that. But the hash table and the buffers have to grow with the block, and
+there was no phone with such pages to measure on. So the code in `src/` only does 4 KiB, and until then such a page would be stored as four blocks.
 
-## Level 3: for those who want the memory {#ch-decisions--level3}
+## Why there are no levels {#ch-decisions--levels}
 
-After level 2, how can we get smaller without a better search? What is left is again mostly literals.
-Level 3 has two ideas for them, and it asks a cheap question before each expensive step:
+`zstd` has 22 levels, and zram has a setting for it. So why does seqlz not have at least a fast and a small one?
 
-<figure class="diagram">
-<div class="scroll">
-<svg viewBox="0 0 720 142" role="img" aria-label="Level 3 asks three questions about the literals of a page, each cheaper than the work it can avoid">
-<defs><marker id="l3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
-<rect class="fill-sheet" x="10" y="20" width="150" height="50" rx="4" stroke="currentColor"/>
-<text x="85" y="41" font-size="12" text-anchor="middle">the literals</text>
-<text x="85" y="58" font-size="12" text-anchor="middle">of the page</text>
-<line x1="162" y1="45" x2="187" y2="45" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<rect class="fill-acc" x="190" y="20" width="150" height="50" rx="4" stroke="currentColor"/>
-<text x="265" y="41" font-size="12" text-anchor="middle" class="on-fill">a sample of them:</text>
-<text x="265" y="58" font-size="12" text-anchor="middle" class="on-fill">does a delta help?</text>
-<line x1="342" y1="45" x2="367" y2="45" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<rect class="fill-acc" x="370" y="20" width="150" height="50" rx="4" stroke="currentColor"/>
-<text x="445" y="41" font-size="12" text-anchor="middle" class="on-fill">enough literals</text>
-<text x="445" y="58" font-size="12" text-anchor="middle" class="on-fill">for an own table?</text>
-<line x1="522" y1="45" x2="547" y2="45" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<rect class="fill-acc" x="550" y="20" width="150" height="50" rx="4" stroke="currentColor"/>
-<text x="625" y="41" font-size="12" text-anchor="middle" class="on-fill">does the own table</text>
-<text x="625" y="58" font-size="12" text-anchor="middle" class="on-fill">save enough?</text>
-<line x1="265" y1="72" x2="265" y2="100" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<text x="265" y="117" font-size="11.5" text-anchor="middle">no: keep the bytes</text>
-<text x="265" y="132" font-size="11.5" text-anchor="middle">as they are</text>
-<line x1="445" y1="72" x2="445" y2="100" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<text x="445" y="117" font-size="11.5" text-anchor="middle">no: the best of the</text>
-<text x="445" y="132" font-size="11.5" text-anchor="middle">8 fixed tables</text>
-<line x1="625" y1="72" x2="625" y2="100" stroke="currentColor" marker-end="url(#l3-arrow)"/>
-<text x="625" y="117" font-size="11.5" text-anchor="middle">no: the best of the</text>
-<text x="625" y="132" font-size="11.5" text-anchor="middle">8 fixed tables</text>
-</svg>
-</div>
-<figcaption>Level 3 asks a cheap question before each expensive step. The second question follows whatever the answer to the first one is.</figcaption>
-</figure>
-
-A single format for all levels was important here. The decoder does not know the levels, it only sees
-which of the options a page has. So there is one decoder to review, and pages of all levels can be in
-zram at the same time.
-
-### A table of the page's own, but not for each page {#ch-decisions--own}
-
-We said above that a page is too small to bring its own table, and that is still right for most of them.
-But a page with many literals that fit none of the 8 tables is different: there a table of its own can
-save much more than its description takes. This was built three times and dropped each time before it
-was kept
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#a-literal-table-of-the-pages-own-at-levels-3-and-4-25-to-34-less-a-second-literal-path-in-the-format-not-kept),
-[explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-a-lazy-matcher-and-a-literal-table-of-the-pages-own-zstd-3s-memory-in-less-than-half-its-time-on-the-phone-kept)).
-What changed is where it is used: not in level 2 where it made each write slower, but in a level that is
-made for people who value memory more, and only on pages with at least {{own.enc.min_lits}} literals.
-
-Then the description should be as short as possible. The first versions listed the bytes sorted by the
-length of their code. The current one goes through all 256 bytes in order and says only the length of
-each. This is shorter because the byte itself does not need to be stored, and because neighbours often
-have the same length, e.g. the lowercase letters
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#a-pages-own-literal-table-in-the-order-of-the-bytes-decoded-two-lengths-at-a-time-05-smaller-than-by-code-length-reads-29-slower-on-the-a76-kept)).
-
-### Literals as deltas {#ch-decisions--deltas}
-
-Why are there still so many literals in a page full of records? Because the matcher only finds bytes
-that are exactly the same. A counter that goes up by one in each record, or a pointer to the next
-object, is almost the same, and almost is not a match.
-
-So a literal can also be stored as the difference to an earlier byte ([level 3's
-bytes](#ch-format--deltas)). The first version used XOR, which is what comes to mind when you want to
-know how two bytes differ. A subtraction turned out to be
-[better](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept).
-Going from 7 to 8 changes 4 bits, so the XOR is 15, but the difference is 1. With XOR the same small
-step gives many different values, and with the subtraction always the same one, which is exactly what a
-Huffman code needs
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#one-rule-for-which-literals-are-deltas-045-fewer-bytes-a-simpler-spec-kept)).
-
-There are only 3 distances to choose from, and one choice for the whole page. Many more were tried, [131
-combinations](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-stores-its-literals-as-deltas-not-xors-084-fewer-bytes-than-the-xor-kept),
-and all of them together were hardly better than these 3. A delta also makes the reads slower, as the
-decoder has to add the earlier bytes again. So it is only used where it saves a noticeable amount.
-
-### Why level 3 has no better matcher {#ch-decisions--greedy3}
-
-You would expect that a higher level searches longer. In `zstd` this is what a level is. Level 3 had
-that for two months, a lazy matcher ([what it did](#ch-matcher--lazy)). On 22nd December 2026 it was
-removed: it saved 2% of the memory for a lot of time. What level 3 saves comes from the literals
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
-Now all three levels find the same matches, and there is only one matcher to understand.
+Both were built and measured. Without coded literals it is faster and the pages are larger. With a table for a single page and a better choice of deltas it is
+slower and the pages are smaller. By the swap cost both lose against the one in the middle, on the mean over the pages of a phone and a PC
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)).
+And a level is never free. Somebody has to review it, test it, fuzz it, and in the end somebody has to choose it, and most people who set up
+zram don't know whether they would want a microsecond or 50 bytes. With a single setting there is nothing to choose, and there is less code.
 
 ## Tried and not kept {#ch-decisions--not-kept}
 
@@ -596,10 +540,13 @@ strong argument. With twice the time to write it comes close to the memory of `l
 which searches for much longer, gets only a bit below that, and stays far above seqlz
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/other-codecs.md#lz4s-format-from-a-compressor-for-pages-measured-not-kept)).
 
-**Several token tables.** A token depends on the one before it, so choosing the table by the previous
-offset class saves memory. By the score it even pays. But it is less than 1%, for three times the token
-tables and slower reads
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tokens-table-by-the-offset-before-it-3-and-12-bytes-per-page-not-kept)).
+**A literal table for a single page.** A page with 3000 literals that fit none of the 8 tables could bring its own, and save much more than the description takes. This works. But such pages are rare, and on the mean it saves 1.5% of the bytes for writes that take 5% longer. And the format gets
+a second way to name a table, with a description that can be damaged too
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)).
+
+**Two token tables.** What kind of token comes next depends on the one before, so each token could name the table of the next one. On the pages of a PC this is worth
+it, a bit more than 1% by the swap cost. On the phone it gained nothing, and it takes 16 KiB more for the tables
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#two-token-tables-each-token-names-the-table-of-the-next-the-swap-cost-12-to-17-lower-on-the-pcs-pages-about-the-same-on-the-mi-9t-16-kib-more-tables-not-kept)).
 
 **Codes for groups of bytes.** FSST replaces frequent strings of up to 8 bytes by a single byte. After
 the matcher there are no frequent strings left, that was the matcher's job. What is left is that some
@@ -618,8 +565,7 @@ and zram has to keep track of them. This is a change of zram and not of the code
 
 ## How it compares to zstd {#ch-decisions--zstd}
 
-Level 2 stores a bit more than `zstd` 3, in about half of its time per page written. Level 3 stores
-about the same, on phone pages less and on desktop pages slightly more, and is still a lot faster
+seqlz stores about as much as `zstd` 3, in half of its time per page written. On the pages of a phone it is a bit less, on those of a desktop a bit more
 ([why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys)). `zstd` still does
 two things better: it searches longer, and it adapts the code of its sequences to the data. seqlz gave
 up the first for speed, and the second because the description of a code costs too much in a page of 4
@@ -633,18 +579,17 @@ there is more of it. A codec that will only ever see 4 KiB of memory can assume 
 
 - **Your pages.** The tables are trained on one desktop and one phone. Other pages were measured and fit
   well, but these were not many machines either.
-- **What a µs is worth.** The score needs an exchange rate, and nobody can tell you the right one. It
-  depends on how much memory is missing and how fast the CPU is. This is why there are three levels.
-- **Small cores.** On the little core of the Mi 9T a cold swap-in of `seqlz-2` takes 35% longer than
-  with `lz4`, on the PC 16%
+- **What a µs is worth.** It depends on how much memory is missing and how fast the CPU is. The swap cost has one answer for
+  everybody. It fits the jobs it was checked with, one phone and one PC, and it may be wrong for yours.
+- **Small cores.** On the little core of the Mi 9T a cold swap-in of seqlz takes 32% longer than
+  with `lz4`, on the PC 17%
   ([why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections)). If a user can notice
   that is not measured.
 - **A current phone.** There are numbers from a Pixel 9a, but not from inside its kernel, as that needs
   root.
-- **Pages of 16 KiB.** Android is moving there. Four blocks of 4 KiB work, but they lose part of the
-  advantage.
-- **The branches in a real swap-in.** The CPU sees each page for the first time, and guesses about 100
-  branches per page wrong. At levels 1 and 2 these are only a few more than with `lz4`
+- **Pages of 16 KiB.** Android is moving there. The sizes are measured, but the times only in userspace on a PC, not in a kernel with such pages and not on a phone.
+- **The branches in a real swap-in.** The CPU sees each page for the first time, and guesses a lot of its
+  branches wrong. These are only a few more than with `lz4`
   ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#branch-misses-per-read-on-the-mi-9t-levels-1-and-2-miss-4-to-15-more-than-lz4-per-page-level-3-33-to-79-more-half-of-it-the-deltas)).
   But it is time that is lost, and nearly every way around it was slower.
 
@@ -652,5 +597,5 @@ there is more of it. A codec that will only ever see 4 KiB of memory can assume 
 what would make it not worth merging.
 
 The project started with the hope for a decoder that is faster than `lz4`'s. This did not work out, in a
-real swap-in it is slower. What it has is memory: about 28% less than `lz4` for a small cost in time
+real swap-in it is slower. What it has is memory: about 30% less than `lz4` for 7% more time per page written
 ([why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys)).
