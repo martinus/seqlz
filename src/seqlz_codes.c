@@ -108,7 +108,7 @@ static int build_lit(const u8 *len, struct lit_table *t)
 	for (k = 0; k < 1U << SEQLZ_LIT_BITS; k++) {
 		unsigned int s = symbol[k], l = len[s];
 
-		t->enc[s] = l | k >> (SEQLZ_LIT_BITS - l) << 8;
+		t->enc[s] = (u16)(l | k >> (SEQLZ_LIT_BITS - l) << LIT_CODE_AT);
 		t->decode[k] = (u16)(l | s << 8);
 	}
 	return 0;
