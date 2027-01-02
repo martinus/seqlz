@@ -150,7 +150,8 @@ ASan, UBSan and MSan, and compared with two decoders that were written from [the
 description](docs/format.md) alone.
 
 > [!WARNING]
-> The format can still change. Don't store pages with it that have to decode in a later version.
+> The format is frozen since 2nd January 2027, but the review of the kernel series can still change it. So don't store
+> pages with it that have to decode in a later version.
 
 ## Try it
 

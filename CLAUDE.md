@@ -38,8 +38,8 @@ Near `lz4`'s speed at `zstd` level 3's ratio. Judge a design by how much closer 
 - p99 against `lz4` (C2, C3) is a guard: clearly worse means find the pages that cause it, never drop
   or keep a design on it.
 - Pure C. No inline assembly, whatever it gains. Empty `__asm__("")` barriers: ask first.
-- Ask Martin before a change of the format or the trained tables, a new format path or a level. State
-  its code and format cost next to the measured gain.
+- The format and the trained tables are frozen (Martin, 2 Jan 2027): do not propose a change of them, a new
+  format path or a level. Only a bug in the format or a kernel reviewer reopens it, and Martin decides.
 
 ## Code map, only what the names do not say
 

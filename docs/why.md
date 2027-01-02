@@ -51,7 +51,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
   swap thrash of 73.3 million pages under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
   496 bytes on x86-64 and 368 on arm64, `seqlz_decode_literals()`; `tools/kernel-port/check.sh` fails at 1024.
-- **A frozen format.** The tables are part of the format, 5 145 bytes of code lengths. zram's pages do
+- **A frozen format**, since 2nd January 2027. The tables are part of it, 5 145 bytes of code lengths. zram's pages do
   not outlive a boot, so a later kernel can change format and tables, but each change is a patch to
   review, and what is merged first is what users get.
 - **A maintainer.** One, me. Nobody uses seqlz outside this repository yet.

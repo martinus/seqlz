@@ -140,8 +140,8 @@ The rules come from trying to cheat: AI agents had to get a better number withou
 rounds, and a code review one more. All are closed, but there will be others. A change that gets its number from the benchmark and not from
 better compression counts as nothing, whether the tool sees it or not.
 
-Do not work around a rule. If one is in the way of a good idea, say so. The format may change, the tables too.
-A new format path has to be worth the extra code: say how many lines it takes. Below 1% it usually is not.
+Do not work around a rule. If one is in the way of a good idea, say so. The format and its tables are frozen since 2nd
+January 2027: a change has to write blocks that today's decoder reads. More code has to be worth it, so say how many lines it takes. Below 1% it usually is not.
 
 A person reads the code before it is merged. Besides the cost, a pull request needs what
 [CONTRIBUTING.md](../CONTRIBUTING.md) asks for.
