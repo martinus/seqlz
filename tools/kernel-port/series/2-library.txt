@@ -18,9 +18,8 @@ Facts for it, 2 January 2027:
   counts.
 - Result, zram as swap in a VM, Ryzen 9 7950X at 4.5 GHz, mean of four
   dumps of 20 000 pages, memory as % of the page and us per page written
-  (write + 0.73 x read): lz4 36.5% and 9.52, seqlz 25.5% and 10.19, zstd
-  level 3 25.3% and 20.22. Measured before the last change of the format,
-  measure it again.
+  (write + 0.73 x read): lz4 36.5% and 8.66, seqlz 25.5% and 9.31, zstd
+  level 3 25.3% and 19.08, 2 January 2027.
 - Work memory: 8 KiB to compress, 4112 bytes to decompress.
 - The decoder writes 16 zero bytes behind the decoded literals. Its
   16-byte copies read up to 16 bytes there, which would be an earlier
