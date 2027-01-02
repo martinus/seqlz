@@ -140,9 +140,7 @@ def paragraphs(lines):
             if cur:
                 out += wrap(*cur)
             cur = [m.group(2), m.group(1), " " * len(m.group(1))]
-        elif line.strip() and cur and line.startswith(cur[2]) and cur[2].strip() == "" and cur[2]:
-            cur[0] += " " + line.strip()
-        elif line.strip() and cur and not cur[2]:
+        elif line.strip() and cur and (not cur[2] or line.startswith(cur[2])):
             cur[0] += " " + line.strip()
         elif line.strip():
             if cur:

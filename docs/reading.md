@@ -1,6 +1,6 @@
 # Reading and reviewing the code
 
-The codec is about 3700 lines, and the decoder is the part that has to be safe for any input. So read
+The codec is about 2600 lines, and the decoder is the part that has to be safe for any input. So read
 it in five passes, each one a piece that can be judged by itself, and the decoder before the
 compressor. The book, [seqlz, line by line](https://martin.ankerl.com/seqlz/), explains every line
 when the reason for one is not obvious; it describes the code of the commit it names, the code on
@@ -11,22 +11,21 @@ when the reason for one is not obvious; it describes the code of the commit it n
 Read [format.md](format.md), about 30 minutes. The code implements that specification, so the rest is a
 check against it. Keep it open next to the decoder.
 
-## 1. The interface, about 220 lines
+## 1. The interface, about 100 lines
 
 [`src/linux/seqlz.h`](../src/linux/seqlz.h), and `seqlz_compress()` and `seqlz_decompress()` at the ends of
 [`seqlz_compress.c`](../src/seqlz_compress.c) and [`seqlz_decompress.c`](../src/seqlz_decompress.c): what a kernel
 reviewer sees first. Check the contract: the block size, `SEQLZ_COMPRESS_BOUND`, the work memory
-`SEQLZ_MEM_COMPRESS` and `SEQLZ_MEM_DECOMPRESS`, the return values, that a `NULL` scratch is only valid for
-blocks without coded literals, and that `dst` may be a page others write to at the same time.
+`SEQLZ_MEM_COMPRESS` and `SEQLZ_MEM_DECOMPRESS`, the return values, and that `dst` may be a page others write to at the same time.
 
-## 2. The format as constants, about 480 lines
+## 2. The format as constants, about 350 lines
 
 [`src/seqlz_format.h`](../src/seqlz_format.h), then [`src/seqlz_tables.h`](../src/seqlz_tables.h). Check every
 constant against format.md, and that the
 `static_assert`s really tie the numbers together: the bit widths, the 31 bits that a token and its
 offset take at most, the sizes of the tables.
 
-## 3. The decoder, about 1050 lines
+## 3. The decoder, about 950 lines
 
 [`src/seqlz_decompress.c`](../src/seqlz_decompress.c), then
 [`src/seqlz_decompress_literals.c`](../src/seqlz_decompress_literals.c). The one question for every
@@ -37,7 +36,6 @@ line: can any input make it read or write outside its buffers? The places to loo
 - the bit reader past the end of the input, [`seqlz_br_refill()`](../src/seqlz_decompress.c): its `count` goes negative there, and is
   checked once at the end;
 - [`copy_match()`](../src/seqlz_decompress.c) with offsets that overlap the bytes it writes;
-- [`read_own_table()`](../src/seqlz_decompress_literals.c), which parses untrusted bytes into the scratch;
 - what the decoder reads back from `dst`, which another thread can change meanwhile: only the bytes a match
   or a delta copies, never a length, an offset or a table;
 - the sizes of the 8 literal streams and how each must end,
@@ -48,22 +46,22 @@ The KUnit tests in [`tools/kernel-port/seqlz_kunit.c`](../tools/kernel-port/seql
 `seqlz_test_coded_literals()` build blocks by hand, one rule of the format at a time. The fuzz targets
 in [`fuzz/`](../fuzz) reach every decoder path.
 
-## 4. The compressor, about 1700 lines
+## 4. The compressor, about 830 lines
 
 [`src/seqlz_encoder.h`](../src/seqlz_encoder.h), the encoder, [`src/seqlz_match.h`](../src/seqlz_match.h), the
 matcher, [`src/seqlz_compress.c`](../src/seqlz_compress.c), which has both in the kernel's copy, then
-[`src/seqlz_compress_literals.c`](../src/seqlz_compress_literals.c): the coded literals, a block's own literal table and the deltas. A bug
+[`src/seqlz_compress_literals.c`](../src/seqlz_compress_literals.c): the coded literals and the deltas. A bug
 here costs bytes or time, not memory safety. The one thing to check hard is that it never writes past
-`dst_cap`: `ENC_ROOM`, [`encoder_finish()`](../src/seqlz_encoder.h), and the fallback to raw literals.
+the `SEQLZ_COMPRESS_BOUND` bytes of `dst`: the `static_assert`s at `ENC_REF_AT` and `ENC_EXCESS`, and [`encoder_finish()`](../src/seqlz_encoder.h).
 
-## 5. Tables and glue, about 480 lines
+## 5. Tables and glue, about 360 lines
 
 [`src/seqlz_codes.c`](../src/seqlz_codes.c) and
 [`tools/gen-tables/gen_seqlz_tables.c`](../tools/gen-tables/gen_seqlz_tables.c) build the tables when
 seqlz is built:
 check that lengths which are no complete prefix code, or that leave the encoder without a code, are
 refused ([`seqlz_tables_build()`](../src/seqlz_codes.c), [`has_all_symbols()`](../src/seqlz_codes.c)).
-Then [`tools/kernel-port/backend_seqlz.c`](../tools/kernel-port/backend_seqlz.c), zram's backend: the allocation of the contexts, the levels, the page size.
+Then [`tools/kernel-port/backend_seqlz.c`](../tools/kernel-port/backend_seqlz.c), zram's backend: the allocation of the contexts, the page size.
 
 ## What to skip
 

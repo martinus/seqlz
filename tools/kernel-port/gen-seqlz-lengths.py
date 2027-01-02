@@ -6,22 +6,13 @@
 # seqlz_lengths.h, from which gen_seqlz_tables builds the codes and decode
 # tables when the kernel is built.
 #
-#   gen-seqlz-lengths.py [--extern] <counts file>
+#   gen-seqlz-lengths.py <counts file>
 #
-# --extern writes the tables without static, for the repository's src/. The
-# lines #if SEQLZ_LEVELS and #endif are comments here, port.py resolves them.
-#
-# The counts file has comment lines starting with '#', then "token", "ll" and
-# "ml", each followed by the number of symbols and how often each occurred.
-#if SEQLZ_LEVELS >= 2
+# The counts file has comment lines starting with '#', then "token" and
+# "value", each followed by the number of symbols and how often each occurred.
 # Then 8 times "lit", each followed by 257 and the number of pages that literal
 # table codes, then how often each byte occurred as a literal on them, or as a
 # literal's delta on the pages coded with deltas.
-#endif
-#if SEQLZ_LEVELS >= 3
-# Then "own", followed by 19 and how often each symbol of the description of a
-# block's own literal table occurred.
-#endif
 # Numbers may go over several lines.
 #
 # Each table is a length-limited prefix code, built by package-merge, with
@@ -43,14 +34,10 @@ TOKENS = 3072
 # a length value's symbols: 16 of their own, then one per highest bit from 4 up
 # to the block's bits minus 1, see SEQLZ_LEN_SYMBOLS
 VALUES = 12 + BLOCK_BITS
-#if SEQLZ_LEVELS >= 2
 LIT_BITS = 10       # the longest code of a literal
 LIT_SETS = 8
-#endif
-#if SEQLZ_LEVELS >= 3
-OWN_BITS = 8        # the longest code of a symbol of a block's own table
-OWN_SYMBOLS = 19
-#endif
+# the longest code of the escape: a token and its offset take at most 31 bits
+MAX_ESCAPE_BITS = 31 - BLOCK_BITS - ESCAPE_BITS
 
 
 def code_lengths(counts, max_bits):
@@ -94,18 +81,17 @@ def code_lengths(counts, max_bits):
 
 def token_lengths(counts):
     """Codes for the k most frequent tokens and the escape, with k in steps
-    of 64 as it gives the fewest bits. A token and its offset take at most 31
-    bits, also when escaped, which limits the escape's code."""
-    max_escape = 31 - BLOCK_BITS - ESCAPE_BITS
+    of 64 as it gives the fewest bits, and k at the most. A token and its
+    offset take at most 31 bits, also when escaped, which limits the escape's
+    code."""
     order = sorted(range(len(counts)), key=lambda s: -counts[s])
     most = min(len(counts), (1 << TOKEN_BITS) - 1)
     best, best_bits = None, 0.0
-    k = 64
-    while k <= most:
+    for k in sorted({*range(64, most + 1, 64), most}):
         kept = [counts[order[i]] for i in range(k)]
         escaped = 1.0 + sum(counts[order[i]] for i in range(k, len(order)))
         lengths_k = code_lengths(kept + [escaped], TOKEN_BITS)
-        if lengths_k[-1] <= max_escape:
+        if lengths_k[-1] <= MAX_ESCAPE_BITS:
             bits = (escaped - 1.0) * (lengths_k[-1] + ESCAPE_BITS)
             lengths = [0] * (len(counts) + 1)
             for i in range(k):
@@ -114,7 +100,6 @@ def token_lengths(counts):
             lengths[-1] = lengths_k[-1]
             if best is None or bits < best_bits:
                 best, best_bits = lengths, bits
-        k = k + 64 if k + 64 <= most or k == most else most
     return best
 
 
@@ -136,13 +121,8 @@ def read_counts(path):
         for line in f:
             if not line.startswith("#"):
                 words += line.split()
-    sizes = [("token", TOKENS), ("ll", VALUES), ("ml", VALUES)]
-#if SEQLZ_LEVELS >= 2
+    sizes = [("token", TOKENS), ("value", VALUES)]
     sizes += [("lit", 257)] * LIT_SETS
-#endif
-#if SEQLZ_LEVELS >= 3
-    sizes += [("own", OWN_SYMBOLS)]
-#endif
     tables, pos = [], 0
     for name, n in sizes:
         if words[pos:pos + 2] != [name, str(n)]:
@@ -163,58 +143,33 @@ def rows(values, indent):
                    ",\n" for i in range(0, len(values), 16))
 
 
-def initializer(name, lists):
-    """lists as one C initializer, each in braces"""
-    return f"{name} = {{\n" + "".join(
-        f"\t{label}{{\n" + rows(values, "\t\t") + "\t},\n"
-        for label, values in lists) + "};\n"
+def field(label, values, indent):
+    """values in braces, as a part of a C initializer"""
+    return f"{indent}{label}{{\n" + rows(values, indent + "\t") + f"{indent}}},\n"
 
 
-def lengths_initializer(tables, storage):
-    plus_one = [[c + 1.0 for c in t] for t in tables[:3]]
+def initializer(tables):
+    """the code lengths of the tables of read_counts() as C"""
+    plus_one = [[c + 1.0 for c in t] for t in tables[:2]]
     token = token_lengths(plus_one[0])
-    ll = code_lengths(plus_one[1], VALUE_BITS)
-    ml = code_lengths(plus_one[2], VALUE_BITS)
+    value = code_lengths(plus_one[1], VALUE_BITS)
     # a token without a code is sent as the escape, which must have one that
     # leaves room for the offset
     check("token", token, TOKEN_BITS, False)
-    if not 0 < token[-1] <= 31 - BLOCK_BITS - ESCAPE_BITS:
+    if not 0 < token[-1] <= MAX_ESCAPE_BITS:
         sys.exit("token: the escape has no code, or one too long")
-    check("ll", ll, VALUE_BITS, True)
-    check("ml", ml, VALUE_BITS, True)
-    return initializer(
-        f"{storage}const struct seqlz_lengths seqlz_default_lengths",
-        [(".token = ", token), (".ll = ", ll), (".ml = ", ml)])
-
-
-#if SEQLZ_LEVELS >= 2
-def lit_sets_initializer(tables, storage):
+    check("value", value, VALUE_BITS, True)
     # every byte gets a code, the encoder needs one; the first number of a
     # literal table's counts is its pages, not a byte
-    sets = [code_lengths([c + 1.0 for c in t[1:]], LIT_BITS)
-            for t in tables[3:3 + LIT_SETS]]
-    for k, s in enumerate(sets):
+    lit = [code_lengths([c + 1.0 for c in t[1:]], LIT_BITS)
+           for t in tables[2:]]
+    for k, s in enumerate(lit):
         check(f"lit {k}", s, LIT_BITS, True)
-    return initializer(
-        f"{storage}const u8 seqlz_lit_sets[SEQLZ_LIT_SETS][256]",
-        [("", s) for s in sets])
-
-
-#endif
-#if SEQLZ_LEVELS >= 3
-def own_initializer(tables, storage):
-    # the code of a block's own literal table, see SEQLZ_LIT_OWN; every
-    # symbol gets a code, so that the decoder's table has no gap
-    own = code_lengths([c + 1.0 for c in tables[-1]], OWN_BITS)
-    check("own", own, OWN_BITS, True)
-    return (f"{storage}const u8 seqlz_own_lengths[SEQLZ_OWN_SYMBOLS] = {{\n" +
-            rows(own, "\t") + "};\n")
-
-
-#endif
-def at_level(n, text):
-    """text for builds of level n and up, see SEQLZ_LEVELS in src/linux/seqlz.h"""
-    return f"#if SEQLZ_LEVELS >= {n}\n{text}#endif\n"
+    return ("static const struct seqlz_lengths seqlz_default_lengths = {\n" +
+            field(".token = ", token, "\t") +
+            field(".value = ", value, "\t") +
+            "\t.lit = {\n" + "".join(field("", s, "\t\t") for s in lit) +
+            "\t},\n};\n")
 
 
 def head():
@@ -224,21 +179,9 @@ def head():
 
 
 def main():
-    args = sys.argv[1:]
-    storage = "static "
-    if args[:1] == ["--extern"]:
-        storage = ""
-        args.pop(0)
-    if len(args) != 1:
-        sys.exit("usage: gen-seqlz-lengths.py [--extern] <counts file>")
-    tables = read_counts(args[0])
-    text = lengths_initializer(tables, storage)
-#if SEQLZ_LEVELS >= 2
-    text += "\n" + at_level(2, lit_sets_initializer(tables, storage))
-#endif
-#if SEQLZ_LEVELS >= 3
-    text += "\n" + at_level(3, own_initializer(tables, storage))
-#endif
+    if len(sys.argv) != 2:
+        sys.exit("usage: gen-seqlz-lengths.py <counts file>")
+    text = initializer(read_counts(sys.argv[1]))
     print(head() +
           "#ifndef _LIB_SEQLZ_SEQLZ_LENGTHS_H\n"
           "#define _LIB_SEQLZ_SEQLZ_LENGTHS_H\n\n"

@@ -33,10 +33,10 @@ spec = importlib.util.spec_from_file_location("plot_codecs", Path(__file__).reso
 pc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pc)
 
-CODECS = ["lz4", "lzo-rle", "zstd", "seqlz-1", "seqlz-2", "seqlz-3"]
-LABEL = {"lz4": "lz4", "lzo-rle": "lzo-rle", "zstd": "zstd 3", "seqlz-1": "seqlz-1", "seqlz-2": "seqlz-2", "seqlz-3": "seqlz-3"}
+CODECS = ["lz4", "lzo-rle", "zstd", "seqlz"]
+LABEL = {"lz4": "lz4", "lzo-rle": "lzo-rle", "zstd": "zstd 3", "seqlz": "seqlz"}
 # a marker per codec, so that the legend alone tells them apart; the colours of plot-codecs.py
-MARK = {"lz4": "o", "lzo-rle": "s", "zstd": "D", "seqlz-1": "p", "seqlz-2": "v", "seqlz-3": "^"}
+MARK = {"lz4": "o", "lzo-rle": "s", "zstd": "D", "seqlz": "v"}
 DIRECTIONS = [("compress", "write", "write: compress, µs per page"),
               ("decompress cold", "read", "read: decompress cold, µs per page")]
 
@@ -119,7 +119,7 @@ def main():
             for s in ("top", "right"): ax.spines[s].set_visible(False)
     for row in range(len(cpus)):
         axes[row][0].set_ylabel("memory per page, % of 4 KiB", fontsize=14)
-    fig.suptitle(f"{a.title}: seqlz's levels against lz4, lzo-rle and zstd 3, writes and reads, lower left is better",
+    fig.suptitle(f"{a.title}: seqlz against lz4, lzo-rle and zstd 3, writes and reads, lower left is better",
                  fontsize=17, y=1 - 0.3 / height)
     fig.text(0.5, 0.01, "Userspace harness, each codec alone in its own process pinned to one core"
              f"{', each page timed once per pass over all pages, the median of 3 passes' if once else ''}, the mean over the rounds.\n"

@@ -15,13 +15,11 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
-from seqlz_ref import Bits, P
+from seqlz_ref import OFFSET_BITS, OFFSET_SCALE, Bits, P
 
 TABLES = seqlz_ref.load_tables()
 TOK_LENGTHS = seqlz_ref.load_lengths()["TOK"]
 BLOCK = 1 << P
-OFFSET_BITS = [0, 1, 8, P, 5, 8]
-OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 # the smallest and largest offset of each class with bits that a block allows: offset 0 is invalid, and
 # a match of 4 bytes needs them after it
 OFFSET_RANGE = {1: (2, 2), 2: (1, 255), 3: (1, BLOCK - 4), 4: (8, 248), 5: (8, 2040)}
@@ -35,7 +33,7 @@ def edges(largest):
 
 
 def items(block):
-    tok_codes, ll_codes, ml_codes, lit_codes, own_codes = TABLES
+    tok_codes, val_codes, lit_codes = TABLES
     c = collections.Counter()
     tokens = (set(), set())
     h = block[0] | block[1] << 8
@@ -44,46 +42,17 @@ def items(block):
         c[f"layout: n = {n}"] += 1
     if h & 0x8000:
         t = block[2]
-        w, code, e = 5 + (t >> 4 & 7), t & 15, t >> 7
+        w, code, e = (((n + 7) // 8 * 10 + 7) // 8).bit_length(), t & 7, t >> 3
+        codes = lit_codes[code]
         c["layout: coded literals"] += 1
-        c[f"layout: code {code}"] += 1
+        c[f"layout: table {code}"] += 1
         c[f"layout: w {w}"] += 1
         c[f"layout: e {e}"] += 1
-        d = 0
-        if code == 8:
-            at = 3 + w
-            r = Bits(block, at)
-            value, space = 0, 0
-            while space < 1024:
-                sym = r.symbol(own_codes)
-                if sym <= 9:
-                    c[f"own table: code length {sym + 1}"] += 1
-                    space += 1024 >> (sym + 1)
-                    value += 1
-                else:
-                    k = sym - 9
-                    x = (1 << (k - 1)) + r.read(k - 1)
-                    if x == 1 << (k - 1):
-                        c[f"own table: run k {k}, smallest x"] += 1
-                    # a run of 255 leaves one byte value, and a complete table has two with a code
-                    if x == min((1 << k) - 1, 254):
-                        c[f"own table: run k {k}, largest x"] += 1
-                    value += x
-            codes, d = seqlz_ref.own_table(block, at, own_codes)
-            if any(s == 255 for s in codes.values()):
-                c["own table: last code byte value 255"] += 1
-            if len(codes) == 2:
-                c["own table: two byte values, 1 bit each"] += 1
-            c[f"own table: ends at bit {(r.pos - 8 * at - 1) % 8 + 1} of its last byte"] += 1
-        else:
-            codes = lit_codes[code]
         sizes = int.from_bytes(block[3 : 3 + w], "little")
         s = [sizes >> (j * w) & ((1 << w) - 1) for j in range(8)]
-        if w > max(5, max(s).bit_length()):
-            c["layout: w larger than the sizes need"] += 1
         if n < 8:
             c["layout: streams with no literal"] += 1
-        start = [3 + w + d]
+        start = [3 + w]
         for j in range(8):
             start.append(start[-1] + s[j])
         lits = [0] * n
@@ -99,8 +68,8 @@ def items(block):
         lits = list(block[2 : 2 + n])
         bits = Bits(block[2 + n :])
 
-    def value(vcodes):
-        sym = bits.symbol(vcodes)
+    def value():
+        sym = bits.symbol(val_codes)
         if sym < 16:
             return sym
         return (1 << (sym - 12)) + bits.read(sym - 12)
@@ -139,7 +108,7 @@ def items(block):
         if cl == 0 and first:
             c["offsets: class 0 in the first sequence"] += 1
         if ll == 15:
-            v = value(ll_codes)
+            v = value()
             ll = 15 + v
             if v in edges(LL_MAX):
                 c[f"ll: an edge of a range, {ll}"] += 1
@@ -148,7 +117,7 @@ def items(block):
         copy(ll, False)
         ml = mlf + 4
         if mlf == 31:
-            v = value(ml_codes)
+            v = value()
             ml = 35 + v
             if v in edges(ML_MAX):
                 c[f"ml: an edge of a range, {ml}"] += 1
@@ -197,10 +166,10 @@ def main():
             tokens[1].update(t[1])
     want = (
         [f"layout: n = {n}" for n in (1, 7, 8, 9, BLOCK - 4, BLOCK)]
-        + ["layout: raw literals", "layout: coded literals", "layout: w larger than the sizes need",
-           "layout: e 0", "layout: e 1", "layout: streams with no literal"]
-        + [f"layout: code {k}" for k in range(9)]
-        + [f"layout: w {w}" for w in range(5, 13)]
+        + ["layout: raw literals", "layout: coded literals", "layout: e 0", "layout: e 1",
+           "layout: streams with no literal"]
+        + [f"layout: table {k}" for k in range(8)]
+        + [f"layout: w {w}" for w in range(2, 11)]
         + [f"layout: a stream ends at bit {k} of its last byte" for k in range(1, 9)]
         + [f"ll: {v}" for v in (0, 14, 15, 16)]
         + [f"ll: an edge of a range, {15 + v}" for v in sorted(edges(LL_MAX))]
@@ -216,10 +185,6 @@ def main():
            "deltas: a literal as it is, its sequence starts before byte 8",
            "deltas: one in a sequence that starts before byte 8", "deltas: out[p - x] a byte of a match",
            "deltas: in the last sequence"]
-        + [f"own table: code length {k}" for k in range(1, 11)]
-        + [f"own table: run k {k}, {e} x" for k in range(1, 9) for e in ("smallest", "largest")]
-        + ["own table: last code byte value 255", "own table: two byte values, 1 bit each"]
-        + [f"own table: ends at bit {k} of its last byte" for k in range(1, 9)]
         + [f"bits: B ends at bit {k} of its last byte" for k in range(1, 9)]
         + ["bits: B empty"]
     )

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * Any page through seqlz_compress_block() and seqlz_decompress(), at every level: the page must come back, the
- * compressed page must fit the two pages zram gives the compressor, and it must be the same bytes as
- * seqlz_encode() writes for seqlz_find()'s sequences at that level, as seqlz.h says. Into a dst of one
- * page, and of a size the input picks, the page must come back too, or not fit.
+ * Any page through seqlz_compress() and seqlz_decompress(): the page must come back, the compressed page
+ * must fit the two pages zram gives the compressor, and it must be the same bytes as seqlz_encode() writes
+ * for seqlz_find()'s sequences, as seqlz.h says.
  *
  * The first input byte picks how the rest becomes a page: repeated until the page is full, which gives
  * the matcher something to find, or followed by zeros.
@@ -15,75 +14,48 @@
 #include "seqlz.h"
 #include "unwritten.h"
 
-#define DST_CAP (2U * SEQLZ_BLOCK_SIZE)
-
 static int set_up;
 static struct seqlz_state state;
 static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-static unsigned char literals[SEQLZ_BLOCK_SIZE];
 /* each an allocation of its own exact size, for ASan */
 static unsigned char *dst, *again, *out, *scratch;
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
 /* decodes into out, which holds other bytes before, so that a byte the decoder skips shows */
-static int decodes_to(const unsigned char* page, unsigned int len, void* scr) {
-    memset(out, 0xa5, SEQLZ_BLOCK_SIZE);
-    unwritten(out, SEQLZ_BLOCK_SIZE);
+static int decodes_to(const unsigned char* page, unsigned int len) {
+    fill_unwritten(out, SEQLZ_BLOCK_SIZE, 0xa5);
     unwritten(scratch, SEQLZ_MEM_DECOMPRESS);
-    return seqlz_decompress(dst, len, out, scr) == 0 && memcmp(out, page, SEQLZ_BLOCK_SIZE) == 0;
+    return seqlz_decompress(dst, len, out, scratch) == 0 && memcmp(out, page, SEQLZ_BLOCK_SIZE) == 0;
 }
 
-/* the page at level, against seqlz_encode() for the sequences of seqlz_find() at that level */
-static void roundtrip(const unsigned char* page, unsigned int level) {
-    unsigned int len, n, k, pos = 0, n_lit = 0;
+/* the page, and seqlz_encode() for the sequences of seqlz_find() */
+static void roundtrip(const unsigned char* page) {
+    unsigned int len, n;
 
     unwritten(&state, sizeof(state));
-    n = seqlz_find(&state, page, seq, level);
-    for (k = 0; k < n; k++) {
-        memcpy(literals + n_lit, page + pos, seq[k].literals);
-        n_lit += seq[k].literals;
-        pos += seq[k].literals + seq[k].match;
-    }
-    if (pos != SEQLZ_BLOCK_SIZE)
+    n = seqlz_find(&state, page, seq);
+    unwritten(&state, sizeof(state));
+    unwritten(dst, SEQLZ_COMPRESS_BOUND);
+    len = seqlz_compress(page, dst, &state);
+    if (len == 0 || len > SEQLZ_COMPRESS_BOUND || !decodes_to(page, len))
         abort();
     unwritten(&state, sizeof(state));
-    unwritten(dst, DST_CAP);
-    len = seqlz_compress_block(&state, page, dst, DST_CAP, level);
-    if (len == 0 || len > DST_CAP || !decodes_to(page, len, scratch))
+    unwritten(again, SEQLZ_COMPRESS_BOUND);
+    if (seqlz_encode(&state, seq, n, page, again) != len || memcmp(again, dst, len) != 0)
         abort();
-    /* level 1's raw literals need no scratch */
-    if (level == 1 && !decodes_to(page, len, 0))
-        abort();
-    unwritten(again, DST_CAP);
-    if (seqlz_encode(&state, seq, n, literals, n_lit, page, again, DST_CAP, level) != len || memcmp(again, dst, len) != 0)
-        abort();
-}
-
-/* into an allocation of exactly cap bytes, for ASan: the page comes back, or it did not fit */
-static void small_dst(const unsigned char* page, unsigned int cap, unsigned int level) {
-    unsigned char* d = malloc(cap ? cap : 1);
-    unsigned int len;
-
-    if (!d)
-        abort();
-    unwritten(&state, sizeof(state));
-    len = seqlz_compress_block(&state, page, d, cap, level);
-    if (len > cap || (len && (memcpy(dst, d, len), !decodes_to(page, len, scratch))))
-        abort();
-    free(d);
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     unsigned char* page;
-    unsigned int k, level;
+    unsigned int k;
 
     if (size < 1 || size > SEQLZ_BLOCK_SIZE + 1U)
         return 0;
     if (!set_up) {
         set_up = 1;
-        dst = malloc(DST_CAP);
-        again = malloc(DST_CAP);
+        dst = malloc(SEQLZ_COMPRESS_BOUND);
+        again = malloc(SEQLZ_COMPRESS_BOUND);
         out = malloc(SEQLZ_BLOCK_SIZE);
         scratch = malloc(SEQLZ_MEM_DECOMPRESS);
         if (!dst || !again || !out || !scratch)
@@ -97,10 +69,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         for (k = (unsigned int)size - 1U; k < SEQLZ_BLOCK_SIZE; k++)
             page[k] = page[k - (size - 1)];
 
-    for (level = 1; level <= SEQLZ_LEVEL_MAX; level++)
-        roundtrip(page, level);
-    small_dst(page, SEQLZ_BLOCK_SIZE, 2 + (data[0] >> 2 & 1));
-    small_dst(page, (unsigned int)(size * 2654435761U % (SEQLZ_BLOCK_SIZE + 64U)), 1 + (data[0] >> 1 & 3) % 3);
+    roundtrip(page);
     free(page);
     return 0;
 }

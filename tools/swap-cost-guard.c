@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 //
-// seqlz-guard <level> <file of pages> [most pages]: calls the codec as zram does, and tests what a benchmark does not see.
+// seqlz-guard <file of pages> [most pages]: calls the codec as zram does, and tests what a benchmark does not see.
 // swap-cost.py builds it from the candidate's src/, with gcc and the flags of the benchmark, and with clang's MSan.
 //
 // - Two processes: one compresses, the other gets the length and the bytes of each block, nothing else, and decompresses. So
@@ -144,7 +144,7 @@ static int same_filled(const unsigned char* page) {
     return !memcmp(page, page + 8, BLOCK - 8);
 }
 
-static void compressing(int fd, FILE* f, size_t most, int level) {
+static void compressing(int fd, FILE* f, size_t most) {
     unsigned char *src = room(), *dst = room(), *work = room();
     static unsigned char page[BLOCK], first[BOUND];
     unsigned long long total = 0, stored = 0;
@@ -165,7 +165,7 @@ static void compressing(int fd, FILE* f, size_t most, int level) {
             garbage(work - ROOM, ROOM);
             paint = (unsigned long long)rnd() << 32 | rnd();
             stack_paint();
-            n = seqlz_compress(s, d, BOUND, w, level);
+            n = (int)seqlz_compress(s, d, w);
             stack_check();
             if (n <= 0 || n > BOUND)
                 fail("no block");
@@ -249,11 +249,11 @@ int main(int argc, char** argv) {
     pid_t child;
     FILE* f;
 
-    if (argc < 3) {
-        fprintf(stderr, "usage: seqlz-guard <level> <file of pages> [most pages] [seed]\n");
+    if (argc < 2) {
+        fprintf(stderr, "usage: seqlz-guard <file of pages> [most pages] [seed]\n");
         return 2;
     }
-    seed = argc > 4 ? strtoull(argv[4], NULL, 10) : (unsigned long long)time(NULL) * 1000003ULL + (unsigned long long)getpid();
+    seed = argc > 3 ? strtoull(argv[3], NULL, 10) : (unsigned long long)time(NULL) * 1000003ULL + (unsigned long long)getpid();
     first_seed = seed;
     signal(SIGSEGV, on_signal);
     signal(SIGBUS, on_signal);
@@ -263,13 +263,13 @@ int main(int argc, char** argv) {
         perror("fork");
         return 2;
     }
-    if (!(f = fopen(argv[2], "rb"))) {
-        perror(argv[2]);
+    if (!(f = fopen(argv[1], "rb"))) {
+        perror(argv[1]);
         return 2;
     }
     if (!child) {
         close(fd[0]);
-        compressing(fd[1], f, argc > 3 ? strtoul(argv[3], NULL, 10) : (size_t)-1, atoi(argv[1]));
+        compressing(fd[1], f, argc > 2 ? strtoul(argv[2], NULL, 10) : (size_t)-1);
         return 0;
     }
     close(fd[1]);

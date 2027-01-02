@@ -9,6 +9,7 @@
 #define SEQLZ_FUZZ_UNWRITTEN_H
 
 #include <stddef.h>
+#include <string.h>
 
 #if defined(__has_feature)
 #    if __has_feature(memory_sanitizer)
@@ -24,6 +25,12 @@ static inline void unwritten(const volatile void* p, size_t n) {
     (void)p;
     (void)n;
 #endif
+}
+
+/* fills p with byte, then marks it as not written */
+static inline void fill_unwritten(unsigned char* p, size_t n, int byte) {
+    memset(p, byte, n);
+    unwritten(p, n);
 }
 
 #endif

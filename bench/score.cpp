@@ -220,7 +220,7 @@ std::vector<codec_cost> read_bench_results(std::istream& in, std::string const& 
             continue;
         }
         if (line.rfind("codec ", 0) == 0) {
-            // "codec      zstd, level -1" or "codec      seqlz, no level (...)"
+            // "codec      zstd, level -1" or "codec      seqlz, no level"
             auto words = std::istringstream(line.substr(6));
             auto name = std::string();
             words >> name;

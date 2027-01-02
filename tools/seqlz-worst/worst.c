@@ -3,8 +3,7 @@
  * Pages made to be slow for seqlz, for its worst-case time (docs/plan.md, Phase 4).
  *
  * Counts instructions and branch misses in user space with perf_event_open: they do not change with the
- * load on the machine, as time does. --level <n> before the command is the level of seqlz_compress_block() and
- * seqlz_encode(), 1 to 3, default 2, zram's.
+ * load on the machine, as time does.
  *
  *   seqlz-worst pages <base>
  *       writes made-up pages of the kinds below as a corpus, <base>.pages and <base>.tsv, with the kind of
@@ -34,9 +33,6 @@
 #include "seqlz.h"
 
 static uint64_t rng_state = 0x9e3779b97f4a7c15ULL;
-
-/* --level */
-static unsigned int level = 2;
 
 static uint64_t next(void) {
     rng_state ^= rng_state << 13;
@@ -124,7 +120,7 @@ static void make_page(unsigned int kind, unsigned int v, unsigned char* p) {
         unsigned char magic[4];
 
         for (i = 0; i < 256; i++)
-            sum += w[i] = seqlz_lit_sets[5][i] ? pow(2.0, -0.9 * seqlz_lit_sets[5][i]) : 0;
+            sum += w[i] = seqlz_default_lengths.lit[5][i] ? pow(2.0, -0.9 * seqlz_default_lengths.lit[5][i]) : 0;
         for (i = 0; i < 4; i++)
             magic[i] = (unsigned char)next();
         for (k = 0; k < SEQLZ_BLOCK_SIZE;) {
@@ -198,17 +194,18 @@ static int write_pages(const char* base) {
 
 struct built {
     unsigned char page[SEQLZ_BLOCK_SIZE];
-    unsigned char lits[SEQLZ_BLOCK_SIZE];
     struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    unsigned int n_seq, n_lit, pos, last;
+    unsigned int n_seq, pos, last;
 };
 
 /* a sequence of ll literals, from lit(), and a match of ml bytes at off, applied to the page */
 static void add(struct built* b, unsigned int ll, unsigned int ml, unsigned int off, unsigned char (*lit)(void)) {
     unsigned int k;
 
+    if (b->pos > SEQLZ_BLOCK_SIZE || ll + ml > SEQLZ_BLOCK_SIZE - b->pos)
+        abort();
     for (k = 0; k < ll; k++)
-        b->page[b->pos++] = b->lits[b->n_lit++] = lit();
+        b->page[b->pos++] = lit();
     for (k = 0; k < ml; k++, b->pos++)
         b->page[b->pos] = b->page[b->pos - off];
     b->seq[b->n_seq].literals = (unsigned short)ll;
@@ -231,7 +228,7 @@ static unsigned char lit_long_code(void) {
 
     if (!n_pool)
         for (s = 0; s < 256; s++)
-            if (seqlz_lit_sets[0][s] >= 6 && seqlz_lit_sets[0][s] <= 8)
+            if (seqlz_default_lengths.lit[0][s] >= 6 && seqlz_default_lengths.lit[0][s] <= 8)
                 pool[n_pool++] = (unsigned char)s;
     return pool[below(n_pool)];
 }
@@ -332,11 +329,11 @@ static const char* build(unsigned int kind, struct built* b) {
     }
 }
 
-/* the page of b as seqlz_encode() writes it at --level; level 3 needs a state, the deltas need the page */
-static unsigned int encode_built(struct built* b, unsigned char* c, unsigned int cap) {
+/* the page of b as seqlz_encode() writes it */
+static unsigned int encode_built(const struct built* b, unsigned char* c) {
     static struct seqlz_state st;
 
-    return seqlz_encode(&st, b->seq, b->n_seq, b->lits, b->n_lit, b->page, c, cap, level);
+    return seqlz_encode(&st, b->seq, b->n_seq, b->page, c);
 }
 
 /* Instructions, branch misses and cycles in user space, of this thread. Instructions are the same on
@@ -415,7 +412,7 @@ struct job {
 static int do_compress(void* arg) {
     struct job* j = arg;
 
-    j->len = seqlz_compress_block(j->st, j->page, j->c, 2 * SEQLZ_BLOCK_SIZE, level);
+    j->len = seqlz_compress(j->page, j->c, j->st);
     return j->len ? 0 : -1;
 }
 
@@ -440,7 +437,7 @@ static int cmp_u64(const void* a, const void* b) {
  * and the median of their cycles: a single run's cycles can be far off on a phone. */
 static int count_decode(void) {
     static struct built b;
-    static unsigned char c[3 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static unsigned char c[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
     static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     struct job j = {0, 0, c, out, scratch, 0};
     struct counters ctr;
@@ -452,7 +449,7 @@ static int count_decode(void) {
     empty = measure(&ctr, do_nothing, 0);
     /* one decode first, so that the first page measured does not pay for the code and tables alone */
     build(0, &b);
-    j.len = encode_built(&b, c, sizeof c);
+    j.len = encode_built(&b, c);
     if (!j.len || do_decode(&j))
         return 1;
     printf(
@@ -469,7 +466,7 @@ static int count_decode(void) {
 
             if (k)
                 build(kind, &b);
-            j.len = encode_built(&b, c, sizeof c);
+            j.len = encode_built(&b, c);
             if (!j.len || do_decode(&j) || memcmp(out, b.page, SEQLZ_BLOCK_SIZE)) {
                 fprintf(stderr, "%s: page %u does not come back\n", name, k);
                 return 1;
@@ -498,7 +495,7 @@ static int count_decode(void) {
 /* Each page of a corpus compressed and decoded as zram would, one line per page: compressed length,
  * instructions and branch misses of the compression and of the decode. */
 static int count_pages(const char* path) {
-    static unsigned char page[SEQLZ_BLOCK_SIZE], c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static unsigned char page[SEQLZ_BLOCK_SIZE], c[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
     static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     static struct seqlz_state st;
     struct job j = {&st, page, c, out, scratch, 0};
@@ -532,7 +529,7 @@ static int count_pages(const char* path) {
 /* the made-up streams, one file per page, as seeds for seqlz_decode_cost_fuzz */
 static int write_streams(const char* dir) {
     static struct built b;
-    static unsigned char c[3 * SEQLZ_BLOCK_SIZE];
+    static unsigned char c[SEQLZ_COMPRESS_BOUND];
     unsigned int kind, k, len;
     char path[4096];
 
@@ -541,7 +538,7 @@ static int write_streams(const char* dir) {
             FILE* f;
 
             build(kind, &b);
-            len = encode_built(&b, c, sizeof c);
+            len = encode_built(&b, c);
             snprintf(path, sizeof path, "%s/stream-%u-%u", dir, kind, k);
             if (!len || !(f = fopen(path, "wb")) || fwrite(c, 1, len, f) != len || fclose(f))
                 return 1;
@@ -552,7 +549,7 @@ static int write_streams(const char* dir) {
 /* the decoder on compressed pages in files, as the fuzzer found them: instructions, branch misses and
  * cycles, or invalid */
 static int count_streams(int n, char** paths) {
-    static unsigned char c[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static unsigned char c[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
     static _Alignas(8) unsigned char scratch[SEQLZ_MEM_DECOMPRESS];
     struct job j = {0, 0, c, out, scratch, 0};
     struct counters ctr;
@@ -582,15 +579,6 @@ static int count_streams(int n, char** paths) {
 }
 
 int main(int argc, char** argv) {
-    if (argc >= 3 && !strcmp(argv[1], "--level")) {
-        level = (unsigned int)atoi(argv[2]);
-        if (level < 1 || level > SEQLZ_LEVEL_MAX) {
-            fprintf(stderr, "--level: 1 to %d\n", SEQLZ_LEVEL_MAX);
-            return 1;
-        }
-        argc -= 2;
-        argv += 2;
-    }
     if (argc == 3 && !strcmp(argv[1], "pages"))
         return write_pages(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "decode"))
@@ -602,7 +590,7 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !strcmp(argv[1], "count-streams"))
         return count_streams(argc - 2, argv + 2);
     fprintf(stderr,
-            "usage: seqlz-worst [--level <n>] pages <base> | count <pages file> | decode | streams <dir> | "
+            "usage: seqlz-worst pages <base> | count <pages file> | decode | streams <dir> | "
             "count-streams <file>...\n");
     return 1;
 }

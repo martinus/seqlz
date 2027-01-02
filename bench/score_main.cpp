@@ -3,9 +3,9 @@
 // Memory against time per page, from runs of tools/zram-vm/run.sh or seqlz-bench-*, see docs/plan.md
 // §1.1.
 
+#include "parse.h"
 #include "score.h"
 
-#include <charconv>
 #include <cstdio>
 #include <exception>
 #include <fstream>
@@ -61,11 +61,6 @@ void print_hull(std::vector<bench::codec_cost> const& codecs, bench::score_weigh
     }
 }
 
-bool parse(std::string_view s, double& out) {
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc{} && ptr == s.data() + s.size();
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -79,7 +74,7 @@ int main(int argc, char** argv) {
     auto const named = [](std::string_view spec, char const* option) {
         auto const colon = spec.rfind(':');
         auto x = 0.0;
-        if (colon == std::string_view::npos || colon == 0 || !parse(spec.substr(colon + 1), x) || x < 0.0) {
+        if (colon == std::string_view::npos || colon == 0 || !bench::parse(spec.substr(colon + 1), x) || x < 0.0) {
             throw std::invalid_argument(std::string(option) + " needs <name>:<number>, the number >= 0");
         }
         return std::pair(std::string(spec.substr(0, colon)), x);
@@ -88,7 +83,7 @@ int main(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) {
             auto const arg = std::string_view(argv[i]);
             auto const value = [&](double& out) {
-                if (i + 1 >= argc || !parse(argv[i + 1], out) || out < 0.0) {
+                if (i + 1 >= argc || !bench::parse(argv[i + 1], out) || out < 0.0) {
                     throw std::invalid_argument(std::string(arg) + " needs a number >= 0");
                 }
                 ++i;
@@ -107,7 +102,7 @@ int main(int argc, char** argv) {
                     per_cpu.push_back(spec);
                 } else {
                     auto cpus = 0.0;
-                    if (!parse(spec.first, cpus) || cpus < 1.0 || spec.second <= 0.0) {
+                    if (!bench::parse(spec.first, cpus) || cpus < 1.0 || spec.second <= 0.0) {
                         throw std::invalid_argument("--device needs <cpus>:<MiB>, both > 0");
                     }
                     devices.push_back({cpus, spec.second});

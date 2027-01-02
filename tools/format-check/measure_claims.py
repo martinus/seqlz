@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
 """measure_claims.py [--pages N] <compress> <pages>...: step 10 of docs/format-check.md, the numbers of
 docs/format.md's *Why:* sentences that only pages can give. The first N pages (default 2000) of each
-file are compressed at levels 1 to 3 by <compress>, a build of tools/seqlz-compress/compress.c, and
+file are compressed by <compress>, a build of tools/seqlz-compress/compress.c, and
 parsed as tools/seqlz-ref/seqlz_ref.py parses them, the bits of each field counted. Prints counts only,
 never page contents: pages from memory hold keys and passwords, so this runs locally, not in CI."""
 
@@ -18,39 +18,26 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
-from seqlz_ref import Bits, P
+from seqlz_ref import OFFSET_BITS, OFFSET_SCALE, Bits, P
 
 TABLES = seqlz_ref.load_tables()
-OFFSET_BITS = [0, 1, 8, P, 5, 8]
-OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 
 
 def count(block):
     """one valid block's counts"""
-    tok_codes, ll_codes, ml_codes, lit_codes, own_codes = TABLES
+    tok_codes, val_codes, lit_codes = TABLES
     c = collections.Counter(blocks=1)
     size = 1 << P
     h = block[0] | block[1] << 8
     n, e = h & 0x7FFF, 0
     if h & 0x8000:
         t = block[2]
-        w, code, e = 5 + (t >> 4 & 7), t & 15, t >> 7
-        c["coded"] += 1
-        c["coded_w"] += w
-        d = 0
-        if code == 8:
-            codes, d = seqlz_ref.own_table(block, 3 + w, own_codes)
-            c["own"] += 1
-            c["own_bytes"] += d
-            c["own_values"] += len(codes)
-            c["own_long"] += sum(1 for length, _ in codes if length >= 7)
-            c["own_40_100"] += 40 <= d <= 100
-        else:
-            codes = lit_codes[code]
+        w, codes, e = (((n + 7) // 8 * 10 + 7) // 8).bit_length(), lit_codes[t & 7], t >> 3
         sizes = int.from_bytes(block[3 : 3 + w], "little")
         s = [sizes >> (j * w) & ((1 << w) - 1) for j in range(8)]
-        c["largest_below_128"] += max(s) < 128
-        start = [3 + w + d]
+        c["coded"] += 1
+        c["bits_spare"] += w - max(s).bit_length()
+        start = [3 + w]
         for j in range(8):
             start.append(start[-1] + s[j])
         lits, lit_bits = [0] * n, [0] * n
@@ -65,8 +52,8 @@ def count(block):
         lits, lit_bits = list(block[2 : 2 + n]), [8] * n
         bits = Bits(block[2 + n :])
 
-    def value(vcodes):
-        sym = bits.symbol(vcodes)
+    def value():
+        sym = bits.symbol(val_codes)
         if sym < 16:
             return sym
         return (1 << (sym - 12)) + bits.read(sym - 12)
@@ -97,10 +84,10 @@ def count(block):
         off = bits.read(OFFSET_BITS[cl]) * OFFSET_SCALE[cl] if cl else last
         match_bits = bits.pos - at
         if ll == 15:
-            ll = 15 + value(ll_codes)
+            ll = 15 + value()
         copy(ll)
         at = bits.pos
-        ml = mlf + 4 if mlf < 31 else 35 + value(ml_codes)
+        ml = mlf + 4 if mlf < 31 else 35 + value()
         match_bits += bits.pos - at
         last = off
         c["matches"] += 1
@@ -122,7 +109,7 @@ def main():
     ap.add_argument("compress")
     ap.add_argument("files", nargs="+")
     args = ap.parse_args()
-    total = {level: collections.Counter() for level in (1, 2, 3)}
+    t = collections.Counter()
     with tempfile.TemporaryDirectory() as tmp, multiprocessing.get_context("fork").Pool() as pool:
         for k, f in enumerate(args.files):
             names = []
@@ -135,32 +122,22 @@ def main():
                     Path(names[-1]).write_bytes(page)
             for i in range(0, len(names), 500):
                 subprocess.run([args.compress, *names[i : i + 500]], check=True, stdout=subprocess.DEVNULL)
-            for level in (1, 2, 3):
-                blocks = (Path(f"{name}.{level}").read_bytes() for name in names)
-                for c in pool.imap_unordered(count, blocks, chunksize=64):
-                    total[level].update(c)
+            blocks = (Path(f"{name}.seqlz").read_bytes() for name in names)
+            for c in pool.imap_unordered(count, blocks, chunksize=64):
+                t.update(c)
             for name in names:
-                for suffix in ("", ".1", ".2", ".3"):
-                    Path(name + suffix).unlink()
-    for level, t in total.items():
-        print(f"level {level}: {t['blocks']} blocks, {t['coded']} with coded literals, {t['own']} with their own table")
-        if t["coded"]:
-            print(f"  C11: the largest stream below 128 bytes in {t['largest_below_128'] / t['coded']:.1%} of the coded blocks")
-            print(f"  C13: w is {t['coded_w'] / t['coded']:.2f} on average, 2 bytes per size {16 - t['coded_w'] / t['coded']:.1f} "
-                  f"bytes more per coded block, {(16 * t['coded'] - t['coded_w']) / t['blocks']:.2f} per block")
-        print(f"  C41: a match of 4 bytes {t['match_4_bits'] / t['match_4']:.1f} bits of token, offset and length, "
-              f"a literal {t['literal_bits'] / t['literals']:.2f} bits")
-        explicit = t["matches"] - t["class 0"]
-        offsets = sorted(((v, int(key[7:])) for key, v in t.items() if key.startswith("offset ")), reverse=True)
-        print(f"  C45: the repeat offset {t['class 0'] / t['matches']:.1%} of the matches; of the others "
-              + ", ".join(f"{o} {v / explicit:.1%}" for v, o in offsets[:4]))
-        if t["delta_literals"]:
-            print(f"  C56: {t['delta_zero'] / t['delta_literals']:.1%} of the literals as deltas are 0, "
-                  f"{t['delta_zero_without'] / t['delta_literals']:.1%} would be without")
-        if t["own"]:
-            print(f"  C62: {t['own_long'] / t['own_values']:.1%} of the byte values of own tables have a code of 7 to 10 bits")
-            print(f"  C63: {t['own_bytes'] / t['own_values']:.2f} bytes per byte value with a code, {t['own_bytes'] / t['own']:.1f} "
-                  f"per table, {t['own_40_100'] / t['own']:.1%} of the tables 40 to 100 bytes")
+                Path(name).unlink()
+                Path(name + ".seqlz").unlink()
+    print(f"{t['blocks']} blocks, {t['coded']} with coded literals")
+    print(f"  N2: w is {t['bits_spare'] / t['coded']:.2f} bits more on average than the largest stream needs")
+    print(f"  C41: a match of 4 bytes {t['match_4_bits'] / t['match_4']:.1f} bits of token, offset and length, "
+          f"a literal {t['literal_bits'] / t['literals']:.2f} bits")
+    explicit = t["matches"] - t["class 0"]
+    offsets = sorted(((v, int(key[7:])) for key, v in t.items() if key.startswith("offset ")), reverse=True)
+    print(f"  C45: the repeat offset {t['class 0'] / t['matches']:.1%} of the matches; of the others "
+          + ", ".join(f"{o} {v / explicit:.1%}" for v, o in offsets[:4]))
+    print(f"  C56: {t['delta_zero'] / t['delta_literals']:.1%} of the literals as deltas are 0, "
+          f"{t['delta_zero_without'] / t['delta_literals']:.1%} would be without")
 
 
 if __name__ == "__main__":

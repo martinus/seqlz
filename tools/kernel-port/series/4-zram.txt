@@ -1,0 +1,24 @@
+zram: add seqlz compression backend support
+
+CHANGELOG: Martin writes it. Problem, change, measured result; short.
+Facts for it, 1 January 2027:
+
+- Change: the backend, for 4 KiB pages only. A level or a dictionary is
+  refused with -EOPNOTSUPP, as lzo does.
+- Result, zram as swap in a VM, Ryzen 9 7950X at 4.5 GHz, mean of four
+  dumps of 20 000 pages, memory as % of the page and us per page written
+  (write + 0.73 x read): lz4 36.5% and 9.52, seqlz 25.5% and 10.19, zstd
+  level 3 25.3% and 20.22. Measured before the last change of the format,
+  measure it again.
+- The backend prefetches the compressed page before it decompresses it. On
+  an arm64 phone (Cortex-A76 and A55, Linux 4.14), in a test that launches
+  25 apps in turn, swap-ins got 6.6% faster, 7.5% on the A55 and 2.5% on
+  the A76: the codec's time, every other page with the prefetch. Not
+  prefetch_range(): it asks for every 4th line only, and does nothing
+  without ARCH_HAS_PREFETCH.
+- Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188
+  KiB.
+- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: has to
+  run again, stress.sh. Before the last change of the format, 6 boots of
+  15 minutes, 34.3 million pages swapped out and 32.5 million in, none
+  different, no report.

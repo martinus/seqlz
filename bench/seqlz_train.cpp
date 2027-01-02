@@ -92,7 +92,9 @@ std::vector<unsigned char> seqlz_token_lengths(std::vector<double> const& counts
     auto best_bits = 0.0;
     // at most 1 << SEQLZ_TOKEN_BITS codes fit, the escape is one of them
     auto const most = std::min(counts.size(), (std::size_t{1} << SEQLZ_TOKEN_BITS) - 1);
-    for (auto k = std::size_t{64}; k <= most; k = k + 64 <= most || k == most ? k + 64 : most) {
+    // k is 64, 128, ... and most
+    for (auto step = std::size_t{64}; step < most + 64; step += 64) {
+        auto const k = std::min(step, most);
         auto kept = std::vector<double>();
         auto escaped = 1.0;
         for (std::size_t i = 0; i < order.size(); ++i) {
@@ -140,12 +142,10 @@ seqlz_built_tables seqlz_build_tables(seqlz_counts const& c) {
     };
     auto t = seqlz_built_tables{};
     t.token = seqlz_token_lengths(plus_one(c.token));
-    t.ll = seqlz_code_lengths(plus_one(c.ll), SEQLZ_MAX_BITS);
-    t.ml = seqlz_code_lengths(plus_one(c.ml), SEQLZ_MAX_BITS);
+    t.value = seqlz_code_lengths(plus_one(c.value), SEQLZ_VALUE_BITS);
     for (auto const& h : c.lit) {
         t.lit.push_back(seqlz_lit_lengths(h));
     }
-    t.own = seqlz_code_lengths(plus_one(c.own), SEQLZ_OWN_CODE_BITS);
     return t;
 }
 
@@ -191,14 +191,12 @@ void write_seqlz_counts(std::ostream& out, seqlz_counts const& c) {
         out << "# " << line << '\n';
     }
     write_line(out, "token", c.token.data(), c.token.size());
-    write_line(out, "ll", c.ll.data(), c.ll.size());
-    write_line(out, "ml", c.ml.data(), c.ml.size());
+    write_line(out, "value", c.value.data(), c.value.size());
     for (std::size_t k = 0; k < c.lit.size(); ++k) {
         auto v = std::vector<double>{c.lit_pages[k]};
         v.insert(v.end(), c.lit[k].begin(), c.lit[k].end());
         write_line(out, "lit", v.data(), v.size());
     }
-    write_line(out, "own", c.own.data(), c.own.size());
     out.precision(precision);
 }
 
@@ -210,8 +208,7 @@ seqlz_counts read_seqlz_counts(std::istream& in) {
         c.comments.push_back(line.size() > 2 ? line.substr(2) : std::string());
     }
     c.token = read_line(in, "token", SEQLZ_TOKEN_SYMBOLS);
-    c.ll = read_line(in, "ll", SEQLZ_LEN_SYMBOLS);
-    c.ml = read_line(in, "ml", SEQLZ_LEN_SYMBOLS);
+    c.value = read_line(in, "value", SEQLZ_LEN_SYMBOLS);
     for (unsigned k = 0; k < SEQLZ_LIT_SETS; ++k) {
         auto const v = read_line(in, "lit", 257);
         c.lit_pages.push_back(v[0]);
@@ -219,7 +216,6 @@ seqlz_counts read_seqlz_counts(std::istream& in) {
         std::copy(v.begin() + 1, v.end(), h.begin());
         c.lit.push_back(h);
     }
-    c.own = read_line(in, "own", SEQLZ_OWN_SYMBOLS);
     auto line = std::string();
     while (std::getline(in, line)) {
         if (!line.empty() && line[0] != '#') {

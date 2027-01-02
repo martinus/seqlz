@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * seqs <pages file> <output>: the sequences seqlz-2's matcher finds on the pages zram keeps
+ * seqs <pages file> <output>: the sequences seqlz's matcher finds on the pages zram keeps
  * compressed, for offsets.py, which prices layouts of the offset classes on them. Same-filled pages and
  * pages of 3625 bytes and more are left out, as in bound.c. One record of four u16 per sequence with a
  * match, the last sequence has no token: min(ll, 15) + 16 * min(ml - 4, 31), the offset, the offset
@@ -8,7 +8,7 @@
  *   tools/gen-tables/gen-tables.sh seqlz_tables.c
  *   cc -O2 -Isrc -o seqs tools/seqlz-bound/seqs.c src/seqlz_codes.c src/seqlz_compress.c \
  *      src/seqlz_compress_literals.c src/seqlz_decompress.c src/seqlz_decompress_literals.c \
- *      src/seqlz_harness.c src/seqlz_lengths.c seqlz_tables.c
+ *      src/seqlz_harness.c seqlz_tables.c
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,9 +31,9 @@ int main(int argc, char** argv) {
 
         for (k = 1; k < SEQLZ_BLOCK_SIZE && page[k] == page[0]; k++)
             ;
-        if (k == SEQLZ_BLOCK_SIZE || seqlz_compress_block(&st, page, dst, sizeof dst, 2) >= 3625)
+        if (k == SEQLZ_BLOCK_SIZE || seqlz_compress(page, dst, &st) >= 3625)
             continue;
-        n = seqlz_find(&st, page, seq, 2);
+        n = seqlz_find(&st, page, seq);
         for (i = 0; i + 1 < n; i++) {
             unsigned int ll = seq[i].literals, ml = seq[i].match;
             unsigned short r[4];

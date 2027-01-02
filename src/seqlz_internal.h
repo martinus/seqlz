@@ -2,7 +2,10 @@
 #ifndef _LIB_SEQLZ_SEQLZ_INTERNAL_H
 #define _LIB_SEQLZ_SEQLZ_INTERNAL_H
 
-/* What the compressor and the decompressor share, besides seqlz_tables.h */
+/*
+ * What the codec's files share, besides seqlz_tables.h: first the compressor's,
+ * which the tests and tools use too, then the decompressor's
+ */
 
 #include <linux/build_bug.h>
 #include <linux/cache.h>
@@ -14,34 +17,10 @@
 
 #include "seqlz_tables.h"
 
-/*
- * The levels of seqlz_compress_block(), from the fastest to the one with the
- * smallest blocks. Level 1 keeps the literals raw.
- */
-#if SEQLZ_LEVELS >= 2
-/*
- * level 2: the literals or their deltas are Huffman coded, with one of 8 fixed
- * tables, where that saves enough
- */
-#define SEQLZ_LEVEL_CODED 2U
-static_assert(SEQLZ_LEVEL_CODED <= SEQLZ_LEVEL_MAX);
-#endif
-#if SEQLZ_LEVELS >= 3
-/* level 3: also with a literal table of the block's own */
-#define SEQLZ_LEVEL_OWN 3U
-static_assert(SEQLZ_LEVEL_OWN == SEQLZ_LEVEL_MAX);
-#endif
-
 /* linux/seqlz.h's block size and the format's log2 of it agree */
 static_assert(SEQLZ_BLOCK_SIZE == 1U << SEQLZ_BLOCK_BITS);
 static_assert((8U << SEQLZ_CLASS5_BITS) <= SEQLZ_BLOCK_SIZE,
 	      "class 5's offsets are inside the block");
-
-/*
- * The matcher's hash table: 1 << SEQLZ_HASH_BITS entries of 2 bytes, 8 KiB. A
- * smaller one made blocks larger, a larger one writes slower.
- */
-#define SEQLZ_HASH_BITS 12U
 
 /* the token of a sequence with a match, see the top of seqlz_format.h */
 static inline unsigned int seqlz_token(unsigned int ll, unsigned int ml,
@@ -91,27 +70,9 @@ static inline unsigned int seqlz_off_class(unsigned int off, unsigned int last)
 	return (3U - (off < 256U) - (off == 2U) + 2U * aligned) & is_new;
 }
 
-/*
- * The matcher's hash table, one per CPU, cleared for each block. Once the
- * matcher is done it holds what the coder of the literals needs: the slots of
- * the coded streams, and at SEQLZ_LEVEL_OWN, at its end, what the encoder needs
- * for a table of the block's own; see code_slots() and seqlz_code_own(). The
- * literals stay in the block at dst, and what their deltas are to as well.
- */
-struct seqlz_state {
-	union {
-		/* the matcher's hash table, seqlz_match.h */
-		u16 table[1U << SEQLZ_HASH_BITS];
-#if SEQLZ_LEVELS >= 2
-		/* the coded streams' slots, see LIT_SLOT() */
-		u8 slots[sizeof(u16) << SEQLZ_HASH_BITS];
-#endif
-#if SEQLZ_LEVELS >= 3
-		/* the own table's work, see state_own_work() */
-		u64 work[(sizeof(u16) << SEQLZ_HASH_BITS) / sizeof(u64)];
-#endif
-	};
-};
+/* the coded literals, see seqlz_compress_literals.c */
+u8 *seqlz_code_literals(u8 *d, const u8 *literals, u8 *refs, unsigned int n,
+			u8 *slots);
 
 /* the decoder copies literals this many bytes at a time, also past the last */
 #define SEQLZ_LIT_ROOM 16U
@@ -145,68 +106,19 @@ static inline void seqlz_prefetch_lines(const void *p, unsigned long size)
 /* seqlz_prefetch_lines() takes multiples of PREFETCH_STEP */
 static_assert(sizeof_field(struct seqlz_tables, decode) % PREFETCH_STEP == 0,
 	      "the sequences' tables");
+static_assert(sizeof_field(struct lit_table, decode) % PREFETCH_STEP == 0,
+	      "the literal tables");
 
-#if SEQLZ_LEVELS >= 2
 /*
- * The encoder codes a block's literals only where that saves more than 1/16 of
- * them plus this many bytes, at SEQLZ_LEVEL_CODED. Decoding coded literals has
- * a cost that does not depend on how many there are: the literal table has to
- * be read from memory, and the literals decoded into a buffer first.
- */
-#define SEQLZ_LIT_CODED_MIN 35U
-/*
- * The bytes that the literals' deltas have to save, by the encoder's sample:
- * they pay for the time to undo them.
- */
-#define SEQLZ_DELTA_SAVES 12U
-/*
- * The buffer the decoder decodes coded literals into, one per CPU, with
+ * The decoder's work memory is the buffer it decodes coded literals into, with
  * SEQLZ_LIT_ROOM bytes more than a block. The last step of
  * seqlz_decode_literals() also writes up to 8 decoded bytes past the last
  * literal.
  */
-#define SEQLZ_SCRATCH (SEQLZ_BLOCK_SIZE + SEQLZ_LIT_ROOM)
-/*
- * the interface's work memory of seqlz_decompress(): that buffer, and behind it
- * the decode table of a block's own literal table
- */
-#if SEQLZ_LEVELS >= 3
-static_assert(SEQLZ_MEM_DECOMPRESS ==
-	      SEQLZ_SCRATCH + (sizeof(u16) << SEQLZ_LIT_BITS));
-#else
-static_assert(SEQLZ_MEM_DECOMPRESS == SEQLZ_SCRATCH);
-#endif
-
-/*
- * How many literals the decoder takes from each stream after loading 8 bytes
- * of it: at least 56 bits are then left, enough for 5 codes of 10 bits.
- */
-#define SEQLZ_LIT_ROUNDS (56U / SEQLZ_LIT_BITS)
-/*
- * the largest stream: every 8th literal of a block, all with the longest code
- */
-#define LIT_STREAM_MAX \
-	((SEQLZ_BLOCK_SIZE / SEQLZ_LIT_STREAMS * SEQLZ_LIT_BITS + 7U) / 8U)
-static_assert(LIT_STREAM_MAX < 1U << SEQLZ_SIZE_BITS_MAX,
-	      "the widest size holds the largest stream");
-static_assert(sizeof_field(struct lit_table, decode) % PREFETCH_STEP == 0,
-	      "the literal tables");
-
-/* the coded literals, see seqlz_compress_literals.c */
-u8 *seqlz_code_literals(u8 *d, unsigned int n_literals, u8 *refs, u8 *slots);
-u8 *seqlz_code_page(u8 *d, const u8 *src, u8 *slots);
+static_assert(SEQLZ_MEM_DECOMPRESS == SEQLZ_BLOCK_SIZE + SEQLZ_LIT_ROOM);
 
 /* the coded literals, see seqlz_decompress_literals.c */
 const u8 *seqlz_decode_literals(const u8 *s, unsigned int src_len,
 				unsigned int n_lit, u8 *scratch);
-#endif /* SEQLZ_LEVELS >= 2 */
-
-#if SEQLZ_LEVELS >= 3
-/* SEQLZ_LIT_CODED_MIN at SEQLZ_LEVEL_OWN, which trades more time for bytes */
-#define SEQLZ_LIT_CODED_MIN_OWN 19U
-/* level 3's literals, see seqlz_compress_literals.c */
-u8 *seqlz_code_own(u8 *d, unsigned int n_literals, u8 *refs,
-		   struct seqlz_state *st);
-#endif /* SEQLZ_LEVELS >= 3 */
 
 #endif

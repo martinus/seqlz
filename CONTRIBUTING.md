@@ -71,7 +71,7 @@ The codec goes into the kernel as it is, so:
 - Plain C, `-std=gnu11`, freestanding: no libc, no floating point, no VLAs, no allocation.
 - No SIMD, and no inline assembly. A speedup has to come from code a C compiler keeps.
 - Stack frames below 1024 bytes, the limit of older 32-bit kernels. `tools/kernel-port/check.sh`
-  prints the three deepest and fails above it; today they are about 700 bytes.
+  prints the three deepest and fails above it; today they are about 500 bytes.
 - Big-endian has to work: read multi-byte values with explicit little endian loads, never by type
   punning. CI checks that s390x writes the same bytes as x86-64.
 - No sleeping and nothing that may fault: zram may call the codec with preemption disabled.
@@ -97,10 +97,10 @@ docs/format.md against the tables in `src/`, and pages that `src/` compressed de
 
 ```sh
 fuzz/smoke.sh 60 build-fuzz                 # what CI runs, a minute per target, needs clang
-AFL=$HOME/AFLplusplus fuzz/afl.sh out 30    # 30 AFL++ instances in the background, a third per target
+AFL=$HOME/AFLplusplus fuzz/afl.sh out 30    # 30 AFL++ instances in the background, a quarter per target
 ```
 
-`seqlz-train` trains the tables, and `src/seqlz_lengths.c` says on which pages. With
+`seqlz-train` trains the tables, and `docs/format.md` says on which pages. With
 `--counts bench/seqlz_counts.txt` it also writes the counts the tables are built
 from; the test `seqlz_train` fails until the counts in `bench/` give the tables in `src/`.
 

@@ -797,7 +797,7 @@ tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "2
     --run "24th Sep=read-zram0-2026-09-24.log" --source "main of 1st November 2026, c8f8c3f" --out docs/plots/seqlz-speed.svg
 tools/plot-codecs.py --run "zram dump of 23 Sep=read-zram0.log" --run "zram dump of 24 Sep=read-zram0-2026-09-24.log" \
     --skip seqlz-1 --source "main of 1st November 2026, c8f8c3f" --out docs/plots/seqlz-codecs.svg
-tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # the script is in the tag three-levels
 ```
 
 ## The numbers again on 16th October, all three levels with lzo-rle: the README's chart
@@ -1166,10 +1166,10 @@ A=lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3
 ALGOS=$A BOOTS=3 MODE=swap tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/phone-dump/p3-sample20000 >swap-p3.log   # and p5, zram0, zram0-2026-09-24
 ALGOS=$A BOOTS=3 tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/zram0-sample20000 >read-zram0.log                  # and zram0-2026-09-24
 ./build/seqlz-score swap-p3.log >swap-p3.score
-python3 tools/plot-readme.py --title "zram in a kernel VM, mean over four zram dumps" --note "..." --out docs/plots/levels-vm.svg swap-*.score
+python3 tools/plot-readme.py --title "zram in a kernel VM, mean over four zram dumps" --note "..." --out docs/plots/levels-vm-2027-01-01.svg swap-*.score
 tools/plot-speed.py --hot hot.tsv --hot-title "Hot loop, 23rd Sep dump" --run "23rd Sep=read-zram0.log" --run "24th Sep=read-zram0-2026-09-24.log" \
     --source "main of 1st January 2027, fb9400b" --out docs/plots/seqlz-speed.svg
-tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-levels.py phone/summary.txt phone/sizes-p3.txt docs/plots/levels-phone-2027-01-01.svg   # the script is in the tag three-levels
 tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "search server, 896 MiB=search/log.txt" \
     --build "kernel build, 1280 MiB=build/log.txt" --skip seqlz-1 --note "..." --out docs/plots/jobs-pc.svg
 ```
@@ -1183,8 +1183,8 @@ Status: measurement, 2027-01-01. Now: current.
 in 10.19 µs per page written, `lz4` 36.5% in 9.52: 30% less memory for 7% more time, 28% for 3% in the morning. That is 0.8% more than `zstd` 3 in half its time,
 1% to 2% less on the two phone dumps and 1% to 5% more on the two desktop ones. `seqlz-3` is only 1.3% smaller than `seqlz-2` now, for 4% more time. On the Mi 9T `seqlz-2` stores 6% less than
 in the morning, and takes 19% more time than `lz4` on the A76 and 28% more on the A55, 11% and 19% in the morning. The jobs short of memory have the same order, and no job on the PC got faster:
-the browser takes 1% longer than with the seqlz of the morning.* Code: `main` at `192941c`; charts `docs/plots/levels-vm.svg`,
-`levels-phone.svg`, `seqlz-speed.svg` and `jobs-pc.svg`, the morning's are `levels-vm-2027-01-01-before-deltas.svg` and `levels-phone-2027-01-01-before-deltas.svg`.
+the browser takes 1% longer than with the seqlz of the morning.* Code: `main` at `192941c`; charts `docs/plots/levels-vm-2027-01-01.svg`,
+`levels-phone-2027-01-01.svg`, `seqlz-speed.svg` and `jobs-pc.svg`, the morning's are `levels-vm-2027-01-01-before-deltas.svg` and `levels-phone-2027-01-01-before-deltas.svg`.
 
 **Kernel VM.** Set up as in the morning: kernel `4405c18c95d2`, gcc 16.2.1, Ryzen 9 7950X at 4.5 GHz with its boost off, `MODE=swap`, 3 boots, 20 000 pages per dump.
 Bytes per page and µs per page written at `r = 0.73`:

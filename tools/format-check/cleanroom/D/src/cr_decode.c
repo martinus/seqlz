@@ -44,26 +44,20 @@ static void build_lut(const unsigned char *lens, unsigned nsym, unsigned maxlen,
 }
 
 #define TOK_BITS 11
-#define LL_BITS 8
-#define ML_BITS 7
+#define VAL_BITS 8
 #define LIT_BITS 10
-#define OWN_BITS 8
 
 static entry lut_tok[1 << TOK_BITS];
-static entry lut_ll[1 << LL_BITS];
-static entry lut_ml[1 << ML_BITS];
+static entry lut_val[1 << VAL_BITS];
 static entry lut_lit[8][1 << LIT_BITS];
-static entry lut_own[1 << OWN_BITS];
 static int initialized;
 
 static void init_tables(void)
 {
     build_lut(cr_len_TOK, 3073, TOK_BITS, lut_tok);
-    build_lut(cr_len_LL, LEN_SYMBOLS, LL_BITS, lut_ll);
-    build_lut(cr_len_ML, LEN_SYMBOLS, ML_BITS, lut_ml);
+    build_lut(cr_len_VAL, LEN_SYMBOLS, VAL_BITS, lut_val);
     for (int i = 0; i < 8; i++)
         build_lut(cr_len_LIT + 256 * i, 256, LIT_BITS, lut_lit[i]);
-    build_lut(cr_len_OWN, 19, OWN_BITS, lut_own);
     initialized = 1;
 }
 
@@ -101,9 +95,9 @@ static inline unsigned symbol(bits *b, const entry *lut, unsigned maxlen)
     return e->sym;
 }
 
-static inline unsigned value(bits *b, const entry *lut, unsigned maxlen)
+static inline unsigned value(bits *b)
 {
-    unsigned s = symbol(b, lut, maxlen);
+    unsigned s = symbol(b, lut_val, VAL_BITS);
     if (s < 16)
         return s;
     unsigned k = s - 12;
@@ -122,51 +116,6 @@ static int check_end(const bits *b)
         return -1;
     if (rest && (b->p[b->n - 1] & ((1u << rest) - 1)))
         return -1;
-    return 0;
-}
-
-/* ---- a block's own literal table ------------------------------------------------------------ */
-
-/* Reads the table from src[at..len), zeros past len. Fills lut (1 << LIT_BITS entries) and *d.
- * Returns 0 if the table is valid. */
-static int read_own_table(const unsigned char *src, size_t len, size_t at, entry *lut, size_t *d)
-{
-    unsigned char lens[256];
-    bits b = {src + at, len - at, 0};
-    unsigned v = 0;      /* next byte value */
-    unsigned sum = 0;    /* sum of 2^-l, in units of 2^-LIT_BITS */
-    const unsigned one = 1u << LIT_BITS;
-
-    memset(lens, 0, sizeof lens);
-    for (;;) {
-        unsigned s = symbol(&b, lut_own, OWN_BITS);
-        if (s <= 9) {               /* a code of s + 1 bits */
-            unsigned l = s + 1;
-            if (v > 255)
-                return -1;          /* a byte value with a code above 255 */
-            lens[v++] = (unsigned char)l;
-            sum += one >> l;
-            if (sum > one)
-                return -1;          /* the sum goes above 1 */
-            if (sum == one)
-                break;              /* complete: the list ends */
-        } else {                    /* a run of 2^(k-1) + read(k-1) byte values without a code */
-            unsigned k = s - 9;
-            unsigned run = (1u << (k - 1)) + readbits(&b, k - 1);
-            if (v + run > 256)
-                return -1;          /* the run goes past 255 */
-            v += run;
-        }
-        /* each symbol is for at least one byte value, so v grows and the loop ends by v > 256 */
-    }
-    size_t used = (b.pos + 7) / 8;
-    if (used > b.n)
-        return -1;                  /* 3 + w + d > len */
-    unsigned rest = (unsigned)(8 * used - b.pos);
-    if (rest && (src[at + used - 1] & ((1u << rest) - 1)))
-        return -1;                  /* bits after the last symbol in its byte are not 0 */
-    *d = used;
-    build_lut(lens, 256, LIT_BITS, lut);
     return 0;
 }
 
@@ -214,15 +163,16 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         bstart = 2 + (size_t)n;
     } else {
         /* coded literals */
-        if (len < 3)
+        if (len < 16)
             return -1;
         unsigned t = src[2];
-        unsigned code = t & 15, w = 5 + ((t >> 4) & 7);
-        e = t >> 7;
-        if (len < 3 + w)
+        if (t > 15)
             return -1;
-        if (code > 8)
-            return -1;
+        const entry *lut = lut_lit[t & 7];
+        e = t >> 3;
+        unsigned m = ((n + 7) / 8 * 10 + 7) / 8, w = 0; /* the largest size of a stream, and its bits */
+        while (1u << w <= m)
+            w++;
 
         /* S: w bytes from 3, little endian; s[j] = (S >> (j * w)) & ((1 << w) - 1) */
         size_t s[8];
@@ -235,18 +185,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             s[j] = v;
         }
 
-        size_t at = 3 + w, dsize = 0;
-        entry own[1 << LIT_BITS];
-        const entry *lut;
-        if (code == 8) {
-            if (read_own_table(src, len, at, own, &dsize))
-                return -1;
-            lut = own;
-        } else {
-            lut = lut_lit[code];
-        }
-
-        size_t start = at + dsize;
+        size_t start = 3 + w;
         size_t total = 0;
         for (unsigned j = 0; j < 8; j++)
             total += s[j];
@@ -299,13 +238,13 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         default: off = readbits(&b, 8) * 8; break;
         }
         if (ll == 15)
-            ll = 15 + value(&b, lut_ll, LL_BITS);
+            ll = 15 + value(&b);
         if (ll > n - used || ll > BLOCK - o)
             return -1;
         copy_lits(out, &o, lits, &used, ll, e, last);
         size_t ml = mlf + 4;
         if (mlf == 31)
-            ml = 35 + value(&b, lut_ml, ML_BITS);
+            ml = 35 + value(&b);
         last = off;
         if (off == 0 || off > o || ml > BLOCK - o)
             return -1;

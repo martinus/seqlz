@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 #include "compare.h"
+#include "parse.h"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <istream>
 #include <ostream>
 #include <stdexcept>
@@ -117,8 +117,7 @@ T parse_field(std::string_view& line, std::size_t line_no) {
     auto const field = line.substr(0, end);
     line = end == std::string_view::npos ? std::string_view() : line.substr(end + 1);
     auto value = T{};
-    auto [ptr, ec] = std::from_chars(field.data(), field.data() + field.size(), value);
-    if (field.empty() || ec != std::errc{} || ptr != field.data() + field.size()) {
+    if (field.empty() || !parse(field, value)) {
         throw std::runtime_error("read_page_results: line " + std::to_string(line_no) + ": cannot parse '" +
                                  std::string(field) + "'");
     }

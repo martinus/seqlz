@@ -15,6 +15,12 @@
 #include "seqlz_internal.h"
 
 /*
+ * The matcher's hash table: 1 << SEQLZ_HASH_BITS entries of 2 bytes, 8 KiB. A
+ * smaller one made blocks larger, a larger one writes slower.
+ */
+#define SEQLZ_HASH_BITS 12U
+
+/*
  * zstd's prime for hashing 5 bytes. hash_64() uses another constant, and
  * with it the table slots, and so the output bytes, would change.
  */
@@ -87,10 +93,9 @@ static inline unsigned int seqlz_match_len(const u8 *p, const u8 *q,
  * bits as its 4 literals. Unlike lz4, every position is tried: skipping
  * would need more state in the loop. A match is not extended backwards into the
  * literals either, for the few that get longer. Each sequence goes to the
- * encoder as soon as it is found. with_deltas is for encode_seq().
+ * encoder as soon as it is found.
  */
 static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
-					      bool with_deltas,
 					      struct seqlz_encoder *e)
 {
 	/*
@@ -107,56 +112,60 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 	const u8 *const next = src + 1;
 	/* As wide as a pointer: in 32 bits every address takes an extension. */
 	size_t pos = 1;
-	unsigned int anchor = 0, last = 1, h, cand;
+	unsigned int anchor = 0, last = 1, h;
 	/* The repeated offset as a negative index: src + pos + back. */
 	long back = -1;
-	/*
-	 * The 8 bytes at pos (6 after a match), their hash, the table's entry,
-	 * the 4 bytes at that entry, and those that the repeated offset has for
-	 * pos + 1, loaded one position ahead for in-order cores. The entry is
-	 * still read after the position before it was stored, so the matches
-	 * are the same.
-	 */
+	/* The 8 bytes at pos (6 after a match), h is their hash. */
 	u64 v;
-	u32 cand_bytes, rep_bytes;
 
 	memset(table, 0, sizeof(u16) << SEQLZ_HASH_BITS);
 	v = get_unaligned_le64(src + pos);
 	h = seqlz_hash5(v);
-	/*
-	 * The table is clear, so cand is 0. The load stays: without it, the
-	 * compiler gave the matcher other registers, and writes were slower.
-	 */
-	cand = table[h];
-	cand_bytes = get_unaligned_le32(src + cand);
-	rep_bytes = get_unaligned_le32(next + pos + back);
-
 	while (pos < limit) {
-		u64 v_next = get_unaligned_le64(next + pos);
-		unsigned int h_next = seqlz_hash5(v_next), m, len;
-		/* the first 4 of those 8 bytes, without another load */
-		u32 cur = (u32)v;
-		/*
-		 * Both candidates are read before either is tested, and one
-		 * branch tests both. Reading both is always safe: the repeated
-		 * offset starts at 1 and the search at position 1, an offset is
-		 * never larger than the position it was found at, and the table
-		 * is cleared for each block, so both point into the block, the
-		 * table's before pos and the repeated offset's before pos + 1.
-		 * The 4 bytes at pos + 1 are the first of v_next.
-		 */
-		unsigned int rep_hit = rep_bytes == (u32)v_next;
-		unsigned int cand_hit = cand_bytes == cur;
+		unsigned int cand, rep_hit, m, len;
 
-		table[h] = (u16)pos;
-		if (!(rep_hit | cand_hit)) {
-			pos++;
-			v = v_next;
-			h = h_next;
+		/*
+		 * The positions without a match, in a loop of their own: so
+		 * the compiler keeps its variables in registers, and not the
+		 * encoder's.
+		 */
+		for (;;) {
+			u32 cand_bytes, rep_bytes;
+			unsigned int h_next, cand_hit;
+			u64 v_next;
+
+			/*
+			 * The last position with this hash, 0 if there is none,
+			 * the 4 bytes there, and the 4 that the repeated offset
+			 * has for pos + 1. Loaded before the bytes at pos + 1,
+			 * for in-order cores.
+			 *
+			 * Both candidates are read before either is tested, and
+			 * one branch tests both. Reading both is always safe:
+			 * the repeated offset starts at 1 and the search at
+			 * position 1, an offset is never larger than the
+			 * position it was found at, and the table is cleared
+			 * for each block, so both point into the block, the
+			 * table's before pos and the repeated offset's before
+			 * pos + 1.
+			 */
 			cand = table[h];
 			cand_bytes = get_unaligned_le32(src + cand);
 			rep_bytes = get_unaligned_le32(next + pos + back);
-			continue;
+			v_next = get_unaligned_le64(next + pos);
+			h_next = seqlz_hash5(v_next);
+
+			table[h] = (u16)pos;
+			/* the first 4 bytes of v_next are those at pos + 1 */
+			rep_hit = rep_bytes == (u32)v_next;
+			cand_hit = cand_bytes == (u32)v;
+			if (rep_hit | cand_hit)
+				break;
+			pos++;
+			if (pos == limit)
+				goto last_literals;
+			v = v_next;
+			h = h_next;
 		}
 		/* the repeated offset matched at pos + 1: pos is a literal */
 		if (rep_hit) {
@@ -169,7 +178,7 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 		last = (unsigned int)pos - m;
 		back = -(long)last;
 		encode_seq(e, src + anchor, (unsigned int)pos - anchor, len,
-			   last, with_deltas);
+			   last);
 		pos += len;
 		anchor = (unsigned int)pos;
 		/*
@@ -184,13 +193,10 @@ static __always_inline void seqlz_match_block(u16 *table, const u8 *src,
 			table[seqlz_hash5(w)] = (u16)(pos - 2);
 			v = w >> 16;
 			h = seqlz_hash5(v);
-			cand = table[h];
-			cand_bytes = get_unaligned_le32(src + cand);
-			rep_bytes = get_unaligned_le32(next + pos + back);
 		}
 	}
-	encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0,
-		   with_deltas);
+last_literals:
+	encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE - anchor, 0, 0);
 }
 
 #endif

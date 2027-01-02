@@ -5,20 +5,19 @@
  * RESULT, then powers the VM off. From the kernel command line:
  *   seqlz.corpus=<file>     a corpus' .pages, a path on the host
  *   seqlz.mmstat=1          also phase 1
- *   seqlz.level=1|2|3       seqlz's level for the swap
  *   seqlz.minutes=<n>       how long the swap is stressed, 0 for no phase 2
  *   seqlz.selftests=1       phase 3, the kernel's selftests of zram, which
  *                              stress.sh puts into /selftests; they run in a
  *                              chroot of the host, for its shell and tools
  *
- * 0. The backend refuses what it does not have: level 0 and 4, and a
- *    dictionary. zram creates its streams when disksize is written, so that
- *    write fails, with the backend's error.
- * 1. The pages of the corpus written to a new zram device with lz4, seqlz at
- *    level 1, 2 and 3: mm_stat right after, then every page read back and
- *    compared, and again into a page that another process writes to all the
- *    time: zram decompresses right into the page of a read with O_DIRECT, so
- *    what it then holds is anything, but no read may fail.
+ * 0. The backend refuses what it does not have: a level and a dictionary. zram
+ *    creates its streams when disksize is written, so that write fails, with
+ *    the backend's error.
+ * 1. The pages of the corpus written to a new zram device with lz4 and with
+ *    seqlz: mm_stat right after, then every page read back and compared, and
+ *    again into a page that another process writes to all the time: zram
+ *    decompresses right into the page of a read with O_DIRECT, so what it then
+ *    holds is anything, but no read may fail.
  * 2. zram as swap with seqlz, under memory pressure: one worker per CPU fills
  *    its part of 1.5 times the free memory with corpus pages, each with its
  *    worker, index and generation in its first 16 bytes. Then until the time
@@ -131,18 +130,6 @@ static unsigned long vmstat(const char *key)
 	return found;
 }
 
-/* algo is "lz4" or "seqlz"; level 0 for none */
-static void set_algo(int dev, const char *algo, int level)
-{
-	char v[64];
-
-	put_dev(dev, "comp_algorithm", algo);
-	if (level) {
-		snprintf(v, sizeof(v), "algo=%s level=%d", algo, level);
-		put_dev(dev, "algorithm_params", v);
-	}
-}
-
 /*
  * disksize written after comp_algorithm seqlz and the algorithm_params params
  * must fail with err
@@ -205,9 +192,9 @@ static void read_raced(int zf, size_t n, const char *label)
 }
 
 /* phase 1: a new device, all pages written, mm_stat, all read back */
-static void write_all(const char *corpus, int dev, const char *algo, int level)
+static void write_all(const char *corpus, int dev, const char *algo)
 {
-	char v[64], stat[256], label[32];
+	char v[64], stat[256];
 	size_t n, k, i, bad = 0;
 	int cf, zf;
 	char *buf, *back;
@@ -215,15 +202,14 @@ static void write_all(const char *corpus, int dev, const char *algo, int level)
 	n = open_corpus(corpus, &cf);
 	if (!n)
 		return;
-	snprintf(label, sizeof(label), level ? "%s:%d" : "%s", algo, level);
-	set_algo(dev, algo, level);
+	put_dev(dev, "comp_algorithm", algo);
 	snprintf(v, sizeof(v), "%zu", n * PAGE);
 	put_dev(dev, "disksize", v);
 	snprintf(v, sizeof(v), "/dev/zram%d", dev);
 	zf = open(v, O_RDWR | O_DIRECT);
 	if (posix_memalign((void **)&buf, PAGE, CHUNK * PAGE) ||
 	    posix_memalign((void **)&back, PAGE, CHUNK * PAGE) || zf < 0) {
-		printf("RESULT FAIL %s: cannot open %s\n", label, v);
+		printf("RESULT FAIL %s: cannot open %s\n", algo, v);
 		return;
 	}
 	for (k = 0; k < n; k += CHUNK) {
@@ -231,27 +217,27 @@ static void write_all(const char *corpus, int dev, const char *algo, int level)
 
 		if (pread(cf, buf, len, (off_t)(k * PAGE)) != (ssize_t)len ||
 		    pwrite(zf, buf, len, (off_t)(k * PAGE)) != (ssize_t)len) {
-			printf("RESULT FAIL %s: write at page %zu\n", label, k);
+			printf("RESULT FAIL %s: write at page %zu\n", algo, k);
 			return;
 		}
 	}
 	snprintf(v, sizeof(v), "/sys/block/zram%d/mm_stat", dev);
 	first_line(v, stat, sizeof(stat));
-	printf("RESULT mm_stat %-8s %zu pages: %s\n", label, n, stat);
+	printf("RESULT mm_stat %-8s %zu pages: %s\n", algo, n, stat);
 	for (k = 0; k < n; k += CHUNK) {
 		size_t len = (n - k < CHUNK ? n - k : CHUNK) * PAGE;
 
 		if (pread(cf, buf, len, (off_t)(k * PAGE)) != (ssize_t)len ||
 		    pread(zf, back, len, (off_t)(k * PAGE)) != (ssize_t)len) {
-			printf("RESULT FAIL %s: read at page %zu\n", label, k);
+			printf("RESULT FAIL %s: read at page %zu\n", algo, k);
 			return;
 		}
 		for (i = 0; i < len / PAGE; i++)
 			bad += memcmp(buf + i * PAGE, back + i * PAGE, PAGE) != 0;
 	}
 	printf("RESULT %s %s read back: %zu of %zu pages differ\n",
-	       bad ? "FAIL" : "ok", label, bad, n);
-	read_raced(zf, n, label);
+	       bad ? "FAIL" : "ok", algo, bad, n);
+	read_raced(zf, n, algo);
 	close(zf);
 	close(cf);
 	free(buf);
@@ -362,7 +348,7 @@ static void write_swap_header(int dev, size_t bytes)
 }
 
 /* phase 2 */
-static void thrash(const char *corpus, int dev, int level, long minutes)
+static void thrash(const char *corpus, int dev, long minutes)
 {
 	unsigned long free_bytes = meminfo("MemAvailable:");
 	unsigned long in0 = vmstat("pswpin"), out0 = vmstat("pswpout");
@@ -371,7 +357,7 @@ static void thrash(const char *corpus, int dev, int level, long minutes)
 	char v[64], stat[256];
 	int w, status, failed = 0;
 
-	set_algo(dev, "seqlz", level);
+	put_dev(dev, "comp_algorithm", "seqlz");
 	snprintf(v, sizeof(v), "%lu", free_bytes * 4);
 	put_dev(dev, "disksize", v);
 	write_swap_header(dev, free_bytes * 4);
@@ -380,8 +366,8 @@ static void thrash(const char *corpus, int dev, int level, long minutes)
 		printf("RESULT FAIL swapon %s: %s\n", v, strerror(errno));
 		return;
 	}
-	printf("RESULT swap: seqlz:%d, %ld workers, %zu pages each, %lu MiB available, %ld minutes\n",
-	       level, cpus, per, free_bytes >> 20, minutes);
+	printf("RESULT swap: %ld workers, %zu pages each, %lu MiB available, %ld minutes\n",
+	       cpus, per, free_bytes >> 20, minutes);
 	fflush(stdout);
 	for (w = 0; w < cpus; w++) {
 		pid_t pid = fork();
@@ -450,7 +436,7 @@ int main(void)
 {
 	const char *corpus;
 	char version[256];
-	int cf, level;
+	int cf;
 
 	mount("devtmpfs", "/dev", "devtmpfs", 0, 0);
 	mount("sysfs", "/sys", "sysfs", 0, 0);
@@ -465,23 +451,19 @@ int main(void)
 	first_line("/proc/version", version, sizeof(version));
 	printf("RESULT kernel %s\n", version);
 	corpus = arg("corpus", "");
-	level = atoi(arg("level", "2"));
 
-	expect_refused(4, "algo=seqlz level=0", EINVAL);
-	expect_refused(4, "algo=seqlz level=4", EINVAL);
+	expect_refused(2, "algo=seqlz level=1", EOPNOTSUPP);
 	/* any file is a dictionary to zram, this one is there */
-	expect_refused(4, "algo=seqlz dict=/init", EOPNOTSUPP);
+	expect_refused(2, "algo=seqlz dict=/init", EOPNOTSUPP);
 
 	if (*corpus && open_corpus(corpus, &cf)) {
 		close(cf);
 		if (atoi(arg("mmstat", "0"))) {
-			write_all(corpus, 0, "lz4", 0);
-			write_all(corpus, 1, "seqlz", 1);
-			write_all(corpus, 2, "seqlz", 2);
-			write_all(corpus, 3, "seqlz", 3);
+			write_all(corpus, 0, "lz4");
+			write_all(corpus, 1, "seqlz");
 		}
 		if (atol(arg("minutes", "10")) > 0)
-			thrash(corpus, 4, level, atol(arg("minutes", "10")));
+			thrash(corpus, 2, atol(arg("minutes", "10")));
 	}
 	if (atoi(arg("selftests", "0")))
 		selftests();

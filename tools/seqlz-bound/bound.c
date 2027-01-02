@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * bound <pages file>: per symbol kind of seqlz-2, the bits its codes take on these pages, and
+ * bound <pages file>: per symbol kind of seqlz, the bits its codes take on these pages, and
  * the counts of the symbols, as JSON for bound.py, which compares them with the entropy and with
  * Huffman codes fitted to the same pages. Checks per page that the counted bits give the compressed
  * size. Same-filled pages are left out, as zram does; pages zram stores raw, of 3625 bytes and more,
@@ -8,7 +8,7 @@
  *   tools/gen-tables/gen-tables.sh seqlz_tables.c
  *   cc -O2 -Isrc -o bound tools/seqlz-bound/bound.c src/seqlz_codes.c src/seqlz_compress.c \
  *      src/seqlz_compress_literals.c src/seqlz_decompress.c src/seqlz_decompress_literals.c \
- *      src/seqlz_harness.c src/seqlz_lengths.c seqlz_tables.c
+ *      src/seqlz_harness.c seqlz_tables.c
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,9 +41,9 @@ int main(int argc, char** argv) {
     if (!f)
         return 1;
     while (fread(page, 1, SEQLZ_BLOCK_SIZE, f) == SEQLZ_BLOCK_SIZE) {
-        unsigned int len = seqlz_compress_block(&st, page, dst, sizeof dst, 2), n = seqlz_find(&st, page, seq, 2);
+        unsigned int len = seqlz_compress(page, dst, &st), n = seqlz_find(&st, page, seq);
         unsigned int coded = dst[1] >> 7, set = dst[2] & 7U, last = 1, extra, k, in = 0, nlit = 0;
-        unsigned int deltas = coded && dst[2] >> SEQLZ_LIT_DELTA_AT;
+        unsigned int deltas = coded && dst[2] & SEQLZ_LIT_DELTA;
         double bits = 0, sbits[8] = {0};
 
         /* zram's same-filled pages never reach the codec */
@@ -89,17 +89,17 @@ int main(int argc, char** argv) {
                     unsigned int s = seqlz_len_symbol(ll - SEQLZ_LL_CAP, &extra);
 
                     ll_hist[s]++;
-                    b_llc += L->ll[s];
+                    b_llc += L->value[s];
                     b_llx += extra;
-                    bits += L->ll[s] + extra;
+                    bits += L->value[s] + extra;
                 }
                 if (ml - 4 >= SEQLZ_ML_CAP) {
                     unsigned int s = seqlz_len_symbol(ml - 4 - SEQLZ_ML_CAP, &extra);
 
                     ml_hist[s]++;
-                    b_mlc += L->ml[s];
+                    b_mlc += L->value[s];
                     b_mlx += extra;
-                    bits += L->ml[s] + extra;
+                    bits += L->value[s] + extra;
                 }
                 last = seq[i].offset;
             }
@@ -110,8 +110,8 @@ int main(int argc, char** argv) {
                     b ^= page[in + k - dist];
                 if (coded) {
                     lit_hist[set][b]++;
-                    b_lit += seqlz_lit_sets[set][b];
-                    sbits[nlit % 8] += seqlz_lit_sets[set][b];
+                    b_lit += seqlz_default_lengths.lit[set][b];
+                    sbits[nlit % 8] += seqlz_default_lengths.lit[set][b];
                 } else {
                     raw_hist[b]++;
                     b_rawlit += 8;
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         {
             /* the header, and the bits that fill up the last byte of each stream and the bitstream */
             double expect;
-            unsigned int width = SEQLZ_SIZE_BITS_MIN + ((dst[2] >> SEQLZ_LIT_WIDTH_AT) & 7U), hdr = coded ? 3 + width : 2;
+            unsigned int width = seqlz_size_bits(nlit), hdr = coded ? SEQLZ_LIT_HEADER(width) : SEQLZ_HEADER;
 
             b_hdr += 8.0 * hdr;
             expect = hdr + (bits + 7) / 8;

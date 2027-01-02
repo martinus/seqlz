@@ -79,9 +79,7 @@ extern const struct bench_codec bench_codec_lz4hc;
 extern const struct bench_codec bench_codec_lzo;
 extern const struct bench_codec bench_codec_lzo_rle;
 extern const struct bench_codec bench_codec_zstd;
-extern const struct bench_codec bench_codec_seqlz_1;
-extern const struct bench_codec bench_codec_seqlz_2;
-extern const struct bench_codec bench_codec_seqlz_3;
+extern const struct bench_codec bench_codec_seqlz;
 extern const struct bench_codec bench_codec_lz4_prefetch;
 
 /*

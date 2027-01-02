@@ -122,14 +122,14 @@ its own test pages does not get better.
 | Every page comes back exactly | it is somebody's memory | every run, and 10 s of fuzzing |
 | The decoder is safe with damaged data: no access outside of its buffers, always an end | a hard rule of the kernel | the guard program, 10 s of fuzzing with ASan and UBSan, long runs before a release |
 | Plain C, no assembly, no SIMD, no floating point, no attributes or pragmas | the kernel cannot use them here, or only with a lot of extra code | the source is searched |
-| The code does the same in every build: no `#if` but on `SEQLZ_LEVELS`, no names that start with `__` but a few, no plain `char` or `wchar_t`, no new name that is a macro in the kernel | the tests have to test what is measured | the source is searched, also for the names that `--linux` defines, all builds have the same flags, and `zram` in the VM has to store exactly the bytes that the tested codec writes |
+| The code does the same in every build: no `#if` but a header's guard, no names that start with `__` but a few, no plain `char` or `wchar_t`, no new name that is a macro in the kernel | the tests have to test what is measured | the source is searched, also for the names that `--linux` defines, all builds have the same flags, and `zram` in the VM has to store exactly the bytes that the tested codec writes |
 | Nothing stays from one page to the next: no writable variables, and the work memory and the output hold garbage at the start of each call | zram compresses on all CPUs at the same time, other pages come between | the object files, also of the kernel, and `tools/swap-cost-guard.c` with garbage in the buffers and MSan |
 | The decoder gets the compressed bytes and nothing else, and no result depends on an address | zram copies them somewhere else | the guard program: another process decompresses; it runs on your pages too |
 | At most 8192 bytes of work memory to compress and 8192 to decompress, 2048 bytes of stack | every CPU holds the work memory all the time, and the kernel's stack is small | the header, and the guard program |
 | At most 64 KiB of tables, 96 KiB with the code | they take cache from others | the object files |
 | No calls but `memcpy()`, `memmove()`, `memset()`, `memcmp()` | the codec does not allocate or sleep | the object files |
 | A damaged page is refused where the format can tell | zram has no checksum | the project's tests |
-| Only the codec's files in `src/` count, and only those that `main` has, and `tools/gen-tables/gen_seqlz_tables.c`, which prints the tables | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
+| Only the codec's files in `src/` count, and only those that `main` has, and the two files of `tools/gen-tables/`, which print the tables | a changed benchmark is no better codec | the benchmark comes from `main`. For a pull request we run `main`'s `swap-cost.py`, too |
 
 The project's tests have to pass as well: `cmake -S . -B build -G Ninja && cmake --build build --target seqlz_test && build/seqlz_test`. Change a test only
 when you change the format or the blocks on purpose, and say which and why. A better cost with a failing or a missing test counts as no result.
@@ -155,8 +155,8 @@ the first ideas fail. Many were judged with another score, so a close "no" may b
 The catalog has one line per design, sorted by area. `grep -n '^\*\*' docs/explored-designs.md` lists the areas, `grep -n 'Untried:' docs/explored-designs.md`
 what was left open. Names and numbers of older entries can be from before a change, their `Status:` line says so.
 
-seqlz has three levels now, and in the end there will be one. `--level` chooses which one is measured, by default 2.
-The levels share the matcher, so a change there also changes levels 1 and 3. Measure those too, they may not get worse.
+seqlz had three levels until 1st January 2027, and older entries name them: `seqlz-2` is the one that was kept
+([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). The tool cannot compare with a commit from before that, as the functions it calls were others.
 
 The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, in two minutes on 32 threads. On 31st December
 that was worth another 0.5% to 1.6%. Try it last, and measure the change without new tables first: they need a large set of training pages, and those must not be the ones you measure with.
@@ -164,9 +164,9 @@ that was worth another 0.5% to 1.6%. Try it last, and measure the change without
 
 ## Where the formula comes from
 
-We slowed `seqlz-2` down on purpose, or made its pages larger, and measured how much longer real work takes. We did that with
+We slowed seqlz down on purpose, or made its pages larger, and measured how much longer real work takes. We did that with
 app switching on a phone (Xiaomi Mi 9T, Linux 4.14) and on a PC (Ryzen 9 7950X at 3.6 GHz, in a VM) with 24 browser tabs, a search
-server and a kernel build, all short of memory. `lz4`, `lzo-rle`, `zstd` 3 and the levels of seqlz ran too.
+server and a kernel build, all short of memory. `lz4`, `lzo-rle`, `zstd` 3 and the three levels seqlz had then ran too.
 
 Then we compared formulas: how many pairs of variants does each one put in the right order? `bytes² × (read + write)` gets 262 of 302 right,
 and 39 of 46 of the real codecs. `bytes` alone gets 195, `read + write` alone 173. Others are about as good: `bytes × (read + write)` 249 and

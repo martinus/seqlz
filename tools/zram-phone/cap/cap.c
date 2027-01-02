@@ -187,8 +187,7 @@ static int cap_decompress(struct crypto_tfm *tfm, const u8 *src,
 		}                                                            \
 	}
 
-static struct crypto_alg algs[] = { ALG("lz4"), ALG("seqlz-main-2"),
-				    ALG("seqlz-main-3") };
+static struct crypto_alg algs[] = { ALG("lz4"), ALG("seqlz-main") };
 
 static u64 kept(const struct sample *s)
 {

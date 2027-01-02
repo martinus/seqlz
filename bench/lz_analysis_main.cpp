@@ -14,6 +14,7 @@
 #include "kernel_codecs/zram_codec.h"
 #include "lz_analysis.h"
 #include "page_stats.h"
+#include "parse.h"
 // seqlz.h is C, written for the kernel
 extern "C" {
 #include "seqlz.h"
@@ -22,7 +23,6 @@ extern "C" {
 
 #include <array>
 #include <bit>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -361,7 +361,7 @@ void usage() {
                  "usage: seqlz-lz-analysis --corpus <base> [--codec lz4|lz4hc|seqlz] [--level <n>]\n"
                  "\n"
                  "The matches come from --codec, default lz4hc, at zram's default level unless --level; seqlz is\n"
-                 "seqlz-1's own matcher.\n");
+                 "seqlz's own matcher.\n");
 }
 
 } // namespace
@@ -387,8 +387,7 @@ int main(int argc, char** argv) {
             }
         } else if (arg == "--level" && i + 1 < argc) {
             auto const v = std::string_view(argv[++i]);
-            auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), level);
-            if (ec != std::errc{} || ptr != v.data() + v.size()) {
+            if (!bench::parse(v, level)) {
                 usage();
                 return 2;
             }
@@ -426,7 +425,7 @@ int main(int argc, char** argv) {
             }
             auto parsed = parsed_page{};
             if (own_matcher) {
-                auto const n = seqlz_find(state.get(), src.data(), seqs.data(), 1);
+                auto const n = seqlz_find(state.get(), src.data(), seqs.data());
                 auto in = std::size_t{0};
                 for (unsigned k = 0; k < n; ++k) {
                     parsed.sequences.push_back({seqs[k].literals, seqs[k].match, seqs[k].offset});
@@ -472,7 +471,7 @@ int main(int argc, char** argv) {
             sequences += static_cast<double>(p.sequences.size());
         }
         if (own_matcher) {
-            std::printf("corpus %s, %zu pages, seqlz-1's matcher\n", base.c_str(), pages.size());
+            std::printf("corpus %s, %zu pages, seqlz's matcher\n", base.c_str(), pages.size());
         } else {
             std::printf("corpus %s, %zu pages, %s level %d\n", base.c_str(), pages.size(), codec->name, params.level);
         }

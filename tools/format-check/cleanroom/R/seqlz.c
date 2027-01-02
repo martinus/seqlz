@@ -32,8 +32,7 @@ typedef struct {
  * Build a decode table from code lengths. len[i] is symbol i's code length,
  * 0 if it has none. nsym is the number of symbols, sorted points to storage
  * of at least nsym entries. Returns 0 on success, -1 if the lengths are not a
- * complete prefix code (used only for the block's own table; the fixed tables
- * are known complete).
+ * complete prefix code (the fixed tables are known complete).
  */
 static int build_dectab(dectab *t, const unsigned char *len, int nsym,
                         uint16_t *sorted)
@@ -149,10 +148,12 @@ static int br_symbol(breader *b, const dectab *t)
     return -1;
 }
 
-/* value(table): a length value (seqlz.rst, "Length values"). */
-static long br_value(breader *b, const dectab *t)
+static dectab val_tab;
+
+/* value(): a length value (seqlz.rst, "Length values"). */
+static long br_value(breader *b)
 {
-    int s = br_symbol(b, t);
+    int s = br_symbol(b, &val_tab);
     if (s < 0)
         return -1;
     if (s < 16)
@@ -165,10 +166,9 @@ static long br_value(breader *b, const dectab *t)
 
 /* ---- fixed tables, built once ----------------------------------------- */
 
-static dectab tok_tab, ll_tab, ml_tab, lit_tab[8];
+static dectab tok_tab, lit_tab[8];
 static uint16_t tok_sorted[3073];
-static uint16_t ll_sorted[24];
-static uint16_t ml_sorted[24];
+static uint16_t val_sorted[24];
 static uint16_t lit_sorted[8][256];
 static int tables_ready;
 
@@ -176,79 +176,10 @@ static void init_tables(void)
 {
     int i;
     build_dectab(&tok_tab, seqlz_tok_len, 3073, tok_sorted);
-    build_dectab(&ll_tab, seqlz_ll_len, 24, ll_sorted);
-    build_dectab(&ml_tab, seqlz_ml_len, 24, ml_sorted);
+    build_dectab(&val_tab, seqlz_val_len, 24, val_sorted);
     for (i = 0; i < 8; i++)
         build_dectab(&lit_tab[i], seqlz_lit_len[i], 256, lit_sorted[i]);
     tables_ready = 1;
-}
-
-/* ---- block's own literal table ---------------------------------------- */
-
-static dectab own_descr_tab;
-static uint16_t own_descr_sorted[19];
-static int own_descr_ready;
-
-/*
- * Parse the block's own literal table starting at byte off0 of the block.
- * On success fills lit_len[256] with the code lengths, sets *d_out to the
- * number of bytes the table occupies, and returns 0. Returns -1 if the
- * description is invalid (see "A block's own literal table").
- */
-static int parse_own_table(const unsigned char *src, size_t len, size_t off0,
-                           unsigned char *lit_len, size_t *d_out)
-{
-    breader b;
-    long sum;          /* code space in units of 2^-10 */
-    const long full = 1L << 10;
-    int bv = 0;        /* next byte value to describe */
-    size_t d, k;
-
-    memset(lit_len, 0, 256);
-    br_init(&b, src, off0, len - off0); /* may read as 0 past len */
-
-    sum = 0;
-    for (;;) {
-        int s = br_symbol(&b, &own_descr_tab);
-        if (s < 0)
-            return -1;
-        if (s <= 9) {
-            int l = s + 1; /* code of l bits for byte value bv */
-            if (bv > 255)
-                return -1; /* a byte value with a code is above 255 */
-            lit_len[bv] = (unsigned char)l;
-            bv++;
-            sum += full >> l;
-            if (sum > full)
-                return -1; /* the sum goes above 1 */
-            if (sum == full)
-                break; /* table complete */
-        } else {
-            int kk = s - 9;          /* k from 1 to 9 */
-            long r = br_read(&b, kk - 1);
-            long run = (1L << (kk - 1)) + r;
-            if ((long)bv + run > 256)
-                return -1; /* a run of byte values without a code past 255 */
-            bv += (int)run;
-            /* a run never completes the table (sum unchanged) */
-        }
-    }
-
-    /* d = number of bytes the description occupies; trailing bits are 0 */
-    d = (b.pos + 7) >> 3;
-    if (off0 + d > len)
-        return -1; /* 3 + w + d > len; also catches reads past len */
-
-    /* bits after the last symbol in its byte must be 0 */
-    for (k = b.pos; k < d * 8; k++) {
-        size_t bytei = off0 + (k >> 3);
-        int bit = (src[bytei] >> (7 - (k & 7))) & 1;
-        if (bit)
-            return -1;
-    }
-
-    *d_out = d;
-    return 0;
 }
 
 /* ---- the decoder ------------------------------------------------------ */
@@ -284,27 +215,24 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         b_start = 2 + n;
     } else {
         /* coded literals */
-        unsigned t, code, w, e;
-        size_t off_sizes, off_own, d = 0, sum_s, start_j;
+        unsigned t, m, w, e;
+        size_t off_sizes, sum_s, start_j;
         unsigned s[8];
-        dectab *lt;                 /* table used for the literals */
-        dectab own_tab;             /* block's own table, if code == 8 */
-        uint16_t own_sorted[256];
-        unsigned char own_len[256];
+        dectab *lt; /* table used for the literals */
         int j;
 
-        if (len < 3)
-            return -1; /* no byte 2 */
+        if (len < 16)
+            return -1;
         t = src[2];
-        code = t & 15;
-        w = 5 + ((t >> 4) & 7); /* 5..12 */
-        e = t >> 7;             /* 0 or 1 */
-
-        if (len < (size_t)3 + w)
+        if (t > 15)
             return -1;
+        e = t >> 3; /* 0 or 1 */
         delta = e != 0;
-        if (code > 8)
-            return -1;
+        lt = &lit_tab[t & 7];
+        m = ((n + 7) / 8 * 10 + 7) / 8; /* the largest size of a stream */
+        w = 0;
+        while ((1u << w) <= m)
+            w++;
 
         /* the w bytes from 3 are one number S; s[j] are w-bit fields */
         off_sizes = 3;
@@ -327,32 +255,14 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             }
         }
 
-        off_own = 3 + w;
-        if (code == 8) {
-            if (!own_descr_ready) {
-                if (build_dectab(&own_descr_tab, seqlz_own_len, 19,
-                                 own_descr_sorted) != 0)
-                    return -1;
-                own_descr_ready = 1;
-            }
-            if (parse_own_table(src, len, off_own, own_len, &d) != 0)
-                return -1;
-            if (build_dectab(&own_tab, own_len, 256, own_sorted) != 0)
-                return -1;
-            lt = &own_tab;
-        } else {
-            d = 0;
-            lt = &lit_tab[code];
-        }
-
         sum_s = 0;
         for (j = 0; j < 8; j++)
             sum_s += s[j];
-        if (off_own + d + sum_s > len)
+        if ((size_t)3 + w + sum_s > len)
             return -1;
 
         /* decode the 8 literal streams */
-        start_j = off_own + d;
+        start_j = 3 + w;
         {
             size_t cur = start_j;
             for (j = 0; j < 8; j++) {
@@ -395,7 +305,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
         }
 
         lit_src = lits;
-        b_start = off_own + d + sum_s;
+        b_start = (size_t)3 + w + sum_s;
     }
 
     /* ---- sequence bitstream ---- */
@@ -454,7 +364,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
             }
 
             if (ll == 15) {
-                long v = br_value(&B, &ll_tab);
+                long v = br_value(&B);
                 if (v < 0)
                     return -1;
                 ll = 15 + (unsigned)v;
@@ -477,7 +387,7 @@ int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
 
             ml = mlf + 4;
             if (mlf == 31) {
-                mlv = br_value(&B, &ml_tab);
+                mlv = br_value(&B);
                 if (mlv < 0)
                     return -1;
                 ml = (unsigned)(35 + mlv);

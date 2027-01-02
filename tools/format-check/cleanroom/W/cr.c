@@ -12,10 +12,9 @@
 /* ---- features (FEATURES.md) ---- */
 enum {
     F_LAYOUT = 0,                   /* raw, coded */
-    F_CODE = F_LAYOUT + 2,          /* 0..8 */
-    F_W = F_CODE + 9,               /* 5..12 */
-    F_W_ABOVE_MIN = F_W + 8,
-    F_E = F_W_ABOVE_MIN + 1,        /* 0, 1 */
+    F_CODE = F_LAYOUT + 2,          /* 0..7 */
+    F_W = F_CODE + 8,               /* 2..10 */
+    F_E = F_W + 9,                  /* 0, 1 */
     F_END = F_E + 2,                /* literals only, last match reaches the end, last literals > 0 */
     F_EMPTY_STREAMS = F_END + 3,
     F_TOKCODE = F_EMPTY_STREAMS + 1,/* own code, escape of a token with a code, escape of one without */
@@ -23,23 +22,20 @@ enum {
     F_MLF = F_LLF + 16,             /* 0..31 */
     F_CLASS = F_MLF + 32,           /* 0..5 */
     F_CLASS0_FIRST = F_CLASS + 6,
-    F_LLSYM = F_CLASS0_FIRST + 1,   /* 0..23 */
-    F_MLSYM = F_LLSYM + 24,         /* 0..23 */
+    F_LLSYM = F_CLASS0_FIRST + 1,   /* 0..23, for ll */
+    F_MLSYM = F_LLSYM + 24,         /* 0..23, for ml */
     F_OFF = F_MLSYM + 24,           /* off 1, off == |out|, off < ml */
     F_DELTA = F_OFF + 3,            /* as it is at the block's start, delta undone */
     F_X = F_DELTA + 2,              /* x = 8 for another last, x = last */
-    F_OWNSYM = F_X + 2,             /* 0..18 */
-    F_OWN = F_OWNSYM + 19,          /* run split in several symbols, byte values after the last code, last code 255 */
-    F_LITLEN = F_OWN + 3,           /* code length of a literal 1..10 */
+    F_LITLEN = F_X + 2,             /* code length of a literal 1..10 */
     F_NSEQ = F_LITLEN + 10,         /* sequences with a token: 1, 2-15, 16-255, 256-1023 */
     F_NFEAT = F_NSEQ + 4
 };
 
 static const struct { int base, count, first; const char *name; const char *const *names; } fams[] = {
     {F_LAYOUT, 2, 0, "layout", (const char *const[]){"raw", "coded"}},
-    {F_CODE, 9, 0, "code", NULL},
-    {F_W, 8, 5, "w", NULL},
-    {F_W_ABOVE_MIN, 1, 0, "w", (const char *const[]){"above-smallest"}},
+    {F_CODE, 8, 0, "table", NULL},
+    {F_W, 9, 2, "w", NULL},
     {F_E, 2, 0, "e", NULL},
     {F_END, 3, 0, "end", (const char *const[]){"literals-only", "match-reaches-end", "last-literals"}},
     {F_EMPTY_STREAMS, 1, 0, "coded", (const char *const[]){"empty-streams"}},
@@ -48,13 +44,11 @@ static const struct { int base, count, first; const char *name; const char *cons
     {F_MLF, 32, 0, "mlf", NULL},
     {F_CLASS, 6, 0, "class", NULL},
     {F_CLASS0_FIRST, 1, 0, "class", (const char *const[]){"0-first-sequence"}},
-    {F_LLSYM, 24, 0, "LL-symbol", NULL},
-    {F_MLSYM, 24, 0, "ML-symbol", NULL},
+    {F_LLSYM, 24, 0, "ll-symbol", NULL},
+    {F_MLSYM, 24, 0, "ml-symbol", NULL},
     {F_OFF, 3, 0, "offset", (const char *const[]){"1", "equals-out", "below-ml"}},
     {F_DELTA, 2, 0, "delta", (const char *const[]){"start-as-is", "undone"}},
     {F_X, 2, 0, "x", (const char *const[]){"8", "last"}},
-    {F_OWNSYM, 19, 0, "OWN-symbol", NULL},
-    {F_OWN, 3, 0, "own", (const char *const[]){"run-split", "uncoded-after-last", "last-code-255"}},
     {F_LITLEN, 10, 1, "literal-code-length", NULL},
     {F_NSEQ, 4, 0, "sequences", (const char *const[]){"1", "2-15", "16-255", "256-1023"}},
 };
@@ -148,15 +142,13 @@ static void make_codes(const unsigned char *len, int nsym, unsigned short *code)
     for (int s = 0; s < nsym; s++) if (len[s]) code[s] = (unsigned short)first[len[s]]++;
 }
 
-static unsigned short TOK_C[3073], LL_C[24], ML_C[24], LIT_C[8][256], OWN_C[19];
+static unsigned short TOK_C[3073], VAL_C[24], LIT_C[8][256];
 static int codes_made;
 static void init_codes(void) {
     if (codes_made) return;
     make_codes(TOK_LEN, 3073, TOK_C);
-    make_codes(LL_LEN, 24, LL_C);
-    make_codes(ML_LEN, 24, ML_C);
+    make_codes(VAL_LEN, 24, VAL_C);
     for (int t = 0; t < 8; t++) make_codes(LIT_LEN + 256 * t, 256, LIT_C[t]);
-    make_codes(OWN_LEN, 19, OWN_C);
     codes_made = 1;
 }
 
@@ -169,22 +161,21 @@ static int len_symbol(unsigned v, int *b, unsigned *extra) {
     return bb + 12;
 }
 
-static void put_value(bitw *w, const unsigned char *len, const unsigned short *code, unsigned v,
-                      unsigned long long *cnt, int fam) {
+static void put_value(bitw *w, unsigned v, unsigned long long *cnt, int fam) {
     int b; unsigned extra;
     int s = len_symbol(v, &b, &extra);
-    put(w, code[s], len[s]);
+    put(w, VAL_C[s], VAL_LEN[s]);
     put(w, extra, b);
     if (cnt) cnt[fam + s]++;
 }
 
 static range LL_BK[39], ML_BK[55];
 static void init_buckets(void) {
-    /* ll: 0..14 in the token; 15 + value(LL): 16 symbols of one value, 8 of a range */
+    /* ll: 0..14 in the token; 15 + value(): 16 symbols of one value, 8 of a range */
     for (int i = 0; i < 15; i++) LL_BK[i] = (range){(unsigned)i, (unsigned)i};
     for (int s = 0; s < 16; s++) LL_BK[15 + s] = (range){15u + s, 15u + s};
     for (int s = 16; s < 24; s++) LL_BK[15 + s] = (range){15u + (1u << (s - 12)), 15u + (2u << (s - 12)) - 1};
-    /* ml: 4..34 in the token; 35 + value(ML) */
+    /* ml: 4..34 in the token; 35 + value() */
     for (int i = 0; i < 31; i++) ML_BK[i] = (range){4u + i, 4u + i};
     for (int s = 0; s < 16; s++) ML_BK[31 + s] = (range){35u + s, 35u + s};
     for (int s = 16; s < 24; s++) ML_BK[31 + s] = (range){35u + (1u << (s - 12)), 35u + (2u << (s - 12)) - 1};
@@ -208,81 +199,12 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
     int coded = (int)pick(r, 2);
     int code = 0, e = 0;
     if (coded) {
-        code = (int)pick(r, 9);
+        code = (int)pick(r, 8);
         e = (int)pick(r, 2);
     }
 
-    /* a block's own literal table */
-    unsigned char own_len[256];
-    unsigned short own_code[256];
-    unsigned char own_desc[512];
-    bitw ownw = {own_desc, sizeof own_desc, 0};
-    int own_sym[256], own_m = 0;
-    if (coded && code == 8) {
-        int m = (int)pick_log(r, 2, 256);         /* byte values with a code, 2 to 256 */
-        unsigned char depth[256];
-        int leaves = 2;
-        depth[0] = depth[1] = 1;
-        while (leaves < m) {                      /* split a leaf: first its depth, below 10 */
-            int dl[10], nd = 0;
-            for (int dd = 1; dd < 10; dd++)
-                for (int i = 0; i < leaves; i++) if (depth[i] == dd) { dl[nd++] = dd; break; }
-            int dd = dl[pick(r, (unsigned)nd)];
-            int cand[256], k = 0;
-            for (int i = 0; i < leaves; i++) if (depth[i] == dd) cand[k++] = i;
-            int i = cand[pick(r, (unsigned)k)];
-            depth[i]++;
-            depth[leaves++] = depth[i];
-        }
-        for (int i = m - 1; i > 0; i--) {         /* which length the i-th byte value with a code gets */
-            int j = (int)pick(r, (unsigned)i + 1);
-            unsigned char t = depth[i]; depth[i] = depth[j]; depth[j] = t;
-        }
-        memset(own_len, 0, sizeof own_len);
-        int left = 256 - m, v0 = 0;
-        for (int i = 0; i < m; i++) {             /* byte values without a code before each one */
-            int gap = (int)pick_log(r, 1, (unsigned)left + 1) - 1;
-            left -= gap;
-            v0 += gap;
-            own_len[v0++] = depth[i];
-        }
-        int lastv = 255;
-        while (!own_len[lastv]) lastv--;
-        for (int v = 0; v < 256; v++) if (own_len[v]) own_sym[own_m++] = v;
-        /* the description */
-        int prev_run = 0;
-        for (int v = 0; v <= lastv;) {
-            if (own_len[v]) {
-                int s = own_len[v] - 1;
-                put(&ownw, OWN_C[s], OWN_LEN[s]);
-                CNT(F_OWNSYM + s);
-                prev_run = 0;
-                v++;
-            } else {
-                int z = 0;
-                while (!own_len[v + z]) z++;
-                v += z;
-                while (z > 0) {
-                    int kmax = 1;
-                    while ((1 << kmax) <= z) kmax++;  /* 2^(kmax-1) <= z */
-                    int k = 1 + (int)pick(r, (unsigned)kmax);
-                    int base = 1 << (k - 1);
-                    int rmax = base - 1 < z - base ? base - 1 : z - base;
-                    int rr = (int)pick(r, (unsigned)rmax + 1);
-                    put(&ownw, OWN_C[9 + k], OWN_LEN[9 + k]);
-                    put(&ownw, (unsigned)rr, k - 1);
-                    CNT(F_OWNSYM + 9 + k);
-                    if (prev_run) CNT(F_OWN + 0);
-                    prev_run = 1;
-                    z -= base + rr;
-                }
-            }
-        }
-        CNT(lastv < 255 ? F_OWN + 1 : F_OWN + 2);
-        make_codes(own_len, 256, own_code);
-    }
-    const unsigned char *lit_len = coded ? (code == 8 ? own_len : LIT_LEN + 256 * code) : NULL;
-    const unsigned short *lit_code = coded ? (code == 8 ? own_code : LIT_C[code]) : NULL;
+    const unsigned char *lit_len = LIT_LEN + 256 * code;
+    const unsigned short *lit_code = LIT_C[code];
 
     /* how this block's sequences tend to be: chance to end, buckets of the lengths */
     int endk = (int)pick(r, 13);                  /* each step ends with chance 2^-endk */
@@ -292,13 +214,11 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
     unsigned char seqbuf[16384];           /* B: at most 1023 sequences of at most 72 bits */
     bitw bw = {seqbuf, sizeof seqbuf, 0};
     unsigned char stored[BLOCK];                  /* the literals as the layout stores them */
+    unsigned char plain[BLOCK];                   /* and as they are in the block */
     unsigned nl = 0, pos = 0, last = 1, nseq = 0;
 
 #define LITERAL() do {                                                              \
-        unsigned p_ = pos, s_, x_;                                                  \
-        if (!coded) s_ = pick(r, 256);                                              \
-        else if (code == 8) s_ = (unsigned)own_sym[pick(r, (unsigned)own_m)];      \
-        else s_ = pick(r, 256);                                                     \
+        unsigned p_ = pos, s_ = pick(r, 256), x_;                                   \
         unsigned o_ = s_;                                                           \
         if (e) {                                                                    \
             x_ = last % 8 ? 8 : last;                                               \
@@ -307,6 +227,7 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
             else { o_ = s_ ^ block[p_ - x_]; CNT(F_DELTA + 1); }                    \
         }                                                                           \
         if (coded) CNT(F_LITLEN + lit_len[s_] - 1);                                 \
+        plain[nl] = (unsigned char)o_;                                              \
         stored[nl++] = (unsigned char)s_;                                           \
         block[pos++] = (unsigned char)o_;                                           \
     } while (0)
@@ -356,8 +277,8 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
         }
         static const int obits[6] = {0, 1, 8, P, 5, 8};
         put(&bw, x, obits[c]);
-        if (ll >= 15) put_value(&bw, LL_LEN, LL_C, ll - 15, cnt, F_LLSYM);
-        if (ml >= 35) put_value(&bw, ML_LEN, ML_C, ml - 35, cnt, F_MLSYM);
+        if (ll >= 15) put_value(&bw, ll - 15, cnt, F_LLSYM);
+        if (ml >= 35) put_value(&bw, ml - 35, cnt, F_MLSYM);
         CNT(F_LLF + llf); CNT(F_MLF + mlf); CNT(F_CLASS + c);
         if (c == 0 && nseq == 0) CNT(F_CLASS0_FIRST);
         if (off == 1) CNT(F_OFF + 0);
@@ -367,12 +288,31 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
         last = off;
         nseq++;
     }
-    CNT(F_LAYOUT + coded);
     if (nseq) CNT(F_NSEQ + (nseq == 1 ? 0 : nseq < 16 ? 1 : nseq < 256 ? 2 : 3));
 
     /* assemble */
     size_t len = 0;
     size_t bbytes = bytes_of(&bw);
+    unsigned char sbuf[8][1024];           /* a stream: at most 512 codes of 10 bits */
+    bitw sw[8];
+    unsigned s[8];
+    size_t stot = 0;
+    unsigned m = ((nl + 7) / 8 * 10 + 7) / 8, w = 0;  /* the largest size of a stream, and its bits */
+    while ((1u << w) <= m) w++;
+    if (coded) {
+        for (int j = 0; j < 8; j++) sw[j] = (bitw){sbuf[j], sizeof sbuf[j], 0};
+        for (unsigned i = 0; i < nl; i++) put(&sw[i & 7], lit_code[stored[i]], lit_len[stored[i]]);
+        for (int j = 0; j < 8; j++) {
+            s[j] = (unsigned)bytes_of(&sw[j]);
+            stot += s[j];
+        }
+        len = 3 + (size_t)w + stot + bbytes;
+        if (len < 16) {                    /* too short for coded literals: the same block with raw ones */
+            coded = 0;
+            memcpy(stored, plain, nl);
+        }
+    }
+    CNT(F_LAYOUT + coded);
     if (!coded) {
         len = 2 + nl + bbytes;
         if (len > cap) return 0;
@@ -382,41 +322,23 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
         memcpy(dst + 2 + nl, seqbuf, bbytes);
         return len;
     }
-    unsigned char sbuf[8][1024];           /* a stream: at most 512 codes of 10 bits */
-    bitw sw[8];
-    for (int j = 0; j < 8; j++) sw[j] = (bitw){sbuf[j], sizeof sbuf[j], 0};
-    for (unsigned i = 0; i < nl; i++) put(&sw[i & 7], lit_code[stored[i]], lit_len[stored[i]]);
-    unsigned s[8], smax = 0;
-    size_t stot = 0;
-    for (int j = 0; j < 8; j++) {
-        s[j] = (unsigned)bytes_of(&sw[j]);
-        if (s[j] > smax) smax = s[j];
-        stot += s[j];
-    }
-    int wmin = 5;
-    while ((1u << wmin) <= smax) wmin++;
-    int w = wmin + (int)pick(r, (unsigned)(13 - wmin));
-    CNT(F_W + w - 5);
-    if (w > wmin) CNT(F_W_ABOVE_MIN);
+    CNT(F_W + w - 2);
     CNT(F_CODE + code);
     CNT(F_E + e);
     if (nl < 8) CNT(F_EMPTY_STREAMS);
-    size_t d = bytes_of(&ownw);
-    len = 3 + (size_t)w + d + stot + bbytes;
     if (len > cap) return 0;
     size_t o = 0;
     dst[o++] = (unsigned char)(nl & 255);
     dst[o++] = (unsigned char)(0x80 | nl >> 8);
-    dst[o++] = (unsigned char)(code | (w - 5) << 4 | e << 7);
-    for (int i = 0; i < w; i++) {                 /* S: s[j] at bits j*w, little endian */
+    dst[o++] = (unsigned char)(code | e << 3);
+    for (unsigned i = 0; i < w; i++) {                 /* S: s[j] at bits j*w, little endian */
         unsigned v = 0;
         for (int bit = 0; bit < 8; bit++) {
-            int k = 8 * i + bit, j = k / w, sb = k % w;
+            unsigned k = 8 * i + (unsigned)bit, j = k / w, sb = k % w;
             if ((s[j] >> sb) & 1) v |= 1u << bit;
         }
         dst[o++] = (unsigned char)v;
     }
-    memcpy(dst + o, own_desc, d); o += d;
     for (int j = 0; j < 8; j++) { memcpy(dst + o, sbuf[j], s[j]); o += s[j]; }
     memcpy(dst + o, seqbuf, bbytes); o += bbytes;
     return o;

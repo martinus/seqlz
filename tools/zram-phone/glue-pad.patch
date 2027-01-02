@@ -1,12 +1,11 @@
 --- a/tools/zram-phone/glue.c
 +++ b/tools/zram-phone/glue.c
-@@ -8,13 +8,24 @@
+@@ -8,13 +8,23 @@
  #include <linux/crypto.h>
  #include <linux/init.h>
  #include <linux/module.h>
 +#include <linux/moduleparam.h>
  #include <linux/prefetch.h>
-+#include <linux/smp.h>
  #include <linux/slab.h>
 +#include <linux/string.h>
  #include <linux/vmalloc.h>
@@ -15,8 +14,8 @@
  #include "seqlz.h"
  
  /*
-+ * seqlz-3 at its own speed with zstd's bytes: pad/1024 more bytes per page. The last 2 bytes hold how many
-+ * bytes were added, those 2 included
++ * seqlz at its own speed with the bytes of a larger codec: pad/1024 more bytes per page. The last 2 bytes hold
++ * how many bytes were added, those 2 included
 + */
 +static uint pad = 48;
 +module_param(pad, uint, 0444);
@@ -25,19 +24,16 @@
   * The page's compressed data prefetched before it is decoded, as the kernel's
   * backend does (../kernel-port/backend_seqlz.c). pf=0 is without it,
   * prefetch/pfread.c switches it.
-@@ -44,14 +55,20 @@
- 		      u8 *dst, unsigned int *dlen, unsigned int level)
+@@ -44,10 +54,18 @@
+ 		      u8 *dst, unsigned int *dlen)
  {
  	struct q_ctx *c = crypto_tfm_ctx(tfm);
--	unsigned int len;
 +	unsigned int len, add;
  
- 	if (slen != SEQLZ_BLOCK_SIZE)
+ 	if (slen != SEQLZ_BLOCK_SIZE || *dlen < SEQLZ_COMPRESS_BOUND)
  		return -EINVAL;
- 	len = seqlz_compress_block(&c->st, src, dst, *dlen, level);
- 	if (!len)
- 		return -EINVAL;
--	*dlen = len;
+-	*dlen = seqlz_compress(src, dst, &c->st);
++	len = seqlz_compress(src, dst, &c->st);
 +	/* zram gives two pages at dst and stores a page raw from about 3625 bytes */
 +	add = max(2u, (len * pad + 512) / 1024);
 +	if (len + add > *dlen)
@@ -48,7 +44,7 @@
  	return 0;
  }
  
-@@ -71,11 +88,12 @@
+@@ -55,11 +73,12 @@
  			unsigned int slen, u8 *dst, unsigned int *dlen)
  {
  	struct q_ctx *c = crypto_tfm_ctx(tfm);
@@ -64,14 +60,14 @@
  		return -EINVAL;
  	*dlen = SEQLZ_BLOCK_SIZE;
  	return 0;
-@@ -84,8 +102,8 @@
- /* one per level; build.sh puts the build's name into each */
- #define Q_ALG(level)                                                         \
- 	{                                                                    \
--		.cra_name = "seqlz-" #level,                                 \
--		.cra_driver_name = "seqlz-" #level "-generic",               \
-+		.cra_name = "seqlz-pad-" #level,                                 \
-+		.cra_driver_name = "seqlz-pad-" #level "-generic",               \
- 		.cra_flags = CRYPTO_ALG_TYPE_COMPRESS,                       \
- 		.cra_ctxsize = sizeof(struct q_ctx),                         \
- 		.cra_module = THIS_MODULE,                                   \
+@@ -67,8 +86,8 @@
+ 
+ /* build.sh puts the build's name into both names */
+ static struct crypto_alg alg = {
+-	.cra_name = "seqlz",
+-	.cra_driver_name = "seqlz-generic",
++	.cra_name = "seqlz-pad",
++	.cra_driver_name = "seqlz-pad-generic",
+ 	.cra_flags = CRYPTO_ALG_TYPE_COMPRESS,
+ 	.cra_ctxsize = sizeof(struct q_ctx),
+ 	.cra_module = THIS_MODULE,

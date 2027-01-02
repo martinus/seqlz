@@ -95,6 +95,12 @@ function(seqlz_kernel_library target extra_flags)
     target_link_libraries(${target} PUBLIC seqlz_kernel_runtime)
 endfunction()
 
+# the library of the codecs above that a codec's name is built into: lz4 and lz4hc, lzo and lzo_rle, zstd, seqlz
+function(seqlz_kernel_lib_of codec out)
+    string(REGEX MATCH "^(lz4|lzo|zstd|seqlz)" family "${codec}")
+    set(${out} seqlz_kernel_${family} PARENT_SCOPE)
+endfunction()
+
 # a codec of the kernel tree's libdir, with the kernel headers of bench/kernel_codecs/compat/
 function(seqlz_kernel_codec target libdir extra_flags)
     seqlz_kernel_library(${target} "${extra_flags}" ${ARGN})
@@ -134,17 +140,9 @@ seqlz_kernel_codec(seqlz_kernel_zstd lib/zstd ""
 seqlz_kernel_library(seqlz_kernel_seqlz -O3 ${SEQLZ_SOURCES} src/zram_seqlz.c)
 target_include_directories(seqlz_kernel_seqlz PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/bench/kernel_codecs")
 
-foreach(codec lz4 lz4hc lzo lzo_rle zstd seqlz_1 seqlz_2 seqlz_3)
+foreach(codec lz4 lz4hc lzo lzo_rle zstd seqlz)
     string(REPLACE "_" "-" name ${codec})
-    if(codec MATCHES "^lz4")
-        set(lib seqlz_kernel_lz4)
-    elseif(codec STREQUAL "zstd")
-        set(lib seqlz_kernel_zstd)
-    elseif(codec MATCHES "^seqlz")
-        set(lib seqlz_kernel_seqlz)
-    else()
-        set(lib seqlz_kernel_lzo)
-    endif()
+    seqlz_kernel_lib_of(${codec} lib)
     add_executable(seqlz-bench-${name} bench/bench_main.cpp)
     target_compile_definitions(seqlz-bench-${name} PRIVATE SEQLZ_CODEC=bench_codec_${codec})
     target_link_libraries(seqlz-bench-${name} PRIVATE seqlz_bench ${lib} seqlz_warnings)
@@ -160,5 +158,3 @@ target_link_libraries(seqlz-bench-interleaved PRIVATE seqlz_bench seqlz_kernel_l
 add_executable(seqlz-lz-analysis bench/lz_analysis_main.cpp bench/lz_analysis.cpp)
 target_include_directories(seqlz-lz-analysis PRIVATE src)
 target_link_libraries(seqlz-lz-analysis PRIVATE seqlz_bench seqlz_kernel_lz4 seqlz_kernel_seqlz seqlz_warnings)
-
-set(SEQLZ_HAVE_KERNEL_CODECS ON)

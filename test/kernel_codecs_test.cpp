@@ -120,9 +120,7 @@ std::vector<bench_codec const*> codecs() {
             &bench_codec_lzo,
             &bench_codec_lzo_rle,
             &bench_codec_zstd,
-            &bench_codec_seqlz_1,
-            &bench_codec_seqlz_2,
-            &bench_codec_seqlz_3};
+            &bench_codec_seqlz};
 }
 
 // A zram device (params) with the per-CPU contexts of one CPU, set up the way zram does it.
@@ -186,8 +184,10 @@ page compress(bench_codec const& codec, page const& src) {
     return device(codec).compress(src);
 }
 
-bool rejects(bench_codec const& codec, int level) {
+bool rejects(bench_codec const& codec, int level, page const& dict = {}) {
     auto p = bench_params{};
+    p.dict = dict.data();
+    p.dict_size = dict.size();
     p.level = level;
     p.page_size = page_size;
     auto const failed = codec.setup_params(&p) != 0;
@@ -246,6 +246,11 @@ page record_dict() {
     return d;
 }
 
+// none, and one where the codec takes it
+std::vector<page> dictionaries(bench_codec const& codec) {
+    return &codec == &bench_codec_seqlz ? std::vector<page>{page()} : std::vector<page>{page(), record_dict()};
+}
+
 std::filesystem::path temp_path(std::string const& name) {
     return std::filesystem::temp_directory_path() / ("seqlz-" + std::to_string(::getpid()) + "-" + name);
 }
@@ -290,7 +295,7 @@ bool zstd_cli_decompress(page const& frame, page& out, page const& dict = {}) {
 
 TEST_CASE("kernel codecs: every page roundtrips through every codec, with and without dictionary") {
     for (auto const* codec : codecs()) {
-        for (auto const& dict : {page(), record_dict()}) {
+        for (auto const& dict : dictionaries(*codec)) {
             auto pages = test_pages();
             for (std::size_t i = 0; i < pages.size(); ++i) {
                 auto const name = std::string(codec->name);
@@ -363,19 +368,6 @@ TEST_CASE("kernel codecs: every page is compressed on its own, also with a dicti
     }
 }
 
-TEST_CASE("kernel codecs: seqlz takes no dictionary, its tables are part of the format") {
-    // A dictionary of exactly the size of struct seqlz_lengths once replaced seqlz's code lengths. The
-    // tables are fixed now (docs/format.md), so such a dictionary is ignored like any other: one of zeros,
-    // no code at all, would have failed the setup.
-    auto const dict = page(sizeof(seqlz_lengths));
-    auto const p = text_page();
-    for (auto const* codec : {&bench_codec_seqlz_1, &bench_codec_seqlz_2, &bench_codec_seqlz_3}) {
-        auto const name = std::string(codec->name);
-        CAPTURE(name);
-        CHECK(device(*codec, BENCH_LEVEL_DEFAULT, dict).compress(p) == device(*codec).compress(p));
-    }
-}
-
 TEST_CASE("kernel codecs: lzo-rle writes the lzo-rle stream, lzo does not") {
     // lzo1x_compress.c starts an lzo-rle stream with the marker 17 and the bitstream version 1, which
     // lzo1x_decompress_safe() checks for. Plain lzo output of a page starting with a literal does not.
@@ -418,29 +410,14 @@ TEST_CASE("kernel codecs: memory per CPU and per device") {
     CHECK(device(bench_codec_zstd, BENCH_LEVEL_DEFAULT, dict).params().allocated > 0);
 }
 
-TEST_CASE("kernel codecs: seqlz compresses with the hash table, seqlz-2 decompresses with the scratch") {
+TEST_CASE("kernel codecs: seqlz compresses with the hash table and decompresses with the scratch") {
     // the split of zram's series of October 2026 costs seqlz no memory: what the one context had, the
     // compression context and the decompression context have now
-    auto fast = device(bench_codec_seqlz_1);
-    auto lit = device(bench_codec_seqlz_2);
-    CHECK(fast.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
-    CHECK(fast.contexts().decompression_bytes() == 0);
-    CHECK(bench_codec_seqlz_1.create_dctx == nullptr);
-    CHECK(lit.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
-    CHECK(lit.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_MEM_DECOMPRESS));
+    auto dev = device(bench_codec_seqlz);
+    CHECK(dev.contexts().compression_bytes() == bench_kmalloc_size(sizeof(seqlz_state)));
+    CHECK(dev.contexts().decompression_bytes() == bench_kmalloc_size(SEQLZ_MEM_DECOMPRESS));
     // docs/plan.md §3.3: 8 KiB each, the decoder's 6160 bytes come from the cache of 8192
-    CHECK(lit.contexts().compression_bytes() + lit.contexts().decompression_bytes() == 16384);
-
-    // seqlz-1 decodes with no context at all, as zram's series gives a codec without create_dctx
-    for (auto const& src : test_pages()) {
-        auto const c = fast.compress(src);
-        auto out = page(page_size);
-        auto len = static_cast<unsigned int>(out.size());
-        auto none = bench_stream{};
-        auto p = fast.params();
-        CHECK(bench_codec_seqlz_1.decompress(&p, &none, c.data(), static_cast<unsigned int>(c.size()), out.data(), &len) == 0);
-        CHECK(out == src);
-    }
+    CHECK(dev.contexts().compression_bytes() + dev.contexts().decompression_bytes() == 16384);
 }
 
 TEST_CASE("kernel codecs: the allocator aligns like the kernel, and counts what the kernel hands out") {
@@ -486,7 +463,7 @@ TEST_CASE("kernel codecs: the allocator aligns like the kernel, and counts what 
 
 TEST_CASE("kernel codecs: every allocation is released again") {
     for (auto const* codec : codecs()) {
-        for (auto const& dict : {page(), record_dict()}) {
+        for (auto const& dict : dictionaries(*codec)) {
             auto const name = std::string(codec->name);
             CAPTURE(name);
             CAPTURE(dict.size());
@@ -582,7 +559,7 @@ TEST_CASE("kernel codecs: lz4hc writes lz4, defaults to level 9, and zram's leve
     CHECK(hc9 < compress(bench_codec_lz4, t).size());
 }
 
-TEST_CASE("kernel codecs: levels zram rejects are rejected") {
+TEST_CASE("kernel codecs: levels and dictionaries zram rejects are rejected") {
     // lz4_setup_params(): below LZ4_ACCELERATION_DEFAULT. zstd_setup_params(): outside
     // [zstd_min_clevel(), zstd_max_clevel()], and the maximum is 22.
     CHECK(rejects(bench_codec_lz4, 0));
@@ -590,6 +567,10 @@ TEST_CASE("kernel codecs: levels zram rejects are rejected") {
     CHECK_FALSE(rejects(bench_codec_lz4, 1));
     CHECK(rejects(bench_codec_zstd, 23));
     CHECK(rejects(bench_codec_zstd, 100));
+    // seqlz_setup_params(): any level and any dictionary
+    CHECK(rejects(bench_codec_seqlz, 1));
+    CHECK(rejects(bench_codec_seqlz, BENCH_LEVEL_DEFAULT, record_dict()));
+    CHECK_FALSE(rejects(bench_codec_seqlz, BENCH_LEVEL_DEFAULT));
     for (int level : {-1, 1, 3, 22}) {
         CAPTURE(level);
         CHECK_FALSE(rejects(bench_codec_zstd, level));

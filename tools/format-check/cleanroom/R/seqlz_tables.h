@@ -112,12 +112,8 @@ static const unsigned char seqlz_tok_len[3073] = {
     10, 11, 11, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 4,
 };
 
-static const unsigned char seqlz_ll_len[24] = {
-    3, 3, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 5, 6, 6, 6, 3, 3, 5, 6, 8, 8, 8, 8,
-};
-
-static const unsigned char seqlz_ml_len[24] = {
-    5, 5, 6, 5, 4, 5, 6, 6, 6, 6, 6, 5, 5, 5, 7, 7, 2, 3, 3, 4, 6, 6, 7, 7,
+static const unsigned char seqlz_val_len[24] = {
+    4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 5, 5, 5, 6, 6, 3, 3, 4, 5, 6, 6, 7, 7,
 };
 
 static const unsigned char seqlz_lit_len[8][256] = {
@@ -220,10 +216,6 @@ static const unsigned char seqlz_lit_len[8][256] = {
     10, 9, 9, 8, 9, 9, 10, 9, 9, 9, 9, 6, 7, 9, 8, 9, 9, 9, 9, 8, 9, 9, 9, 9, 9, 8, 8, 8, 9, 8,
     8, 8, 8, 7, 4,
   },
-};
-
-static const unsigned char seqlz_own_len[19] = {
-    8, 8, 7, 6, 5, 4, 3, 3, 2, 2, 4, 5, 7, 8, 8, 8, 8, 8, 8,
 };
 
 #endif /* SEQLZ_TABLES_H */

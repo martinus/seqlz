@@ -13,7 +13,7 @@
  * longest code has. A code of l bits fills every entry whose index starts with
  * its bits, so one lookup finds the code, whatever bits come after it.
  *
- * An entry of a table of length values has the code's length in bits 0..3, the
+ * An entry of the length values' table has the code's length in bits 0..3, the
  * number x of extra bits in bits 4..7, and in bits 8..15 the value where x is
  * 0, else 1: the value is then 1 << x plus the extra bits. The token table's
  * entries are described at token_entry().
@@ -26,17 +26,16 @@
 #define ENC_LEN_SYMBOLS 32U
 static_assert(SEQLZ_LEN_SYMBOLS <= ENC_LEN_SYMBOLS,
 	      "the length values' enc[] is too small");
-/* the arrays indexed by a code's length, 0 to 15 */
-#define CODE_LENGTHS 16U
-static_assert(SEQLZ_TOKEN_BITS < CODE_LENGTHS, "a token's code length");
-static_assert(SEQLZ_MAX_BITS < CODE_LENGTHS, "a length value's code length");
 
-/* a token's code is below 1 << TOK_ENC_LEN_AT, its length above, 5 bits */
-#define TOK_ENC_LEN_AT 24U
-#define TOK_ENC_CODE_MASK ((1U << TOK_ENC_LEN_AT) - 1U)
-static_assert(SEQLZ_TOKEN_BITS + SEQLZ_ESCAPE_BITS <= TOK_ENC_LEN_AT,
+/*
+ * The entry of a token or a length value in the encoder's tables: the code,
+ * below 1 << ENC_LEN_AT, and its length above, 5 bits
+ */
+#define ENC_LEN_AT 24U
+#define ENC_CODE_MASK ((1U << ENC_LEN_AT) - 1U)
+static_assert(SEQLZ_TOKEN_BITS + SEQLZ_ESCAPE_BITS <= ENC_LEN_AT,
 	      "an escaped token's code fits below its length");
-static_assert(TOK_ENC_LEN_AT + 5U <= 32U, "a token's length fits enc[]'s u32");
+static_assert(ENC_LEN_AT + 5U <= 32U, "a token's length fits enc[]'s u32");
 
 static_assert((SEQLZ_TOKEN_BITS + SEQLZ_RAW_BITS(3) <= 31U &&
 	       SEQLZ_TOKEN_BITS + SEQLZ_RAW_BITS(5) <= 31U &&
@@ -92,75 +91,31 @@ static inline u32 token_entry(unsigned int s, unsigned int n)
 	       (u32)(ll == SEQLZ_LL_CAP || ml == SEQLZ_ML_CAP) << TOK_VALUE_AT;
 }
 
-#if SEQLZ_LEVELS >= 2
-static_assert(SEQLZ_LIT_BITS < CODE_LENGTHS, "a literal's code length");
-
 struct lit_table {
 	u16 decode[1U << SEQLZ_LIT_BITS]; /* code length | byte << 8 */
 	u32 enc[256]; /* code length | code << 8, see lit_put() */
 };
 
-/*
- * To pick the literal table that codes a block's literals in the fewest bits,
- * the encoder sums their code lengths in all 8 tables. lit_cost has, for each
- * byte value, its code length in all 8 tables in one u64, 8 bits each: one add
- * per literal. A lane overflows after LIT_COST_RUN literals of 10 bits; then
- * the sums move to wider lanes.
- */
-#define LIT_COST_RUN (255U / SEQLZ_LIT_BITS) /* 25 */
-#endif /* SEQLZ_LEVELS >= 2 */
-
-#if SEQLZ_LEVELS >= 3
-/*
- * The code of a block's own literal table, see SEQLZ_LIT_OWN. quad[] decodes
- * the lengths whose codes the next 8 bits hold whole, at most two, each with
- * the run before it where that fits too, with one lookup:
- *   bits  0..3:  the first length
- *   bits  4..7:  the second, or OWN_QUAD_NONE
- *   bits  8..11: the bits up to the end of the first, run and length
- *   bits 12..15: the same up to the end of the second
- *   bits 16..18: the run before the first, at most 7
- *   bits 19..21: the run before the second
- *   bit  31:     the 8 bits start with a run that does not fit like that;
- *                decode[] has its symbol
- */
-#define OWN_QUAD_NONE 11U
-#define OWN_QUAD_END1_AT 8
-#define OWN_QUAD_END2_AT 12
-#define OWN_QUAD_RUN1_AT 16
-#define OWN_QUAD_RUN2_AT 19
-#define OWN_QUAD_RUN_MAX 7U
-#define OWN_QUAD_ALONE_AT 31
-struct own_table {
-	u16 decode[1U << SEQLZ_OWN_CODE_BITS]; /* symbol | code length << 8 */
-	u16 enc[SEQLZ_OWN_SYMBOLS]; /* code | code length << 8 */
-	u32 quad[1U << SEQLZ_OWN_CODE_BITS];
-};
-#endif /* SEQLZ_LEVELS >= 3 */
-
 struct seqlz_tables {
 	struct {
 		u32 token[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
-		/* the length values' entries, see above */
-		u16 ll[1U << SEQLZ_MAX_BITS], ml[1U << SEQLZ_MAX_BITS];
+		u16 value[1U << SEQLZ_VALUE_BITS]; /* see above */
 	} decode; /* of the sequences, all of it read at once */
 	struct {
 		/*
-		 * code | length << TOK_ENC_LEN_AT, 4 bytes per token, 12 KiB.
+		 * code | length << ENC_LEN_AT, 4 bytes per token, 12 KiB.
 		 * A token without a code has the escape's code followed by the
 		 * token, so that the encoder needs no branch for it.
 		 */
 		u32 token[SEQLZ_TOKEN_SYMBOLS + 1];
-		/* code | length << 16 */
-		u32 ll[ENC_LEN_SYMBOLS], ml[ENC_LEN_SYMBOLS];
+		u32 value[ENC_LEN_SYMBOLS];
 	} enc; /* the same symbols' codes, for the encoder */
-#if SEQLZ_LEVELS >= 2
 	struct lit_table lit[SEQLZ_LIT_SETS];
+	/*
+	 * A byte's code length in all 8 literal tables, 8 bits each, table 0 in
+	 * the lowest: the encoder sums them, one add per literal for 8 tables.
+	 */
 	u64 lit_cost[256];
-#endif
-#if SEQLZ_LEVELS >= 3
-	struct own_table own;
-#endif
 };
 
 /* the tables, generated from the code lengths when seqlz is built */

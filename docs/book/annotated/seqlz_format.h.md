@@ -278,7 +278,7 @@ don't occur at all, and they often come in groups. So it's a list: "skip 32, len
 4, ..." And this list has its own small Huffman code, which is fixed.
 
 A typical description is 40 to 100 bytes long
-([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#a-blocks-own-literal-table)).
+([format.md](https://github.com/martinus/seqlz/blob/three-levels/docs/format.md#a-blocks-own-literal-table)).
 With enough literals [this pays off](seqlz_compress_literals.c.html#b639).
 
 There is no mark for the end. A complete code [fills the code space](book:#ch-compression--complete)

@@ -14,7 +14,7 @@ warm, swap-out; both swap-ins of a row share one time axis.
 
 --bytes takes a row's bytes per page from another log of the same pages, e.g. where other pages of the
 system went into the device while it ran. --codecs picks the codecs, by default lz4, lzo-rle, zstd and
-seqlz-2.
+seqlz.
 
 Needs matplotlib and the Noto Sans font.
 """
@@ -36,17 +36,9 @@ spec = importlib.util.spec_from_file_location("plot_codecs", here / "plot-codecs
 plot_codecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plot_codecs)
 
-# the phone's names: the module registers seqlz-<name>-<level>, and the phone's 4.14 has lzo where
-# newer kernels have lzo-rle
-ORDER = ["lz4", "lzo-rle", "zstd", "seqlz-1", "seqlz-2"]
-COLORS = {"lz4": "#15191e", "lzo-rle": "#7a838e", "zstd": "#eb6834", "seqlz-1": "#1baf7a", "seqlz-2": "#2a78d6"}
+ORDER = ["lz4", "lzo-rle", "zstd", "seqlz"]
+COLORS = {"lz4": "#15191e", "lzo-rle": "#7a838e", "zstd": "#eb6834", "seqlz": "#2a78d6"}
 KERNEL = "#c9ced5"
-
-
-def name_of(algo):
-    if algo == "lzo":
-        return "lzo-rle"
-    return plot_codecs.seqlz_level(algo) or plot_codecs.NAMES.get(algo, algo)
 
 
 def parse(path):
@@ -64,11 +56,11 @@ def parse(path):
             continue
         m = re.match(r"(\S+) +mm_stat +(\d+) +(\d+) +(\d+)", rest)
         if m:
-            codecs.setdefault(name_of(m.group(1)), {})["mem"] = int(m.group(4))
+            codecs.setdefault(plot_codecs.phone_name(m.group(1)), {})["mem"] = int(m.group(4))
             continue
         m = re.match(r"(\S+) +(.+?) +n +\d+: p50 \d+ p90 \d+ p99 (\d+) mean (\d+) ns", rest)
         if m:
-            c = codecs.setdefault(name_of(m.group(1)), {})
+            c = codecs.setdefault(plot_codecs.phone_name(m.group(1)), {})
             c[m.group(2)] = int(m.group(4)) / 1000
             c[m.group(2) + " p99"] = int(m.group(3)) / 1000
     for c in codecs.values():
@@ -134,7 +126,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--row", action="append", required=True, help="title=log")
     ap.add_argument("--bytes", action="append", default=[], help="title=log")
-    ap.add_argument("--codecs", default="lz4,lzo-rle,zstd,seqlz-2")
+    ap.add_argument("--codecs", default="lz4,lzo-rle,zstd,seqlz")
     ap.add_argument("--out", action="append", required=True)
     args = ap.parse_args()
     rows = [(r.split("=", 1)[0], parse(r.split("=", 1)[1])) for r in args.row]

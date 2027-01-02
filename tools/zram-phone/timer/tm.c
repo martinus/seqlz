@@ -193,9 +193,7 @@ static int tm_decompress(struct crypto_tfm *tfm, const u8 *src,
 	}
 
 static struct crypto_alg algs[] = {
-	ALG("lzo"),	     ALG("lz4"),	  ALG("zstd"),
-	ALG("zstd-4k"),	     ALG("seqlz-main-1"), ALG("seqlz-main-2"),
-	ALG("seqlz-main-3"),
+	ALG("lzo"), ALG("lz4"), ALG("zstd"), ALG("zstd-4k"), ALG("seqlz-main"),
 };
 
 /* a line per slot in use: phase cpu op who prefetch n ns cycles bytes n_long, then the histogram */

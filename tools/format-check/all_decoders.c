@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
  * seqlz-all-decoders <pages>...: step 4 of docs/format-check.md, every decoder of fuzz/decoders.h on the
- * same blocks. Each 4 KiB page of each file is compressed at levels 1 to 3, and every decoder must decode
+ * same blocks. Each 4 KiB page of each file is compressed, and every decoder must decode
  * the block to the page. Then the damaged blocks, on which the decoders must agree: of one block in 10
  * every cut, every length from 0 to len - 1, of one in 100 every single bit flipped, and of each one
- * random damage of 1 to 8 bytes. A difference prints the file, the page, the level and the damage, never
+ * random damage of 1 to 8 bytes. A difference prints the file, the page and the damage, never
  * the page's bytes: pages from memory hold keys and passwords. Exits 1 on a difference.
  */
 #include <stdint.h>
@@ -33,13 +33,12 @@ static void check(const unsigned char* block,
                   const unsigned char* page,
                   const char* file,
                   unsigned long page_no,
-                  unsigned int level,
                   const char* damage,
                   size_t at) {
     decoded++;
     if (!decoders_agree(block, len, page)) {
         differences++;
-        fprintf(stderr, "  %s page %lu level %u: %s %zu\n", file, page_no, level, damage, at);
+        fprintf(stderr, "  %s page %lu: %s %zu\n", file, page_no, damage, at);
     }
 }
 
@@ -62,33 +61,25 @@ int main(int argc, char** argv) {
             return 2;
         }
         for (page_no = 0; fread(page, 1, sizeof page, f) == sizeof page; page_no++) {
-            unsigned int level;
+            size_t len = seqlz_compress(page, dst, &st), at, k;
+            unsigned int bit;
 
-            for (level = 1; level <= SEQLZ_LEVEL_MAX; level++) {
-                size_t len = seqlz_compress_block(&st, page, dst, sizeof dst, level), at, k;
-                unsigned int bit;
-
-                if (!len) {
-                    fprintf(stderr, "%s page %lu level %u: seqlz_compress_block() failed\n", argv[a], page_no, level);
-                    return 2;
-                }
-                blocks++;
-                check(dst, len, page, argv[a], page_no, level, "as written, length", len);
-                if (blocks % CUT_EVERY == 0)
-                    for (at = 0; at < len; at++)
-                        check(dst, at, NULL, argv[a], page_no, level, "cut to", at);
-                if (blocks % FLIP_EVERY == 0)
-                    for (at = 0; at < len; at++)
-                        for (bit = 0; bit < 8; bit++) {
-                            memcpy(damaged, dst, len);
-                            damaged[at] ^= (unsigned char)(1U << bit);
-                            check(damaged, len, NULL, argv[a], page_no, level, "bit flipped in byte", at);
-                        }
-                memcpy(damaged, dst, len);
-                for (k = 1 + next() % 8; k > 0; k--)
-                    damaged[next() % len] = (unsigned char)next();
-                check(damaged, len, NULL, argv[a], page_no, level, "random damage, seed state", (size_t)rng);
-            }
+            blocks++;
+            check(dst, len, page, argv[a], page_no, "as written, length", len);
+            if (blocks % CUT_EVERY == 0)
+                for (at = 0; at < len; at++)
+                    check(dst, at, NULL, argv[a], page_no, "cut to", at);
+            if (blocks % FLIP_EVERY == 0)
+                for (at = 0; at < len; at++)
+                    for (bit = 0; bit < 8; bit++) {
+                        memcpy(damaged, dst, len);
+                        damaged[at] ^= (unsigned char)(1U << bit);
+                        check(damaged, len, NULL, argv[a], page_no, "bit flipped in byte", at);
+                    }
+            memcpy(damaged, dst, len);
+            for (k = 1 + next() % 8; k > 0; k--)
+                damaged[next() % len] = (unsigned char)next();
+            check(damaged, len, NULL, argv[a], page_no, "random damage, seed state", (size_t)rng);
         }
         fclose(f);
         printf("%s: %lu pages\n", argv[a], page_no);

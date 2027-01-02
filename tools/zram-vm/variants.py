@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""variants.py [--control <name>] <run.sh log>...: the codecs of a run.sh log with VARIANTS, each against
-its base: the mean over the boots of swap-out, warm and flushed swap-in in us, and the difference to
-seqlz-<level> for a variant <name>-<level>, in us and in %. With --control, the name of a
-variant built from the same source as the base (default: same), whose difference is noise only: where
-a code lands, which moved swap-ins by up to 1.2% with clang. A difference within the control's, or one
-whose sign turns between gcc and clang, is that noise too (docs/measuring.md).
+"""variants.py [--control <name>] <run.sh log>...: the codecs of a run.sh log with VARIANTS: the mean over
+the boots of swap-out, warm and flushed swap-in in us, and the difference of each variant to seqlz, in us
+and in %. With --control, the name of a variant built from the same source as seqlz (default: same), whose
+difference is noise only: where a code lands, which moved swap-ins by up to 1.2% with clang. A difference
+within the control's, or one whose sign turns between gcc and clang, is that noise too (docs/measuring.md).
 """
 import re
 import sys
@@ -35,29 +34,29 @@ def main():
         sys.exit(__doc__)
     for path in args:
         seen = load(path)
-        compiler = re.search(r"CONFIG_CC_VERSION_TEXT=\"([^\"]*)\"", open(path, errors="replace").read())
+        text = open(path, errors="replace").read()
+        compiler = re.search(r"CONFIG_CC_VERSION_TEXT=\"([^\"]*)\"", text)
+        variants = re.findall(r"^VARIANT (\S+) from ", text, re.M)
         print(f"{path.split('/')[-1]}: {compiler[1] if compiler else 'compiler not in the log'}")
         boots = {len(v) for d in seen.values() for v in d.values()}
         if len(boots) > 1:
             print(f"  codecs with different numbers of boots, {sorted(boots)}: more codecs than one boot takes?")
         print(f"  {'codec':12s}" + "".join(f" | {w[:24]:>34s}" for w in WHAT))
         for codec, d in seen.items():
-            name, _, level = codec.rpartition("-")
-            base = f"seqlz-{level}"
             row = f"  {codec:12s}"
             for w in WHAT:
                 v = d[w]
                 mean = sum(v) / len(v)
                 cell = f"{mean:6.3f} ({min(v):.2f}-{max(v):.2f})"
-                b = seen.get(base, {}).get(w)
-                if b and name != "seqlz" and codec != "lz4":
+                b = seen.get("seqlz", {}).get(w)
+                if b and codec in variants:
                     bm = sum(b) / len(b)
                     cell += f" {mean - bm:+.3f} {100 * (mean - bm) / bm:+.1f}%"
                 row += f" | {cell:>34s}"
-            if name == control:
+            if codec == control:
                 row += "  <- control"
             print(row)
-        if not any(c.rpartition("-")[0] == control for c in seen):
+        if control not in seen:
             print(f"  no control '{control}': without it a difference cannot be told from where the code lands")
 
 

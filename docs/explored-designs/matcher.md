@@ -774,3 +774,59 @@ table's entry 1.087, a second candidate 1.015, a hash of 6 bytes 0.8% more bytes
 **`pos < limit` tested once after a match, not twice**, in two forms of the loop: the phone's compiler takes 1.6% and 2.3% more instructions for a write, gcc on x86-64 the same number and 1% more cycles. Not kept.
 
 Not measured: the Pixel 9a.
+
+## The positions without a match in a loop of their own: the swap cost 2.9% lower in the VM, writes 1.5% faster on the Mi 9T's A76, the same blocks, kept
+
+Status: kept, 2027-01-02. Now: current.
+
+*The version with [one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept) took 3.2% fewer instructions to compress a page than level 2 before, but in the kernel VM it wrote 4% to 5% slower. Why? gcc kept
+the encoder's state in registers, so the matcher's variables went to the stack. With the positions that have no match in an inner loop, the compiler gives that loop the registers. The swap
+cost is 2.9% lower in the VM, and as low as with three levels. On the Mi 9T the A76 writes 1.5% faster, the A55 0.6% slower. The blocks are the same. Found while cleaning up the code,
+which also got 43 lines shorter.* Code: `seqlz_match_block()` in `src/seqlz_match.h`.
+
+Before, a position without a match ended with `continue`, in the same loop as the code that writes a sequence. Inlined, that loop has the state of the matcher and of the encoder, more than
+the 15 registers of x86-64. The inner loop also loads the table's entry and the bytes of both candidates at its top, so these three loads are in the code once, not three times.
+
+**Swap cost in the kernel VM**, gcc 16.2.1, Ryzen 9 7950X at 3.6 GHz, 3 boots, `lz4` = 100, lower is better, geometric mean of p3, p5, zram0 and zram0-2026-09-24:
+
+| | swap cost | write, p3 | write, zram0-2026-09-24 |
+| --- | ---: | ---: | ---: |
+| level 2 of `three-levels` | 52.96 | 7.75 µs | 9.05 µs |
+| one level, one loop | 54.37 | 8.12 µs | 9.51 µs |
+| one level, two loops | 52.80 | 7.74 µs | 9.04 µs |
+| the same built again | 52.72 | 7.73 µs | 9.05 µs |
+
+**What else was tried**, against one level with one loop. Cycles per write in user space with the kernel's flags, 4000 pages of p3 at 3.6 GHz, each page's best of 7 rounds, all codecs in turns in one process.
+arm64 instructions with clang 9 and the kernel's flags, writes on the Mi 9T on phone-mi9t-2026-10-04:
+
+| | gcc 16 | clang 23 | arm64 instructions | A55 | A76 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| two loops, the loads at the top | -6.4% | -2.1% | -4.2% | +0.9% | -1.5% |
+| two loops, the loads one position ahead | -7.3% | -1.2% | +2.2% | +0.2% | +1.8% |
+| one loop, `encoder_finish()` `noinline` | -6.7% | 0.0% | +2.3% | +2.2% | +0.8% |
+| two loops and `encoder_finish()` `noinline` | -8.5% | -3.7% | -2.5% | +2.4% | -1.0% |
+| one loop, the loads at the top | +1.6% | | -0.2% | 0.0% | +0.8% |
+
+`noinline` helps x86-64 because the encoder's state then stays in memory. arm64 has registers for both, and pays for the loads and stores. In the VM the fourth one has 0.8% less swap cost than the first
+one. The phone counts more, so it is not kept.
+
+**The cleanup** was done by 78 AI agents with small tasks. The kernel's copy went from 1351 to 1308 lines of code, the generated tables are the same. These made the code simpler, but are not kept:
+
+| | |
+| --- | --- |
+| the header read once in `seqlz_decompress()`, the loop over the sequences in a function of its own | reads from the cache 0.4% to 1.5% slower on the A55, with fewer instructions |
+| `copy16()` as one `__builtin_memcpy()` of 16 bytes | clang makes a call of it for a CPU without unaligned access, e.g. RISC-V |
+| one function for both copies of literals in the encoder | 31% more instructions on arm64 |
+| the deltas undone in place, without a copy of its own in the fast path | 3% to 10% more instructions to decompress |
+| the room of the fast path checked in another order | 3% more instructions to decompress |
+| one loop for the last codes of the literal streams | 0.8% to 1.4% more instructions to decompress |
+| a struct for a literal stream | 0.4% more instructions on arm64 |
+
+So instruction counts alone are not enough to judge a change of the matcher, not on x86-64 either: here 3% fewer were 5% slower.
+
+Not measured: clang in the VM, and an arm64 compiler newer than clang 9 on a phone.
+
+```sh
+VARIANTS="old=<three-levels> fin=<4af38ec> same=." ALGOS=lz4,zstd,old,fin,seqlz,same BOOTS=3 MODE=swap tools/zram-vm/run.sh <linux> <the four samples>
+tools/swap-cost.py report <log>
+```

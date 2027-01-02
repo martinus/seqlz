@@ -458,7 +458,7 @@ the Mi 9T 3.4% faster on the A76 for the worst pages, 1% to 2% slower on the A55
 phone's mix. Not kept: nothing per page on the phone, for about 40 more lines in the decoder's fast
 path. Merging the compressor's two walks over the records was not built either: the second needs the
 delta the first picks, so the pricing would move into `encode_seq()`, more code in the matcher's loop.*
-Code: `tools/seqlz-worst/`
+Code: at the tag `three-levels`, `tools/seqlz-worst/`
 (`--level`, `COST_LEVEL`, `seqlz_1_cost_fuzz` and `seqlz_3_cost_fuzz`), the test of every delta
 distance (`test/seqlz_test.cpp`, `seqlz_test_delta_distances`); the register version not committed;
 branch `seqlz-worst-levels`.
@@ -734,7 +734,7 @@ writes are the same, within 0.08 µs. The cold reads move by up to 1.5 µs betwe
 
 ## The own literal table's lookup tables prefetched before its parse: level 3's cold reads 0.55 µs faster on the A55, kept
 
-Status: kept, 2026-10-31. Now: current; the parse and the fill [made faster](#the-own-literal-tables-parse-and-fill-made-faster-little-left-without-a-format-change-the-fill-8-of-a-build-with-gcc-and-1-with-clang-not-kept), not kept.
+Status: kept, 2026-10-31. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current; the parse and the fill [made faster](#the-own-literal-tables-parse-and-fill-made-faster-little-left-without-a-format-change-the-fill-8-of-a-build-with-gcc-and-1-with-clang-not-kept), not kept.
 
 *Every read of a page with a literal table of its own builds the decoder's table from the page's
 description, `read_own_table()`. In zram on the Mi 9T that takes about 4.3 µs per build on the A76, 2.5

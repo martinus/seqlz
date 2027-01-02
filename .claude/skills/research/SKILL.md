@@ -36,10 +36,10 @@ done.
 - **Time a decoder the way zram calls it.** A userspace loop over a sample streams megabytes of
   compressed pages; prefetch each page's compressed bytes first, as zram's glue does
   (`bench_prefetch_page()`), and use the kernel's compile flags. On 19 Oct a loop without the
-  prefetch had seqlz-1 at 11.5 µs per page on the A55 instead of 7.35, and two rounds of research
+  prefetch had seqlz's level 1 at 11.5 µs per page on the A55 instead of 7.35, and two rounds of research
   chased a read gap that zram does not have.
 - **The swap cost decides** (`docs/swap-cost.md`): `bytes² × (read + write)`, 1% of the bytes = 2% of the time. The hull
-  below is for the levels.
+  below only shows where a new point lies between `lz4`, seqlz and `zstd`.
 - **Compare against the hull, not a neighbour.** A new point is judged against the line between
   its two neighbours on the current hull (`seqlz-score`), not against one design. On 19 Oct a
   per-page step choice was estimated 25 bytes per page below the line from step 4 to step 1, and
@@ -64,12 +64,12 @@ commands. Never page contents, only counts and sizes.
 Read `known-bounds.md` in this skill's directory first: what earlier sessions measured, with dates.
 
 On a sample (the ten 20 000-page samples of CLAUDE.md, Measuring; for file data
-`~/seqlz-corpus/erofs-exp/`), per page and per level:
+`~/seqlz-corpus/erofs-exp/`), per page:
 
 1. **Where the stored bytes go**: header, token codes, offset bits, length values, literals (coded and
    raw), pages stored raw. `seqlz_find()` plus the tables' code lengths, or `tools/seqlz-bound/`
    (`offsets.py`, `space.py` count token and offset bits).
-2. **A ladder of references** on the same pages: `lz4`, seqlz levels, `zstd` 3 and 19, `xz -9e` per
+2. **A ladder of references** on the same pages: `lz4`, seqlz, `zstd` 3 and 19, `xz -9e` per
    page (the per-page ceiling of practical codecs), and the same with a window over all pages
    (`zstd --long=27 -19` on the concatenated sample: the ceiling with shared state).
 3. **A bound per part, with ideal code lengths** (-log2 p, no decoder needed): for the literals
@@ -135,7 +135,7 @@ Each is a question about the data or a bound, not a design.
 - **Pointers.** What share of a phone page's stored bits are pointer-like 4- and 8-byte values (ART's
   compressed references, native pointers), and what would a model that knows the page's address
   ranges need for them?
-- **The per-page ceiling.** How far is seqlz-3 from `xz -9e` per page, and is the rest in the
+- **The per-page ceiling.** How far is seqlz from `xz -9e` per page, and is the rest in the
   literals, the offsets or the parse?
 - **Literal structure.** What share of literal bytes is predictable from the byte 4 or 8 before, or
   from the same field of the previous object, and why do the byte-lane tables of September not

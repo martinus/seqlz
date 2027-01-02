@@ -13,7 +13,7 @@ test: build/test_asan build/test_msan build/test_opt
 	./build/test_msan 5000
 	./build/test_opt 20000
 
-src/cr_tables.h: tools/gen_tables.py tables/TOK.bin tables/LL.bin tables/ML.bin tables/LIT.bin tables/OWN.bin
+src/cr_tables.h: tools/gen_tables.py tables/TOK.bin tables/VAL.bin tables/LIT.bin
 	python3 -I tools/gen_tables.py tables $@
 
 build:

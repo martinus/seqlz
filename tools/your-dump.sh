@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
 #
-# The table of docs/why.md on pages of your own: lz4, lzo-rle, zstd 3 and seqlz's three levels as zram
+# The table of docs/why.md on pages of your own: lz4, lzo-rle, zstd 3 and seqlz as zram
 # swap in a kernel VM, the whole page fault of a swap-out and a swap-in, and the score of docs/plan.md
 # §1.1 with the codecs that have the lowest score for some exchange rate of bytes against µs.
 set -euo pipefail
@@ -16,7 +16,7 @@ commit CI uses: .github/fetch-kernel.sh <dir> 986c24e0fe44f844b44d365b71ce831947
 The pages are either a zram dump, the raw bytes of a zram device (docs/measuring.md, "Pages to measure
 on"), or a corpus of this repository, <base>.pages and <base>.tsv. A random sample of PAGES (default
 20000) of them is measured, BOOTS (default 3) boots, the codecs of ALGOS (default
-lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3, at most 8). x86-64 with KVM and qemu-system-x86_64.
+lz4,lzo-rle,zstd,seqlz, at most 8). x86-64 with KVM and qemu-system-x86_64.
 Memory is what zram holds per page, so zram's own fixed memory is in it: with 500 pages a codec took
 more than 4096 bytes per page, use thousands.
 
@@ -59,7 +59,7 @@ if ! grep -q '^boost: 0' "$out/clock.txt" || ! awk '$1 == "cpu2:" { exit !($3 ==
     echo "warning: CPU 2's clock is not fixed, the times will not compare: sudo tools/pc-bench.sh set" >&2
 fi
 
-ALGOS=${ALGOS:-lz4,lzo-rle,zstd,seqlz-1,seqlz-2,seqlz-3} BOOTS=${BOOTS:-3} MODE=swap \
+ALGOS=${ALGOS:-lz4,lzo-rle,zstd,seqlz} BOOTS=${BOOTS:-3} MODE=swap \
     "$here/zram-vm/run.sh" "$tree" "$out/sample" >"$out/swap.log"
 "$build/seqlz-score" "$out/swap.log" | tee "$out/score.txt"
 echo "$out has your pages: rm -rf $out when you are done" >&2

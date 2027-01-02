@@ -100,7 +100,7 @@ static void make_codes(const unsigned char *lens, unsigned nsym, codes *c)
     }
 }
 
-static codes C_TOK, C_LL, C_ML, C_LIT[8], C_OWN;
+static codes C_TOK, C_VAL, C_LIT[8];
 
 static void put_sym(bw *w, const codes *c, unsigned s)
 {
@@ -146,9 +146,9 @@ static void put_seq(bw *w, const seq *s)
     static const unsigned nbits[6] = {0, 1, 8, 12, 5, 8};
     put(w, s->off / div, nbits[s->cls]);
     if (s->ll >= 15)
-        put_value(w, &C_LL, s->ll - 15);
+        put_value(w, &C_VAL, s->ll - 15);
     if (s->ml - 4 >= 31)
-        put_value(w, &C_ML, s->ml - 35);
+        put_value(w, &C_VAL, s->ml - 35);
 }
 
 /* The output of a valid block, as "Decoding" and "Literals as deltas" say. stored[] are the n
@@ -179,46 +179,21 @@ static int simulate(const seq *s, int nseq, const unsigned char *stored, unsigne
 
 typedef struct {
     int coded;
-    unsigned code;         /* 0..15 */
+    unsigned table;        /* 0..7 */
     unsigned e;
-    unsigned w;            /* 0: the smallest that holds the sizes, at least 5 */
-    const unsigned char *own_lens; /* code 8: the lengths of the own table, 256 bytes */
-    const char *own_bits;  /* code 8: if set, the table's description as bits instead */
     int s_adjust[8];       /* added to s[j]: the stream gets zero bytes, or loses its last ones */
     int pad_one[8];        /* set the last bit of stream j's last byte */
-    int own_pad_one;       /* set the last bit of the own table's last byte */
     const char *tail;      /* bits written to B after the sequences */
     long n_override;       /* if >= 0: the n written in h */
 } opts;
 
-/* The own table's description for lengths lens[256] (runs as long as possible). */
-static void put_own(bw *w, const unsigned char *lens)
+/* The width of a stream's size for n literals, format.md "Layout of a compressed block". */
+static unsigned size_width(unsigned n)
 {
-    int lastc = -1;
-    for (int v = 0; v < 256; v++)
-        if (lens[v])
-            lastc = v;
-    int v = 0;
-    while (v <= lastc) {
-        if (lens[v]) {
-            put_sym(w, &C_OWN, lens[v] - 1u);
-            v++;
-            continue;
-        }
-        unsigned run = 0;
-        while (v + (int)run <= lastc && !lens[v + run])
-            run++;
-        while (run) {
-            unsigned c = run < 511 ? run : 511, k = 1;
-            while ((1u << k) <= c)
-                k++;
-            /* 2^(k-1) <= c < 2^k */
-            put_sym(w, &C_OWN, 9 + k);
-            put(w, c - (1u << (k - 1)), k - 1);
-            run -= c;
-            v += (int)c;
-        }
-    }
+    unsigned m = ((n + 7) / 8 * 10 + 7) / 8, w = 0;
+    while ((1u << w) <= m)
+        w++;
+    return w;
 }
 
 /* Writes a block: literals stored[0..n), the sequences, then the last one. Returns its length. */
@@ -241,20 +216,7 @@ static size_t build(const opts *op, const seq *s, int nseq, const unsigned char 
     } else {
         static bw str[8];
         size_t sz[8];
-        unsigned char own[256];
-        codes ownc;
-        const codes *c;
-        if (op->code == 8) {
-            if (op->own_lens) {
-                memcpy(own, op->own_lens, 256);
-            } else {
-                memset(own, 8, 256); /* complete: 256 codes of 8 bits */
-            }
-            make_codes(own, 256, &ownc);
-            c = &ownc;
-        } else {
-            c = &C_LIT[op->code & 7];
-        }
+        const codes *c = &C_LIT[op->table];
         unsigned maxs = 0;
         for (int j = 0; j < 8; j++) {
             str[j].n = 0;
@@ -269,19 +231,14 @@ static size_t build(const opts *op, const seq *s, int nseq, const unsigned char 
             if (sz[j] > maxs)
                 maxs = (unsigned)sz[j];
         }
-        unsigned w = op->w;
-        if (!w) {
-            w = 5;
-            while ((1u << w) <= maxs)
-                w++;
-        }
+        unsigned w = size_width(n);
         if ((1u << w) <= maxs) {
             printf("test bug: a stream size does not fit in w = %u\n", w);
             exit(2);
         }
         dst[0] = (unsigned char)hn;
         dst[1] = (unsigned char)((hn >> 8) | 0x80);
-        dst[2] = (unsigned char)((op->code & 15) | ((w - 5) << 4) | (op->e << 7));
+        dst[2] = (unsigned char)(op->table | (op->e << 3));
         len = 3;
         /* S, little endian, s[j] at bits j*w */
         memset(dst + len, 0, w);
@@ -292,17 +249,6 @@ static size_t build(const opts *op, const seq *s, int nseq, const unsigned char 
                     dst[len + bit / 8] |= (unsigned char)(1u << (bit % 8));
                 }
         len += w;
-        if (op->code == 8) {
-            bw t = {0};
-            if (op->own_bits)
-                put_str(&t, op->own_bits);
-            else
-                put_own(&t, own);
-            if (op->own_pad_one)
-                t.b[bytes(&t) - 1] |= 1;
-            memcpy(dst + len, t.b, bytes(&t));
-            len += bytes(&t);
-        }
         for (int j = 0; j < 8; j++) {
             memcpy(dst + len, str[j].b, sz[j]);
             len += sz[j];
@@ -320,11 +266,11 @@ static opts raw(void)
     return o;
 }
 
-static opts coded(unsigned code)
+static opts coded(unsigned table)
 {
     opts o = raw();
     o.coded = 1;
-    o.code = code;
+    o.table = table;
     return o;
 }
 
@@ -434,51 +380,48 @@ static void test_header(void)
     /* coded: too short */
     expect_invalid("coded, len 2", (const unsigned char *)"\x00\x90", 2);
     {
-        /* t = 0: w = 5, e = 0, code 0: needs 3 + 5 bytes */
-        unsigned char b[8] = {0x00, 0x90, 0x00, 0, 0, 0, 0, 0};
-        expect_invalid("coded, len < 3 + w", b, 7);
-        unsigned char b2[9] = {0x00, 0x90, 0x80, 1, 0, 0, 0, 0, 0};
-        expect_invalid("coded, len < 3 + w", b2, 8);
+        /* n = 4096: w = 10, and 16 bytes at least */
+        unsigned char b[16] = {0x00, 0x90, 0x00};
+        expect_invalid("coded, len < 16", b, 15);
+        expect_invalid("coded, n = 4096, no streams", b, 16);
+    }
+    {
+        /* a whole block below 16 bytes: 1 literal, its stream and the sequence */
+        seq s = {1, BLOCK - 1, 1, 2, 0, 0};
+        o = coded(7);
+        build_invalid("coded, n = 1, len < 16", &o, &s, 1, lits, 1);
     }
 
     /* coded, literals only, each fixed table, and n > BLOCK */
-    for (unsigned code = 0; code < 8; code++) {
-        o = coded(code);
+    for (unsigned table = 0; table < 8; table++) {
+        o = coded(table);
         char name[64];
-        snprintf(name, sizeof name, "coded literals only, table %u", code);
+        snprintf(name, sizeof name, "coded literals only, table %u", table);
         roundtrip(name, &o, NULL, 0, lits, BLOCK);
     }
     o = coded(3);
     o.n_override = BLOCK + 1;
     build_invalid("coded, n = 4097", &o, NULL, 0, lits, BLOCK);
 
-    /* codes 9 to 15 */
-    for (unsigned code = 9; code < 16; code++) {
+    /* t above 15: each of its upper bits */
+    for (unsigned bit = 4; bit < 8; bit++) {
         o = coded(0);
         len = build(&o, NULL, 0, lits, BLOCK, blk);
-        blk[2] = (unsigned char)((blk[2] & 0xf0) | code);
+        blk[2] |= (unsigned char)(1u << bit);
         char name[64];
-        snprintf(name, sizeof name, "coded, code %u", code);
+        snprintf(name, sizeof name, "coded, bit %u of t set", bit);
         expect_invalid(name, blk, len);
     }
 
-    /* w: the sizes with a larger w than needed are fine; every w from 5 to 12 */
-    for (unsigned w = 10; w <= 12; w++) {
-        o = coded(2);
-        o.w = w;
-        char name[64];
-        snprintf(name, sizeof name, "coded, w = %u", w);
-        roundtrip(name, &o, NULL, 0, lits, BLOCK);
-    }
-    for (unsigned w = 5; w <= 12; w++) {
-        /* few literals: small streams, so every w holds them */
-        seq s = {0, BLOCK - 16, 1, 0, 0, 0};
+    /* every width of a stream's size, at both ends of the numbers of literals that have it */
+    for (unsigned n = 24; n <= BLOCK - 4; n++) {
+        if (size_width(n) == size_width(n - 1) && size_width(n) == size_width(n + 1) && n != BLOCK - 4)
+            continue;
+        seq s = {n, BLOCK - n, 1, 2, 0, 0};
         o = coded(5);
-        o.w = w;
         char name[64];
-        snprintf(name, sizeof name, "coded, 16 literals, w = %u", w);
-        s.ll = 16;
-        roundtrip(name, &o, &s, 1, lits, 16);
+        snprintf(name, sizeof name, "coded, n = %u, w = %u", n, size_width(n));
+        roundtrip(name, &o, &s, 1, lits, n);
     }
 
     /* streams past len */
@@ -528,25 +471,30 @@ static void test_streams(void)
             build_invalid(name, &o, &s, 1, l1, 8);
         }
     }
-    /* n < 8: streams n to 7 have no literals and s[j] must be 0 */
+    /* n < 8: streams n to 7 have no literals and s[j] must be 0; 9 escaped sequences, as a block with coded
+     * literals has at least 16 bytes */
     {
-        seq s = {3, BLOCK - 3, 3, 2, 0, 0};
+        seq s[9];
+        for (int i = 0; i < 9; i++)
+            s[i] = (seq){0, 300, 3, 3, 1, 0};
+        s[0].ll = 3;
+        s[8].ml = BLOCK - 3 - 8 * 300;
         opts o = coded(0);
-        roundtrip("coded, n = 3", &o, &s, 1, lits, 3);
+        roundtrip("coded, n = 3", &o, s, 9, lits, 3);
         for (int j = 0; j < 8; j++) {
             o = coded(0);
             o.s_adjust[j] = 1;
             char name[96];
             snprintf(name, sizeof name, "coded, n = 3, s[%d] one larger", j);
-            build_invalid(name, &o, &s, 1, lits, 3);
+            build_invalid(name, &o, s, 9, lits, 3);
         }
         /* the same, s[j] = 1 declared but no byte added: B read from the right place would be
          * valid, so only the rule "no literals and s[j] not 0" makes these invalid */
         for (unsigned j = 3; j < 8; j++) {
             static unsigned char blk[256];
             o = coded(0);
-            size_t len = build(&o, &s, 1, lits, 3, blk);
-            unsigned w = 5 + ((blk[2] >> 4) & 7), bit = j * w;
+            size_t len = build(&o, s, 9, lits, 3, blk);
+            unsigned w = size_width(3), bit = j * w;
             CHECK(((blk[3 + bit / 8] >> (bit % 8)) & 1) == 0, "s[j] is 0");
             blk[3 + bit / 8] |= (unsigned char)(1u << (bit % 8));
             char name[96];
@@ -554,183 +502,20 @@ static void test_streams(void)
             expect_invalid(name, blk, len);
         }
         /* n = 1 */
-        seq s1 = {1, BLOCK - 1, 1, 2, 0, 0};
+        s[0].ll = 1;
+        s[0].off = 1;
+        s[0].cls = 2;
+        for (int i = 1; i < 9; i++)
+            s[i].off = 2;
+        s[8].ml = BLOCK - 1 - 8 * 300;
         o = coded(7);
-        roundtrip("coded, n = 1", &o, &s1, 1, lits, 1);
+        roundtrip("coded, n = 1", &o, s, 9, lits, 1);
     }
     /* coded n = 0: valid streams but no first match possible */
     {
         seq s = {0, BLOCK, 1, 2, 0, 0};
         opts o = coded(0);
         build_invalid("coded, n = 0", &o, &s, 1, lits, 0);
-    }
-}
-
-static void test_own_table(void)
-{
-    static unsigned char lits[BLOCK];
-    unsigned char lens[256];
-
-    /* 'a' and 'b' with one bit each: a run of 97 (k = 7, r = 33), then two symbols 0 */
-    memset(lens, 0, 256);
-    lens['a'] = lens['b'] = 1;
-    for (int i = 0; i < BLOCK; i++)
-        lits[i] = (i * 5 / 3) % 2 ? 'a' : 'b';
-    opts o = coded(8);
-    o.own_lens = lens;
-    roundtrip("own table a, b", &o, NULL, 0, lits, BLOCK);
-    {
-        /* the same, by bits written here from format.md: run 97: symbol 16 (k = 7), read(6) = 33;
-         * then symbol 0, symbol 0 */
-        bw t = {0};
-        put_sym(&t, &C_OWN, 16);
-        put(&t, 33, 6);
-        put_sym(&t, &C_OWN, 0);
-        put_sym(&t, &C_OWN, 0);
-        bw u = {0};
-        put_own(&u, lens);
-        CHECK(t.n == u.n && memcmp(t.b, u.b, bytes(&t)) == 0, "own table encoder");
-    }
-
-    /* the byte values 254 and 255 the last ones: a run of 254 (k = 8, r = 126) */
-    memset(lens, 0, 256);
-    lens[254] = lens[255] = 1;
-    for (int i = 0; i < BLOCK; i++)
-        lits[i] = (unsigned char)(254 + (i % 3 == 0));
-    o = coded(8);
-    o.own_lens = lens;
-    roundtrip("own table 254, 255", &o, NULL, 0, lits, BLOCK);
-
-    /* every byte value, lengths 1 to 10 and 8 */
-    memset(lens, 0, 256);
-    {
-        /* 1,2,...,9,10,10 is complete: 11 values */
-        for (int i = 0; i < 9; i++)
-            lens[i * 20] = (unsigned char)(i + 1);
-        lens[200] = 10;
-        lens[230] = 10;
-        for (int i = 0; i < BLOCK; i++)
-            lits[i] = (unsigned char)(i % 11 == 10 ? 230 : i % 11 == 9 ? 200 : (i % 11) * 20);
-        o = coded(8);
-        o.own_lens = lens;
-        roundtrip("own table lengths 1 to 10", &o, NULL, 0, lits, BLOCK);
-        /* with deltas */
-        o.e = 1;
-        roundtrip("own table lengths 1 to 10, deltas", &o, NULL, 0, lits, BLOCK);
-    }
-    o = coded(8);
-    for (int i = 0; i < BLOCK; i++)
-        lits[i] = (unsigned char)(i * 31);
-    roundtrip("own table, 256 codes of 8 bits", &o, NULL, 0, lits, BLOCK);
-
-    /* invalid descriptions, given as bits; symbols of OWN as their codes */
-    struct {
-        const char *name;
-        unsigned syms[8];
-        int nsym;
-        unsigned rbits[8]; /* the read(k-1) after a run symbol */
-        int valid;
-    } cases[] = {
-        {"own: 1, 1 (complete)", {0, 0}, 2, {0}, 1},
-        {"own: 1, 2, 2", {0, 1, 1}, 3, {0}, 1},
-        {"own: sum above 1 (1, 2, 1)", {0, 1, 0}, 3, {0}, 0},
-        {"own: sum above 1 (2, 2, 2, 1)", {1, 1, 1, 0}, 4, {0}, 0},
-        {"own: run 255, then 1, then a code for 256", {17, 0, 0}, 3, {127}, 0},
-        {"own: run 254, then 1, 1 (valid edge)", {17, 0, 0}, 3, {126}, 1},
-        {"own: run 255 then run 2: past 255", {17, 11}, 2, {127, 0}, 0},
-        {"own: run 255 then run 1: up to 256, then code", {17, 10, 0}, 3, {127, 0}, 0},
-        {"own: symbol 18, r = 0 (run 0..255)", {18, 0, 0}, 3, {0}, 0},
-        {"own: symbol 18, r = 5", {18, 0, 0}, 3, {5}, 0},
-        {"own: run 1 (k=1, read(0)), then 1, 1", {10, 0, 0}, 3, {0}, 1},
-    };
-    for (size_t ci = 0; ci < sizeof cases / sizeof cases[0]; ci++) {
-        bw t = {0};
-        int ri = 0;
-        unsigned char used[256];
-        memset(used, 0, 256);
-        unsigned v = 0;
-        for (int i = 0; i < cases[ci].nsym; i++) {
-            unsigned s = cases[ci].syms[i];
-            put_sym(&t, &C_OWN, s);
-            if (s >= 10) {
-                unsigned k = s - 9, r = cases[ci].rbits[ri++];
-                put(&t, r, k - 1);
-                v += (1u << (k - 1)) + r;
-            } else {
-                if (v < 256)
-                    used[v] = (unsigned char)(s + 1);
-                v++;
-            }
-        }
-        char bits[200];
-        size_t m = 0;
-        for (size_t i = 0; i < t.n; i++)
-            bits[m++] = (char)('0' + ((t.b[i / 8] >> (7 - i % 8)) & 1));
-        bits[m] = 0;
-        o = coded(8);
-        o.own_bits = bits;
-        o.own_lens = used; /* for the streams; only literals with a code */
-        unsigned char lv = 0;
-        for (int i = 0; i < 256; i++)
-            if (used[i]) {
-                lv = (unsigned char)i;
-                break;
-            }
-        if (cases[ci].valid) {
-            memset(lits, lv, BLOCK);
-            roundtrip(cases[ci].name, &o, NULL, 0, lits, BLOCK);
-            o.own_pad_one = 1;
-            if (t.n % 8) {
-                char name[128];
-                snprintf(name, sizeof name, "%s, padding bit 1", cases[ci].name);
-                build_invalid(name, &o, NULL, 0, lits, BLOCK);
-            }
-        } else {
-            /* streams: one literal; its symbol has some code in the 8-bit table if needed */
-            o.own_lens = NULL;
-            memset(lits, 0, BLOCK);
-            build_invalid(cases[ci].name, &o, NULL, 0, lits, BLOCK);
-        }
-    }
-
-    /* a table that is not complete before len ends: bits past len are 0, and d > len - (3+w+e) */
-    {
-        static unsigned char blk[20000];
-        unsigned char hdr[3 + 5];
-        memset(hdr, 0, sizeof hdr);
-        hdr[0] = 0x00;
-        hdr[1] = 0x90; /* n = 4096 */
-        hdr[2] = 0x08; /* code 8, w = 5 */
-        memcpy(blk, hdr, sizeof hdr);
-        expect_invalid("own table: no bytes at all", blk, sizeof hdr);
-        /* one byte: symbol for length 1 then zeros: OWN symbol with all-zero code continues */
-        memset(lens, 0, 256);
-        lens[0] = lens[1] = 1;
-        memset(lits, 0, BLOCK);
-        o = coded(8);
-        o.own_lens = lens;
-        size_t len = build(&o, NULL, 0, lits, BLOCK, blk);
-        expect_valid("own table 0, 1", blk, len, NULL);
-        bw t = {0};
-        put_own(&t, lens);
-        for (size_t cut = 8; cut < 8 + bytes(&t); cut++)
-            expect_invalid("own table cut by len", blk, cut);
-        /* a table of 1, 2, 2 at byte values 1, 2, 3: run 1 (k = 1), symbols 0, 1, 1: 8+5+5+5 bits
-         * in OWN = 23 bits; cut so that its third byte is missing, and n = 0 so no stream follows */
-        memset(lens, 0, 256);
-        lens[1] = 1;
-        lens[2] = lens[3] = 2;
-        bw u = {0};
-        put_own(&u, lens);
-        CHECK(u.n % 8 != 0, "own table bits not a multiple of 8 (%zu)", u.n);
-        unsigned char b[3 + 5 + 8];
-        memset(b, 0, sizeof b);
-        b[0] = 0x00;
-        b[1] = 0x80; /* coded, n = 0 */
-        b[2] = 0x08;
-        memcpy(b + 8, u.b, bytes(&u));
-        for (size_t cut = 8; cut < 8 + bytes(&u); cut++)
-            expect_invalid("own table (23 bits) cut by len, n = 0", b, cut);
     }
 }
 
@@ -748,11 +533,11 @@ static void test_tokens(void)
             {1, 20, 300, 3, 0, 0},    /* class 3 */
             {0, 5, 2, 1, 0, 0},       /* class 1 */
             {2, 6, 248, 4, 0, 0},     /* class 4 */
-            {3, 40, 2040, 5, 0, 0},   /* class 5, ml 40 via ML */
+            {3, 40, 2040, 5, 0, 0},   /* class 5, ml 40 via VAL */
             {4, 4, 0, 0, 0, 0},       /* class 0: 2040 again */
             {15, 34, 8, 4, 0, 0},     /* ll 15 exactly: value 0; ml 34: mlf 30 */
             {16, 35, 1, 2, 0, 0},     /* ll 16: value 1; ml 35: value 0 */
-            {15 + 31, 35 + 16, 2500, 3, 0, 0}, /* LL value 31 (symbol 16 b = 4), ML value 16 */
+            {15 + 31, 35 + 16, 2500, 3, 0, 0}, /* values 31 (symbol 16, b = 4) and 16 */
         };
         int ns = sizeof s / sizeof s[0];
         unsigned tot = 0, out = 0;
@@ -869,7 +654,7 @@ static void test_tokens(void)
             put_sym(&B, &C_TOK, 3072);
             put(&B, 3072 | 8 | (31 << 4), 12);
             put(&B, 1, 8);
-            put_value(&B, &C_ML, BLOCK - 8 - 35);
+            put_value(&B, &C_VAL, BLOCK - 8 - 35);
             blk[0] = 8;
             blk[1] = 0;
             memcpy(blk + 2, l, 8);
@@ -880,7 +665,7 @@ static void test_tokens(void)
             put_sym(&B, &C_TOK, 3072);
             put(&B, (5u << 9) | 8 | (31 << 4), 12);
             put(&B, 1, 8);
-            put_value(&B, &C_ML, BLOCK - 8 - 35);
+            put_value(&B, &C_VAL, BLOCK - 8 - 35);
             memcpy(blk + 10, B.b, bytes(&B));
             expect_valid("escaped token class 5, the same fields", blk, 10 + bytes(&B), NULL);
         }
@@ -998,48 +783,11 @@ static unsigned rnd(unsigned m)
     return (unsigned)(rng % m);
 }
 
-/* random complete lengths of at most 10 bits for a random set of byte values */
-static void random_lens(unsigned char *lens)
+static unsigned make_random(seq *s, int *nseq, unsigned char *stored, opts *o)
 {
-    memset(lens, 0, 256);
-    /* split a code: start with lengths {1, 1} on two values, then split leaves */
-    unsigned vals[256], nv = 0;
-    unsigned char l[256];
-    unsigned want = 2 + rnd(200);
-    l[0] = l[1] = 1;
-    nv = 2;
-    while (nv < want) {
-        unsigned i = rnd(nv);
-        if (l[i] >= 10)
-            break;
-        l[i]++;
-        l[nv++] = l[i];
-    }
-    /* pick nv distinct byte values */
-    unsigned char perm[256];
-    for (int i = 0; i < 256; i++)
-        perm[i] = (unsigned char)i;
-    for (int i = 255; i > 0; i--) {
-        unsigned j = rnd((unsigned)i + 1);
-        unsigned char t = perm[i];
-        perm[i] = perm[j];
-        perm[j] = t;
-    }
-    for (unsigned i = 0; i < nv; i++) {
-        vals[i] = perm[i];
-        lens[vals[i]] = l[i];
-    }
-}
-
-static unsigned make_random(seq *s, int *nseq, unsigned char *stored, opts *o, unsigned char *lens)
-{
-    *o = rnd(3) ? coded(rnd(9)) : raw();
+    *o = rnd(3) ? coded(rnd(8)) : raw();
     if (o->coded && rnd(2))
         o->e = 1;
-    if (o->coded && o->code == 8) {
-        random_lens(lens);
-        o->own_lens = lens;
-    }
     unsigned out = 0, n = 0, last = 1;
     int ns = 0;
     int mode = rnd(4);
@@ -1110,15 +858,9 @@ static unsigned make_random(seq *s, int *nseq, unsigned char *stored, opts *o, u
         }
     }
     *nseq = ns;
-    /* stored literals: values with a code */
-    unsigned char alpha[256];
-    unsigned na = 0;
-    for (unsigned v = 0; v < 256; v++)
-        if (!(o->coded && o->code == 8) || lens[v])
-            alpha[na++] = (unsigned char)v;
     int lmode = rnd(3);
     for (unsigned i = 0; i < n; i++)
-        stored[i] = lmode == 0 ? alpha[rnd(na)] : lmode == 1 ? alpha[rnd(na < 4 ? na : 4)] : alpha[(i / 3) % na];
+        stored[i] = (unsigned char)(lmode == 0 ? rnd(256) : lmode == 1 ? rnd(4) : i / 3);
     return n;
 }
 
@@ -1127,7 +869,7 @@ static const char *corpus_dir; /* if set: the kept random blocks are written the
 static void test_random(int count, double *blocks_per_sec)
 {
     static seq s[2000];
-    static unsigned char stored[BLOCK], want[BLOCK], got[BLOCK], blk[20000], lens[256];
+    static unsigned char stored[BLOCK], want[BLOCK], got[BLOCK], blk[20000];
     static unsigned char keep[64][20000];
     static size_t keeplen[64];
     int nkeep = 0;
@@ -1135,17 +877,21 @@ static void test_random(int count, double *blocks_per_sec)
     for (int it = 0; it < count; it++) {
         int ns;
         opts o;
-        unsigned n = make_random(s, &ns, stored, &o, lens);
+        unsigned n = make_random(s, &ns, stored, &o);
         if (simulate(s, ns, stored, n, (int)o.e, want)) {
             printf("test bug: random block not valid\n");
             exit(2);
         }
         size_t len = build(&o, s, ns, stored, n, blk);
+        if (o.coded && len < 16) {
+            expect_invalid("random block, coded, len < 16", blk, len);
+            continue;
+        }
         int r = decode(blk, len, got);
         if (r != 0 || memcmp(got, want, BLOCK)) {
             if (bad++ < 5)
-                printf("FAIL random block %d: r=%d coded=%d code=%u e=%u n=%u ns=%d\n", it, r,
-                       o.coded, o.code, o.e, n, ns);
+                printf("FAIL random block %d: r=%d coded=%d table=%u e=%u n=%u ns=%d\n", it, r,
+                       o.coded, o.table, o.e, n, ns);
         }
         if (nkeep < 64) {
             memcpy(keep[nkeep], blk, len);
@@ -1216,16 +962,13 @@ int main(int argc, char **argv)
     int nrandom = argc > 1 ? atoi(argv[1]) : 20000;
     corpus_dir = argc > 2 ? argv[2] : NULL;
     make_codes(cr_len_TOK, 3073, &C_TOK);
-    make_codes(cr_len_LL, 24, &C_LL);
-    make_codes(cr_len_ML, 24, &C_ML);
+    make_codes(cr_len_VAL, 24, &C_VAL);
     for (int i = 0; i < 8; i++)
         make_codes(cr_len_LIT + 256 * i, 256, &C_LIT[i]);
-    make_codes(cr_len_OWN, 19, &C_OWN);
 
     test_example();
     test_header();
     test_streams();
-    test_own_table();
     test_tokens();
     test_deltas();
     double bps = 0;

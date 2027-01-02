@@ -18,8 +18,13 @@ class Invalid(Exception):
     pass
 
 
+# "Offsets": of each offset class, the bits after its token and what they count
+OFFSET_BITS = [0, 1, 8, P, 5, 8]
+OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
+
+
 def numbers(text):
-    """the numbers of C text, without its comments and its preprocessor lines, e.g. #if SEQLZ_LEVELS >= 3"""
+    """the numbers of C text, without its comments and its preprocessor lines"""
     text = re.sub(r"/\*.*?\*/|//[^\n]*|^#[^\n]*", "", text, flags=re.DOTALL | re.MULTILINE)
     return [int(x) for x in re.findall(r"\b\d+\b", text)]
 
@@ -29,22 +34,19 @@ def spec_hashes():
     return dict(re.findall(r"^\| `(\w+)` \| `([0-9a-f]{64})` \|", (REPO / "docs" / "format.md").read_text(), re.MULTILINE))
 
 
+def parse_lengths(src):
+    """{TOK, VAL, LIT: code lengths} from the text of a seqlz_lengths.h, LIT the 8 literal tables one after
+    the other"""
+    _, token, value, lit = re.split(r"\.(?:token|value|lit) = ", src)
+    tables = {"TOK": numbers(token), "VAL": numbers(value), "LIT": numbers(lit)}
+    assert [len(v) for v in tables.values()] == [3073, 12 + P, 8 * 256]
+    return tables
+
+
 def load_lengths():
-    """{TOK, LL, ML, LIT, OWN: code lengths} from src/seqlz_lengths.h, LIT the 8 literal tables one after
-    the other, after checking their SHA-256 against docs/format.md"""
-    src = (REPO / "src" / "seqlz_lengths.h").read_text()
-
-    def field(name):
-        return numbers(re.search(r"\." + name + r"\s*=\s*\{([^}]*)\}", src).group(1))
-
-    tables = {"TOK": field("token"), "LL": field("ll"), "ML": field("ml")}
-    own_at = src.index("seqlz_own_lengths[SEQLZ_OWN_SYMBOLS] =")
-    lit = numbers(src[src.index("seqlz_lit_sets[SEQLZ_LIT_SETS][256] =") : own_at].split("=", 1)[1])
-    own = numbers(src[own_at:].split("=", 1)[1])
-    assert len(tables["TOK"]) == 3073 and len(tables["LL"]) == len(tables["ML"]) == 12 + P
-    assert len(lit) == 8 * 256 and len(own) == 19
+    """parse_lengths() of src/seqlz_lengths.h, after checking the tables' SHA-256 against docs/format.md"""
+    tables = parse_lengths((REPO / "src" / "seqlz_lengths.h").read_text())
     hashes = spec_hashes()
-    tables.update(LIT=lit, OWN=own)
     for name, lengths in tables.items():
         if hashlib.sha256(bytes(lengths)).hexdigest() != hashes[name]:
             raise SystemExit(f"{name}: the table is not the one docs/format.md names")
@@ -52,15 +54,13 @@ def load_lengths():
 
 
 def load_tables():
-    """canonical codes of TOK, LL, ML, the 8 literal tables and OWN, after checking the lengths' SHA-256"""
+    """canonical codes of TOK, VAL and the 8 literal tables, after checking the lengths' SHA-256"""
     tables = load_lengths()
-    lit, own = tables["LIT"], tables["OWN"]
+    lit = tables["LIT"]
     return (
         canonical(tables["TOK"], 11),
-        canonical(tables["LL"], 8),
-        canonical(tables["ML"], 8),
+        canonical(tables["VAL"], 8),
         [canonical(lit[256 * k : 256 * (k + 1)], 10) for k in range(8)],
-        canonical(own, 8),
     )
 
 
@@ -114,27 +114,6 @@ class Bits:
         return codes[(length, code)]
 
 
-def own_table(block, at, own_codes):
-    """docs/format.md's "A block's own literal table", from byte at: its codes, and its bytes d"""
-    r = Bits(block, at)
-    lengths, value, space = [0] * 256, 0, 0  # space in units of 2^-10
-    while space < 1024:
-        sym = r.symbol(own_codes)
-        if sym <= 9:
-            if value > 255:
-                raise Invalid
-            lengths[value] = sym + 1
-            space += 1024 >> (sym + 1)
-            value += 1
-        else:
-            k = sym - 9
-            value += (1 << (k - 1)) + r.read(k - 1)
-    d = (r.pos - 8 * at + 7) // 8
-    if space > 1024 or at + d > len(block) or not r.ends_here(8 * (at + d)):
-        raise Invalid
-    return canonical(lengths, 10), d
-
-
 def delta_dist(q, p, last):
     """how far before byte p the byte is that its literal's delta is to, in a sequence that starts at byte q,
     or 0 for a literal as it is"""
@@ -144,23 +123,20 @@ def delta_dist(q, p, last):
 
 
 def decode(block, tables):
-    tok_codes, ll_codes, ml_codes, lit_codes, own_codes = tables
+    tok_codes, val_codes, lit_codes = tables
     size = 1 << P
-    offset_bits = [0, 1, 8, P, 5, 8]
-    offset_scale = [1, 2, 1, 1, 8, 8]
     if len(block) < 2:
         raise Invalid
     h = block[0] | block[1] << 8
     n = h & 0x7FFF
     e = 0
     if h & 0x8000:
-        t = block[2] if len(block) > 2 else 0
-        w, code, e = 5 + (t >> 4 & 7), t & 15, t >> 7
-        if len(block) < 3 + w or code > 8 or n > size:
+        if len(block) < 16 or block[2] > 15 or n > size:
             raise Invalid
-        codes, d = own_table(block, 3 + w, own_codes) if code == 8 else (lit_codes[code], 0)
+        codes, e = lit_codes[block[2] & 7], block[2] >> 3
+        w = (((n + 7) // 8 * 10 + 7) // 8).bit_length()
         sizes = int.from_bytes(block[3 : 3 + w], "little")
-        start = [3 + w + d]
+        start = [3 + w]
         for j in range(8):
             start.append(start[-1] + (sizes >> (j * w) & ((1 << w) - 1)))
         if start[8] > len(block):
@@ -179,8 +155,8 @@ def decode(block, tables):
         lits = list(block[2 : 2 + n])
         bits = Bits(block[2 + n :])
 
-    def value(codes):
-        sym = bits.symbol(codes)
+    def value():
+        sym = bits.symbol(val_codes)
         if sym < 16:
             return sym
         b = sym - 12
@@ -204,16 +180,16 @@ def decode(block, tables):
             if t >= 3072:
                 raise Invalid
         ll, mlf, c = t & 15, (t >> 4) & 31, t >> 9
-        raw = bits.read(offset_bits[c])
-        off = last if c == 0 else raw * offset_scale[c]
+        raw = bits.read(OFFSET_BITS[c])
+        off = last if c == 0 else raw * OFFSET_SCALE[c]
         if ll == 15:
-            ll = 15 + value(ll_codes)
+            ll = 15 + value()
         if ll > n - used or ll > size - len(out):
             raise Invalid
         copy(ll)
         ml = mlf + 4
         if mlf == 31:
-            ml = 35 + value(ml_codes)
+            ml = 35 + value()
         last = off
         if off == 0 or off > len(out) or ml > size - len(out):
             raise Invalid

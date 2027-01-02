@@ -2,7 +2,7 @@
 
 Part of the `research` skill (SKILL.md). Bounds known before, with dates; stale once tables, format
 or parse change (`.claude/rules/docs.md`). Check the entry in `docs/explored-designs/` before
-quoting.
+quoting. seqlz-1, -2, -3 and "level N" are the levels it had until 1 Jan 2027; seqlz-2, with level 3's deltas, is what is left.
 
 - ANS instead of Huffman: at most 0.3% (6 Oct, "How tight the bits are").
 - Tables trained on the dump itself: 0.7% on the phone, 1.5% to 2.5% on desktop dumps (7 Oct).

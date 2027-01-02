@@ -3,6 +3,9 @@
 The entries of one area of the [catalog](../explored-designs.md#catalog). How to read and add them:
 [explored-designs.md](../explored-designs.md).
 
+seqlz has no level 3 since 1 January 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Its deltas are what stayed, as an exclusive or with one
+byte ([XOR deltas](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
+
 ## Levels 3 and 4: a hash chain priced by the tables, as small as `zstd` 3 on two of four dumps and faster to write and read, not kept
 
 Status: not kept, 2026-10-09. Now: Today's seqlz-3 (kept 15 Oct) is another design: lazy step on the level 1-2 matcher plus own literal table, no hash chain; see 'Level 3, a lazy matcher'. Tables changed since.
@@ -339,7 +342,7 @@ place to start, but only the PC measured the encoder with the entropy check.
 
 ## Level 3, a lazy matcher and a literal table of the page's own: zstd 3's memory in less than half its time on the phone, kept
 
-Status: kept, 2026-10-15. Now: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](recompression.md#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); its chart levels-phone.svg is drawn with r = 0.73 since 16 Oct, the table below has the times for either; its own table has to save 32 bytes, not 16, and its literals are coded from 19 bytes since 31 Oct ([thresholds per level](literals.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)); its own table from 1280 literals, not 512, and an estimate of 80 bytes saved since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)). No lazy step and no step back since 22 Dec ([greedy level 3](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
+Status: kept, 2026-10-15. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current, its literals XORed since 21 Oct ([the XOR](#level-3-xors-its-literals-with-an-earlier-byte-of-the-page-38-fewer-bytes-than-seqlz-3-of-15-october-kept)); three small changes to its matcher 16 Oct, none faster ([level 3 matcher](#level-3s-matcher-three-small-changes-none-faster-at-the-same-bytes-not-kept)); recompression with it ([recompression with level 3](recompression.md#recompression-with-level-3-78-to-101-µs-per-page-level-3s-memory-at-level-1s-write-time-on-the-hull-where-idle-time-weighs-less-than-03)); its chart levels-phone.svg is drawn with r = 0.73 since 16 Oct, the table below has the times for either; its own table has to save 32 bytes, not 16, and its literals are coded from 19 bytes since 31 Oct ([thresholds per level](literals.md#the-literal-coding-thresholds-per-level-35-bytes-at-level-2-19-at-level-3-own-tables-from-32-33-and-49-bytes-per-page-less-kept)); its own table from 1280 literals, not 512, and an estimate of 80 bytes saved since 20 Dec ([own table from 1280 literals](#level-3s-own-table-from-1280-literals-its-deltas-priced-on-every-29th-59-less-time-per-page-in-the-vm-for-11-more-memory-kept)). No lazy step and no step back since 22 Dec ([greedy level 3](#level-3-with-the-greedy-matcher-its-literals-priced-by-a-sample-and-written-through-slots-14-faster-writes-on-the-mi-9ts-a76-and-10-on-its-a55-for-21-more-bytes-kept)).
 
 *`seqlz_compress()` at level 3, `seqlz-3` in the harness: the matcher of levels 1 and 2 with one lazy
 step and the step back, and the literals coded with a table of the page's own where that saves 16 bytes
@@ -353,7 +356,7 @@ name.*
 Code: `seqlz_lazy()` and the `lazy` branch of `seqlz_match_page()` in `src/page_lz.h`; `struct
 own_work`, `own_code()`, `own_lengths()` and `code_literals()` in `src/seqlz_compress.c`; `own_table()`
 in `src/seqlz_decompress.c`; `build_own()` in `src/seqlz_codes.c`; the format in
-[format.md, "A page's own literal table"](../format.md#a-blocks-own-literal-table).
+[format.md, "A page's own literal table"](https://github.com/martinus/seqlz/blob/three-levels/docs/format.md#a-blocks-own-literal-table).
 
 **What changed since 9th October.** [A literal table of the page's own at levels 3 and 4](#a-literal-table-of-the-pages-own-at-levels-3-and-4-25-to-34-less-a-second-literal-path-in-the-format-not-kept)
 had the same idea on top of [a hash chain](#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)
@@ -436,7 +439,7 @@ From level 2 to level 3 a µs saves 10.2 bytes per page on the A76 and 4.2 on th
 
 ![seqlz's levels against lz4 and zstd 3 on the Mi 9T, memory against time](../plots/levels-phone-2026-10-15.svg)
 
-The chart is `tools/plot-levels.py` on this run.
+The chart is `tools/plot-levels.py` (in the tag `three-levels`) on this run.
 
 Against the code of the experiments, the same level 3 in the old byte 2 and with the description's code
 counted on p3 and two desktop dumps, the code of this PR writes 1.7% slower on the A76 and 4.3% faster on the
@@ -486,9 +489,9 @@ description in Exp-Golomb codes, see below; the lazy step as a level of its own.
 
 ## A page's own literal table in the order of the bytes, decoded two lengths at a time: 0.5% smaller than by code length, reads 2.9% slower on the A76, kept
 
-Status: kept, 2026-10-15. Now: the table is built [in the work memory](#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept) since 22 Dec, not in the page. A code chosen by the symbol before would save 5.4 bytes per description, 1.1 per page, counted offline, not built ([OWN chosen by the symbol before](#own-chosen-by-the-symbol-before-54-bytes-per-description-11-bytes-per-page-counted-offline-not-built)).
+Status: kept, 2026-10-15. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: the table is built [in the work memory](#level-3s-own-table-in-the-decoders-work-memory-not-in-the-page-a-racing-o_direct-read-made-it-fail-the-same-memory-kept) since 22 Dec, not in the page. A code chosen by the symbol before would save 5.4 bytes per description, 1.1 per page, counted offline, not built ([OWN chosen by the symbol before](#own-chosen-by-the-symbol-before-54-bytes-per-description-11-bytes-per-page-counted-offline-not-built)).
 
-*The description of a page's own table in [format.md](../format.md#a-blocks-own-literal-table): the code
+*The description of a page's own table in [format.md](https://github.com/martinus/seqlz/blob/three-levels/docs/format.md#a-blocks-own-literal-table): the code
 length of every byte with a code, in the order of the bytes, with runs of the bytes without one, as
 symbols of a fixed prefix code of 19 symbols of at most 8 bits, `OWN`. On 9th October it was the bytes
 by code length, each as its distance to the one before. In byte order the bytes take no bits of their
@@ -1184,7 +1187,7 @@ its 1.2 bytes less with 12 tables. Not measured: the time of more tables; 16 KiB
 
 ## Level 3 without its second try of the plain literals: 0.71 bytes per page more, writes 1.8% and 2.0% faster on the Mi 9T, kept
 
-Status: kept, 2026-10-24. Now: current.
+Status: kept, 2026-10-24. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current.
 
 *Where the delta `seqlz_delta_literals()` picks from every 5th literal does not code, `seqlz_code_own()`
 priced the plain literals once more, with the fixed tables and a table of the page's own. How often did
@@ -1642,7 +1645,7 @@ Not measured: the kernel VM; the four apart on the phone.
 
 ## Level 3's own table in the decoder's work memory, not in the page: a racing O_DIRECT read made it fail, the same memory, kept
 
-Status: kept, 2026-12-22. Now: current.
+Status: kept, 2026-12-22. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current.
 
 *The decoder built a block's own literal table in the page it decodes into, to need no memory for it. In a
 read with `O_DIRECT` that page is the reader's own, and another thread of the reader can write to it. How
@@ -1724,7 +1727,7 @@ Not measured: the VM with a fixed clock, and the VM with the fast path's new end
 
 ## Level 3 with the greedy matcher, its literals priced by a sample and written through slots: 14% faster writes on the Mi 9T's A76 and 10% on its A55 for 2.1% more bytes, kept
 
-Status: kept, 2026-12-22. Now: current. Its phone numbers have the `zstd` of Linux 4.14, with 1.5.7 `seqlz-3` takes 50% and 48% of its time ([30th December](phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library)).
+Status: kept, 2026-12-22. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current. Its phone numbers have the `zstd` of Linux 4.14, with 1.5.7 `seqlz-3` takes 50% and 48% of its time ([30th December](phones.md#the-mi-9ts-times-per-page-again-with-zstd-157-seqlz-3-takes-50-and-48-of-its-time-39-of-that-of-the-phones-own-library)).
 
 *What does level 3 pay for that levels 1 and 2 do not, and is it worth it? Three things were not. Its
 literal coder looked up every literal in all 8 fixed tables and then again for the stream sizes; the
@@ -1822,7 +1825,7 @@ BUS=1 COOL=45 ROUNDS=3 CODECS="lz4 zstd seqlz-na-1 seqlz-na-2 seqlz-na-3" tools/
     ~/seqlz-corpus/phone-dump/p3-sample20000-nosame.pages <out> seqlz_na.ko >mi9t-summary.txt   # lz4 and zstd loaded before
 ./build/seqlz-bench-interleaved --no-timing --codecs lz4,zstd,seqlz-1,seqlz-2,seqlz-3 \
     --corpus ~/seqlz-corpus/phone-dump/p3-sample20000-nosame >sizes-p3.txt
-tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg
+tools/plot-levels.py mi9t-summary.txt sizes-p3.txt docs/plots/levels-phone.svg   # the script is in the tag three-levels
 ```
 
 ## Level 3 faster: its deltas priced per record, one load less after a match, level 3 writes 2.3% faster on the Mi 9T's A55, kept; 4 positions from two loads and ten more not kept
@@ -1950,7 +1953,7 @@ Not measured: the kernel VM; the changes on the Pixel 9a; other kernel compilers
 
 ## Level 3's own table from 1280 literals, its deltas priced on every 29th: 5.9% less time per page in the VM for 1.1% more memory, kept
 
-Status: kept, 2026-12-20. Now: current. The three constants apart, 20 Dec: each 1.0 to 1.5 bytes per page per 1000 arm64 instructions, all three back -9.1 bytes for +7138 ([twelve parse ideas](matcher.md#level-3-toward-zstd-3-on-the-desktop-dumps-a-second-hash-table-hash-chains-more-repeat-offsets-rules-for-the-candidates-at-most-09-bytes-per-page-per-1000-instructions-not-kept)).
+Status: kept, 2026-12-20. Now: removed with level 3 on 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current. The three constants apart, 20 Dec: each 1.0 to 1.5 bytes per page per 1000 arm64 instructions, all three back -9.1 bytes for +7138 ([twelve parse ideas](matcher.md#level-3-toward-zstd-3-on-the-desktop-dumps-a-second-hash-table-hash-chains-more-repeat-offsets-rules-for-the-candidates-at-most-09-bytes-per-page-per-1000-instructions-not-kept)).
 
 *A block's own literal table and the pricing of its deltas take about a fifth of level 3's compress
 instructions, and on blocks with few literals they save few bytes: of the blocks with 512 to 1535

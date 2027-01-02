@@ -29,10 +29,6 @@ spec = importlib.util.spec_from_file_location("plot_codecs", here / "plot-codecs
 plot_codecs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plot_codecs)
 
-# zramphone's names: the variant modules register seqlz-<name>-1 and so on, see plot_codecs.seqlz_level(),
-# and the phone's 4.14 has lzo where newer kernels have lzo-rle
-PHONE_NAMES = {"lzo": "lzo-rle"}
-
 
 def parse_phone(path):
     codecs = {}
@@ -41,7 +37,7 @@ def parse_phone(path):
         if not m:
             continue
         algo, what, rest = m.groups()
-        name = PHONE_NAMES.get(algo) or plot_codecs.seqlz_level(algo) or algo
+        name = plot_codecs.phone_name(algo)
         c = codecs.setdefault(name, {})
         if what == "mm_stat":
             f = rest.split()
@@ -88,7 +84,7 @@ def main():
             for name in names:
                 color, marker = plot_codecs.STYLE[name]
                 p50, p99, mean = (codecs[name][key][k] / 1000 for k in ("p50", "p99", "mean"))
-                main_codec = name in plot_codecs.MAIN
+                main_codec = name == plot_codecs.MAIN
                 ax.plot([p50, p99], [mem[name]] * 2, color=color, lw=2.6 if main_codec else 1.6, alpha=0.9, zorder=2)
                 ax.plot(p99, mem[name], marker=marker, ms=7, mfc="white", mec=color, mew=1.6, zorder=3)
                 ax.plot(

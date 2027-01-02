@@ -15,7 +15,7 @@
 set -euo pipefail
 [[ $# -ge 2 ]] || { echo "usage: phone-cores.sh <android build dir> <corpus base> [cpus] [rounds]" >&2; exit 2; }
 build=$1 corpus=$2 cpus=${3:-7 4 0} rounds=${4:-3}
-codecs="lz4 lzo-rle zstd seqlz-1 seqlz-2 seqlz-3"
+codecs="lz4 lzo-rle zstd seqlz"
 dir=/data/local/tmp/seqlz-cores
 name=$(basename "$corpus")
 cleanup() { adb shell "rm -rf $dir; setprop security.perf_harden 1" || true; }

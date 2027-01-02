@@ -15,6 +15,7 @@ on:
       - 'src/**'
       - 'fuzz/**'
       - 'tools/seqlz-ref/seqlz_ref.[ch]'
+      - 'tools/format-check/cleanroom/**'
       - '.clusterfuzzlite/**'
       - '.github/workflows/cflite.yml'
 
