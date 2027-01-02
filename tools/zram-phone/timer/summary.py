@@ -28,7 +28,8 @@ runs = defaultdict(dict)  # codec -> run -> counts of the rounds after the first
 for series in map(Path, sys.argv[1:]):
     for d in sorted(series.iterdir()):
         rounds = sorted(d.glob("tm-*.txt"))
-        if len(rounds) < 2 or not counted(d):
+        # tm-variants is for variants.py
+        if len(rounds) < 2 or not counted(d) or d.name.endswith("-tm-variants"):
             continue
         first, last = read(rounds[0]), read(rounds[-1])
         runs[d.name.split("-", 1)[1].removeprefix("tm-")][d] = {k: [x - y for x, y in zip(v, first.get(k, [0] * len(v)))] for k, v in last.items()}

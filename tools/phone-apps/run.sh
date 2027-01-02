@@ -19,6 +19,8 @@
 #   TM=1                        with algorithms tm-<codec>: how long the codec takes per page, on which cores
 #                               and for whom, into tm-<round>.txt, ../zram-phone/timer/summary.py results.
 #                               The launch times of such a run are not to be used
+#   VARIANTS=seqlz-a,seqlz-b    with ALGOS=tm-variants TM=1: up to 4 builds of the codec in turns of 67 ms within
+#                               one run, by their crypto names, ../zram-phone/timer/variants.py results
 #   LITTLE=1                    the Mi 9T without its two big cores, a slower phone
 #   POWER=1                     charging paused during the test, the battery's power into power.txt, power.py results
 #   ONLINE=1                    with the network. Without it the phone is in flight mode, also after the runs
@@ -46,7 +48,7 @@ one() {
   sleep 90
   adb shell 'k=0; while [ $k -lt 21 ]; do read -r x a b c d e < /proc/stat; sleep 10; read -r x A B C D E < /proc/stat
     i=$((D - d)); t=$((A - a + B - b + C - c + i)); [ $((i * 100)) -ge $((t * 80)) ] && break; k=$((k + 1)); done; echo "idle after $((90 + k * 10 + 10)) s"'
-  adb shell "su -mm -c 'LITTLE=${LITTLE:-} ONLINE=${ONLINE:-} sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} ${DISK:-}'" 2>&1 | tail -8 | tee "$OUT/setup.log"
+  adb shell "su -mm -c 'VARIANTS=${VARIANTS:-} LITTLE=${LITTLE:-} ONLINE=${ONLINE:-} sh /data/local/tmp/seqlz/setup.sh $algo ${HOG:-1536} ${LMK:--} ${DISK:-}'" 2>&1 | tail -8 | tee "$OUT/setup.log"
   # not the last line: the USB connection was lost, or a module is missing
   grep -q ^airplane "$OUT/setup.log" || return 1
   # detached, so that it goes on when the USB connection is lost for a moment

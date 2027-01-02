@@ -22,12 +22,12 @@ service call activity 43 i32 200 > /dev/null
 [ -n "$ONLINE" ] || { cmd connectivity airplane-mode enable; svc wifi disable; }
 # silent: the media apps of the workload start playing on their own
 for s in 1 2 3 4 5; do cmd media_session volume --stream $s --set 0 > /dev/null 2>&1; done
-# tm.ko prefetches for every other page itself, so the codec's module does not
-case $algo in tm-*) pf=0;; *) pf=1;; esac
+# tm.ko prefetches for every other page itself, so the codec's module does not, but tm-variants leaves it to the modules
+case $algo in tm-variants) pf=1;; tm-*) pf=0;; *) pf=1;; esac
 for m in lz4_compress lz4 xxhash zstd_compress zstd_decompress zstd zstd_4k zstd_new; do insmod $m.ko 2>/dev/null; done
 for m in seqlz_*.ko; do insmod $m pf=$pf 2>/dev/null; done
 # the timer around a codec, ../zram-phone/timer/, for the algorithms tm-<codec>
-case $algo in tm-*) (echo 777 > /proc/self/oom_score_adj; insmod tm.ko adj=777); dmesg | grep "tm: insmod" | tail -1;; esac
+case $algo in tm-*) (echo 777 > /proc/self/oom_score_adj; insmod tm.ko adj=777 ${VARIANTS:+variants=$VARIANTS}); dmesg | grep "tm: insmod" | tail -1;; esac
 # a sample of the pages the codec gets, ../zram-phone/cap/, for the algorithms cap-<codec>; its 160 MiB
 # are taken from hog, so that the apps have the same RAM
 case $algo in cap-*) (echo 777 > /proc/self/oom_score_adj; insmod cap.ko adj=777) || exit 1; dmesg | grep "cap: insmod" | tail -1; hog=$((hog - 160));; esac

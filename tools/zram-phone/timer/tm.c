@@ -9,7 +9,12 @@
  *   op         w compression, r decompression
  *   who        k kswapd, f a process with oom_score_adj <= 0, the app in front and the system, b the rest
  *   prefetch   1 if the compressed data was prefetched before the decoder, inside the timed part. pf is
- *              the share of the pages in 256ths, drawn at random per page
+ *              the share of the pages in 256ths, drawn at random per page. For tm-variants the number of the
+ *              variant, from 0
+ *
+ * tm-variants compares up to 4 builds of a codec that read each other's blocks: variants=seqlz-a,seqlz-b
+ * names them, and every 67 ms another one, drawn from the time, does all the work of all cores. So they
+ * see the same workload, with every module's tables and code as cold as the workload leaves them.
  *
  * zram calls a codec with preemption disabled, so the slots of a core need no lock. Only for measuring
  * on the Mi 9T (Linux 4.14).
@@ -29,6 +34,8 @@
 
 #define CPUS 8
 #define BUCKETS 112 /* 8 per octave from 256 ns to 4 ms */
+#define VARIANTS 4
+#define TURN_SHIFT 26 /* a turn of tm-variants is 2^26 ns */
 #define LONG_NS 300000 /* longer: an interrupt, not in the sums */
 
 static int phase, pf = 128, adj = 9999;
@@ -37,12 +44,16 @@ module_param(pf, int, 0644);
 /* insmod's own oom_score_adj, not 0, to find it in this kernel's structures: see find_adj() */
 module_param(adj, int, 0444);
 
+static char *variants[VARIANTS];
+static int n_variants;
+module_param_array(variants, charp, &n_variants, 0444);
+
 struct slot {
 	u64 n, ns, cycles, bytes, n_long; /* cycles: ns * MHz / 1000 */
 	u32 hist[BUCKETS];
 } ____cacheline_aligned;
 
-static struct slot slots[2][CPUS][2][3][2];
+static struct slot slots[2][CPUS][2][3][VARIANTS];
 static u32 rnd[CPUS][16];
 static long task_shift = -1, adj_shift = -1;
 
@@ -104,10 +115,10 @@ static unsigned int bucket(u64 ns)
 		     BUCKETS - 1);
 }
 
-static void record(unsigned int cpu, int op, int prefetched, u64 ns,
+static void record(unsigned int cpu, int op, unsigned int which, u64 ns,
 		   unsigned int bytes)
 {
-	struct slot *s = &slots[!!READ_ONCE(phase)][cpu][op][who()][prefetched];
+	struct slot *s = &slots[!!READ_ONCE(phase)][cpu][op][who()][which];
 
 	s->hist[bucket(ns)]++;
 	if (ns > LONG_NS) {
@@ -131,21 +142,57 @@ static bool draw(unsigned int cpu)
 	return (x >> 12 & 255) < READ_ONCE(pf);
 }
 
+/* whose turn it is at t, from 0 to n - 1 */
+static unsigned int turn(u64 t, unsigned int n)
+{
+	u32 x = (u32)(t >> TURN_SHIFT) * 0x9e3779b9u;
+
+	x = (x ^ x >> 15) * 0x85ebca6bu;
+	return (u64)x * n >> 32;
+}
+
 struct tm_ctx {
-	struct crypto_comp *inner;
+	struct crypto_comp *inner[VARIANTS];
+	unsigned int n; /* 0 for tm-<codec>, which has inner[0] only */
 };
+
+static void tm_exit(struct crypto_tfm *tfm)
+{
+	struct tm_ctx *c = crypto_tfm_ctx(tfm);
+	unsigned int i;
+
+	for (i = 0; i < max(c->n, 1u); i++)
+		crypto_free_comp(c->inner[i]);
+}
 
 static int tm_init(struct crypto_tfm *tfm)
 {
 	struct tm_ctx *c = crypto_tfm_ctx(tfm);
 
-	c->inner = crypto_alloc_comp(crypto_tfm_alg_name(tfm) + 3, 0, 0);
-	return PTR_ERR_OR_ZERO(c->inner);
+	c->n = 0;
+	c->inner[0] = crypto_alloc_comp(crypto_tfm_alg_name(tfm) + 3, 0, 0);
+	return PTR_ERR_OR_ZERO(c->inner[0]);
 }
 
-static void tm_exit(struct crypto_tfm *tfm)
+static int tm_init_variants(struct crypto_tfm *tfm)
 {
-	crypto_free_comp(((struct tm_ctx *)crypto_tfm_ctx(tfm))->inner);
+	struct tm_ctx *c = crypto_tfm_ctx(tfm);
+	unsigned int i;
+
+	if (!n_variants)
+		return -EINVAL;
+	for (i = 0; i < n_variants; i++) {
+		c->inner[i] = crypto_alloc_comp(variants[i], 0, 0);
+		if (IS_ERR(c->inner[i])) {
+			int ret = PTR_ERR(c->inner[i]);
+
+			while (i--)
+				crypto_free_comp(c->inner[i]);
+			return ret;
+		}
+	}
+	c->n = n_variants;
+	return 0;
 }
 
 static int tm_compress(struct crypto_tfm *tfm, const u8 *src, unsigned int slen,
@@ -154,9 +201,10 @@ static int tm_compress(struct crypto_tfm *tfm, const u8 *src, unsigned int slen,
 	struct tm_ctx *c = crypto_tfm_ctx(tfm);
 	unsigned int cpu = get_cpu();
 	u64 t = sched_clock();
-	int ret = crypto_comp_compress(c->inner, src, slen, dst, dlen);
+	unsigned int v = c->n ? turn(t, c->n) : 0;
+	int ret = crypto_comp_compress(c->inner[v], src, slen, dst, dlen);
 
-	record(cpu, 0, 0, sched_clock() - t, *dlen);
+	record(cpu, 0, v, sched_clock() - t, *dlen);
 	put_cpu();
 	return ret;
 }
@@ -166,34 +214,37 @@ static int tm_decompress(struct crypto_tfm *tfm, const u8 *src,
 {
 	struct tm_ctx *c = crypto_tfm_ctx(tfm);
 	unsigned int i, cpu = get_cpu();
-	bool p = draw(cpu);
+	bool p = !c->n && draw(cpu);
 	u64 t = sched_clock();
+	unsigned int v = c->n ? turn(t, c->n) : 0;
 	int ret;
 
 	if (p)
 		for (i = 0; i < slen; i += 64)
 			prefetch(src + i);
-	ret = crypto_comp_decompress(c->inner, src, slen, dst, dlen);
-	record(cpu, 1, p, sched_clock() - t, slen);
+	ret = crypto_comp_decompress(c->inner[v], src, slen, dst, dlen);
+	record(cpu, 1, c->n ? v : p, sched_clock() - t, slen);
 	put_cpu();
 	return ret;
 }
 
-#define ALG(name)                                                          \
-	{                                                                  \
-		.cra_name = "tm-" name,                                    \
-		.cra_driver_name = "tm-" name "-generic",                  \
-		.cra_flags = CRYPTO_ALG_TYPE_COMPRESS,                     \
-		.cra_module = THIS_MODULE,                                 \
-		.cra_ctxsize = sizeof(struct tm_ctx), .cra_init = tm_init, \
-		.cra_exit = tm_exit, .cra_u = {                            \
-			.compress = { .coa_compress = tm_compress,         \
-				      .coa_decompress = tm_decompress }    \
-		}                                                          \
+#define ALG(name, init)                                                 \
+	{                                                               \
+		.cra_name = "tm-" name,                                 \
+		.cra_driver_name = "tm-" name "-generic",               \
+		.cra_flags = CRYPTO_ALG_TYPE_COMPRESS,                  \
+		.cra_module = THIS_MODULE,                              \
+		.cra_ctxsize = sizeof(struct tm_ctx), .cra_init = init, \
+		.cra_exit = tm_exit, .cra_u = {                         \
+			.compress = { .coa_compress = tm_compress,      \
+				      .coa_decompress = tm_decompress } \
+		}                                                       \
 	}
 
 static struct crypto_alg algs[] = {
-	ALG("lzo"), ALG("lz4"), ALG("zstd"), ALG("zstd-4k"), ALG("seqlz-main"),
+	ALG("lzo", tm_init),	    ALG("lz4", tm_init),
+	ALG("zstd", tm_init),	    ALG("zstd-4k", tm_init),
+	ALG("seqlz-main", tm_init), ALG("variants", tm_init_variants),
 };
 
 /* a line per slot in use: phase cpu op who prefetch n ns cycles bytes n_long, then the histogram */
@@ -207,9 +258,10 @@ static int tm_show(struct seq_file *m, void *v)
 		if (!s->n && !s->n_long)
 			continue;
 		seq_printf(m, "%u %u %c %c %u %llu %llu %llu %llu %llu",
-			   i / 12 / CPUS, i / 12 % CPUS, "wr"[i / 6 % 2],
-			   "kfb"[i / 2 % 3], i % 2, s->n, s->ns, s->cycles,
-			   s->bytes, s->n_long);
+			   i / (6 * VARIANTS) / CPUS, i / (6 * VARIANTS) % CPUS,
+			   "wr"[i / (3 * VARIANTS) % 2],
+			   "kfb"[i / VARIANTS % 3], i % VARIANTS, s->n, s->ns,
+			   s->cycles, s->bytes, s->n_long);
 		for (b = 0; b < BUCKETS; b++)
 			seq_printf(m, " %u", s->hist[b]);
 		seq_putc(m, '\n');

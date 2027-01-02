@@ -1239,7 +1239,7 @@ which still needs a branch on it in the second.
 
 ## The decoder checks its room for two sequences at once and prefetches in steps: the swap cost 2.3% lower in the VM and 5.3% to 5.7% on the Mi 9T, the same format, kept
 
-Status: kept, 2027-01-01. Now: current.
+Status: kept, 2027-01-01. Now: current. Inside the app test the prefetch of the tables saves 5% to 7% of a swap-in, and one of the code costs 5% ([2nd January](#the-decoders-prefetches-in-turns-inside-the-app-test-on-the-mi-9t-the-one-of-its-tables-saves-5-to-7-of-a-swap-in-one-of-its-code-costs-5-not-kept)).
 
 *Can the same blocks be written and read in less time? The decoder got four changes, the compressor [two](matcher.md#the-match-length-without-a-branch-in-its-first-16-bytes-14-fewer-branch-misses-in-a-write-on-x86-64-the-same-blocks-kept).
 The swap cost in the kernel VM is 2.14% lower at level 1, 2.32% at level 2 and 2.44% at level 3, better in each of nine sets of pages
@@ -1336,3 +1336,77 @@ Not measured: levels 1 and 3 on the phone; the Pixel 9a; the charts of the READM
 
 Commands: `VARIANTS="base=<main> same=<main> fin=." ALGOS=base-1,same-1,fin-1,base-2,same-2,fin-2,base-3,fin-3 BOOTS=4 MODE=swap
 tools/zram-vm/run.sh <linux> <pages>...`; `ROUNDS=1 BUS=1 WCOLD=2097152 CODECS=... tools/zram-phone/run.sh`, once per round with another codec first.
+
+## The decoder's prefetches in turns inside the app test on the Mi 9T: the one of its tables saves 5% to 7% of a swap-in, one of its code costs 5%, not kept
+
+Status: not kept, 2027-01-02. Now: current.
+
+*Can the cold read on a small core get cheaper without a higher swap cost? 30 ideas were tried, 28 of them built and timed in userspace, and only one helped there: the decoder prefetches its own code, cold reads on
+the A55 15% faster. In the phone's zram benchmark that was 3% and 1.7% of the swap cost. Inside the app test the same decoder is 4.7% slower per swap-in, 3.5% on the A55. So it is not
+kept. The prefetch of the tables, which the decoder has, is worth it there: without it a swap-in takes 5.4% to 7.0% longer.*
+Code: `tm-variants` in `tools/zram-phone/timer/`. The decoders are not merged, the ideas are described below.
+
+**How cold is the decoder in use?** The benchmarks differ in what they throw out of the caches before a read. The userspace test reads 2 MiB of other data and runs 64 KiB of other code, zram's benchmark reads
+the 2 MiB only. So the app test has to decide. `tm-variants` registers one algorithm with up to 4 builds of the codec behind it. Every 67 ms, drawn from the time, another one does the
+work of all cores, so all of them get the same apps, cores and clocks. One of the 4 is a second copy of `main`, what it differs by is noise.
+
+**Setup:** Mi 9T, Linux 4.14, clocks free, `HOG=2304 LMK=psi ROUNDS=4`, 3 runs per table, a reboot before each, 12 rounds of 24 apps, 2nd January. `main` at `a7a7935`, clang 9 `-O3`. The codec alone without zram, its prefetch
+of the compressed data inside. Time per page, `main` in µs, the others against it, lower is better, ± the standard error over the rounds:
+
+| | pages | `main` | second copy | tables: only the literals' prefetched | no table prefetched |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| swap-in, A55 | 3.21 M | 14.31 | +0.1 ±0.7% | +4.2 ±0.5% | +7.8 ±0.8% |
+| swap-in, A76 | 1.89 M | 5.42 | -0.2 ±2.3% | +6.8 ±1.6% | +5.6 ±1.6% |
+| swap-in, all | 5.10 M | 11.00 | +0.3 ±1.5% | +5.4 ±1.3% | +7.0 ±1.9% |
+| in front during a launch | 1.12 M | 7.01 | +1.5 ±1.7% | +8.0 ±2.6% | +9.9 ±3.7% |
+
+| | pages | `main` | second copy | code prefetched | code prefetched, the loop's in steps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| swap-in, A55 | 3.08 M | 14.72 | -1.4 ±0.4% | +3.5 ±0.5% | +4.5 ±0.4% |
+| swap-in, A76 | 1.82 M | 5.34 | +0.6 ±1.0% | +2.1 ±1.1% | +2.0 ±1.1% |
+| swap-in, all | 4.91 M | 11.17 | -0.9 ±1.0% | +4.7 ±1.1% | +4.7 ±1.3% |
+| in front during a launch | 1.12 M | 6.85 | +3.3 ±2.2% | +6.4 ±3.2% | +8.6 ±2.5% |
+
+| | pages | `main` | second copy | token table in two levels | token entries of 2 bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| swap-in, A55 | 3.14 M | 14.47 | -0.7 ±0.7% | +0.4 ±0.6% | +3.7 ±0.7% |
+| swap-in, A76 | 1.88 M | 5.56 | -1.8 ±1.4% | +3.0 ±1.9% | +5.3 ±1.4% |
+| swap-in, all | 5.02 M | 11.30 | -2.4 ±1.2% | -1.7 ±1.5% | +2.5 ±1.1% |
+| in front during a launch | 1.12 M | 7.18 | -0.9 ±2.7% | +1.8 ±1.6% | +3.6 ±3.0% |
+
+* The second copy is up to 2.4% off, so a difference below about 3% says nothing here. The turns of the table with the code were 17 ms, not 67.
+* All swap-ins can change more than those of either core, as the share of the A55 is not the same in every build's turns.
+* A swap-in on the A55 takes 23 800 cycles in the decoder here. In zram's benchmark the cold read had 31 500 in it, 17.5 µs at 1.8 GHz, [before the prefetch in steps](#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept).
+  The tables are often not in the cache, the code mostly is.
+* Every build has tables of its own, and the others push them out. That favours the prefetch a bit.
+
+**The code prefetched.** `seqlz_decompress()` asks for 2.5 KiB of the loop it will run, with or without deltas, and for 4.5 KiB of `seqlz_decode_literals()` if the literals are coded. The first version asked
+for both loops. That one in the phone's zram benchmark, 9000 pages from the phone's samples, 12 rounds: swap cost -1.68% ±0.33, the second copy of `main` -0.31% ±0.37, A55 cold read 33.39 to 32.43 µs,
+warm 12.54 to 13.21, A76 cold 8.33 to 8.44.
+
+**The other ideas**, in userspace on the phone and the PC, an estimate of the swap cost against `main`, 1.000 is the same, unchanged copies got 0.9975 to 1.0009. All read today's blocks. None changed the
+cold read on the A55 by more than 2%:
+
+| Idea | estimate |
+| --- | ---: |
+| One place for the copies of literals in the slow path | 0.998 |
+| Rest of the literals stream by stream | 0.998 |
+| `unlikely()` on what a normal page never runs | 0.998 |
+| `decode_block()` once, with and without deltas | 0.999 |
+| Tables at a cache line | 0.999 |
+| The escape and the byte by byte refill in functions of their own | 1.003 |
+| Token entries of 2 bytes, 4 KiB less tables, A55 warm +8.7% | 1.003 |
+| Token table in two levels | 1.005 |
+| The compressor drops weak matches, fewer tokens | 1.013 |
+| Literals coded only where that saves more, 1/8 and 60 bytes | 1.014 |
+
+One loop for all 8 streams made warm reads on the A55 4.5% slower, literals stored 8 at a time 5.5%. A smaller loop for the prefetches made cold reads on the A76 11% slower. `-O2` or no unrolling for the decoder did not help either.
+
+Not measured: the launch times; the VM, as nothing was left to check; another phone.
+
+```sh
+for v in base same a b; do tools/zram-phone/build.sh $v <tree of $v>/src <out>/$v; done; tools/zram-phone/timer/build.sh <out>/tm
+# seqlz_*.ko, tm.ko, hog and the scripts of tools/phone-apps/ in /data/local/tmp/seqlz, then
+VARIANTS=seqlz-base,seqlz-same,seqlz-a,seqlz-b ALGOS=tm-variants TM=1 LMK=psi ROUNDS=4 HOG=2304 tools/phone-apps/run.sh
+tools/zram-phone/timer/variants.py results base same a b
+```

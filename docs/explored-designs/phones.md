@@ -1586,7 +1586,7 @@ little core, `seqlz-fast` up to 36. `tools/plot-devices.py`, docs/plots/devices.
 
 ## The A55 again: the write as on 4 October, the decoder's code prefetched for cold reads, not kept
 
-Status: not kept, 2026-10-06. Now: "The matcher without its step back" (15 Oct) removed the backward step at levels 1 and 2, part of the 9.6% the profile counted after a hit; the decoder's code prefetched again on 1 Jan 2027, not kept either ([the decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)).
+Status: not kept, 2026-10-06. Now: "The matcher without its step back" (15 Oct) removed the backward step at levels 1 and 2, part of the 9.6% the profile counted after a hit; the decoder's code prefetched again on 1 Jan 2027, not kept either ([the decoder](decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)), and on 2 Jan inside the app test, where it costs 5% ([in turns](decoder.md#the-decoders-prefetches-in-turns-inside-the-app-test-on-the-mi-9t-the-one-of-its-tables-saves-5-to-7-of-a-swap-in-one-of-its-code-costs-5-not-kept)).
 
 *With the ratio close to what this design can give, the time on the little core is the larger gap:
 per page written `seqlz-fast-lit` takes 57.1 µs on the Mi 9T's A55, `lz4` 43.9, 30% more.* The write
