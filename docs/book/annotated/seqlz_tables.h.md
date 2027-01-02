@@ -9,17 +9,12 @@ it. The [table](#b11) answers this with a single lookup.
 
 But the best trick is what else can be put into an entry. The decoder does not really want the symbol.
 It wants to know how many literals to copy, how long the match is, and where the offset is. So the
-[token's entry](#b65) has exactly that, ready to use. The work was done once, when seqlz was built, and
+[token's entry](#b48) has exactly that, ready to use. The work was done once, when seqlz was built, and
 not for each sequence.
 
-There are {{ch17.tables}} tables, {{size.tables|grp}} bytes together. They never change, and all CPUs
-share them. Level 1 needs three: the token, and the length values for literals and for matches.
-@intro 2
-Level 2 adds the [8 literal tables](#b111), and [a table](#b119) that helps to find out which one of
-them is the best.
-@intro 3
-Level 3 needs [one more table](#b128): the page can bring its own literal table, and the description of
-this table is compressed too.
+There are {{ch17.tables}} codes: one for the token, one for the length values, and [8 for the
+literals](#b103). Their tables have {{size.tables|grp}} bytes together, with [one more](#b122) that helps
+to find out which of the 8 is the best. They never change, and all CPUs share them.
 
 ## Decode tables
 
@@ -38,27 +33,29 @@ So the entry is simply repeated for each possibility. A code with 3 bits has 32 
 combinations of the 5 other bits. No matter what follows, the lookup finds the right symbol, and also
 says "only 3 of the bits were mine". The other tables work in the same way, just with 11 bits for the
 tokens and 10 for the literals.
-
-The last paragraph is about [masks like `& 63U`](book:#ch-cpu--ubsan) that don't change anything. They
-are for the compiler.
 @anim table From code lengths to a decode table and back
 @more {#ch-internal--decode-tables} Example: the length values 64 to 127
-They have the common symbol 18. Its entry in the table for literals:
+They have the common symbol 18, with the code `{{val.code.18}}`. This is its entry:
 
-| bits | field | symbol 18 of `ll` |
+| bits | field | symbol 18 |
 | --- | --- | --- |
-| 0 to 3 | the code's length | {{ll.len.18}} |
-| 4 to 7 | extra bits after the code | 6 |
-| 8 to 23 | the base value | 64 |
+| 0 to 3 | the code's length | {{val.len.18}} |
+| 4 to 7 | extra bits after the code | {{ch07.val18.extra}} |
+| 8 to 15 | the value, or 1 if there are extra bits | {{ch07.val18.base}} |
 
-Its code is `{{ll.code.18}}`, with {{ll.len.18}} bits, so there are {{ch07.ll18.entries}} identical
-entries `{{ch07.ll18.entry}}`, from {{ch07.ll18.first}} to {{ch07.ll18.last}}. The decoder skips the
-code, reads 6 more bits, and adds them to 64.
+The code has {{val.len.18}} of the 8 bits, so there are {{ch07.val18.entries}} identical entries
+`{{ch07.val18.entry}}`, from {{ch07.val18.first}} to {{ch07.val18.last}}. The decoder skips the code,
+reads 6 more bits, and the value is $2^6$ plus these bits.
+
+Why isn't the 64 in the entry? It would fit, but the base of the largest symbol would not: that is 8192,
+and then an entry needs 32 bits. But all these bases are powers of 2, and the exponent is already there,
+it is the number of extra bits. So 8 bits are enough, and the table is half as large.
+@assert ch07.val18.base == 1 and ch07.val18.extra == 6 and ch07.size.value_decode == 512
 @end
 
-@@ 26-33
-Array sizes. `enc[]` could be a bit smaller, but with 32 entries, a power of 2, a simple mask is a proof
-that the index is valid.
+@@ 26-29
+Only 26 of the 32 entries are used. But with a power of 2, a simple mask is a proof that the index is
+valid.
 @more {#ch-internal--masks} What a mask is good for that does nothing
 The kernel can be built with checks for wrong shifts and wrong indexes. Then the compiler adds a branch
 wherever it can't prove that everything is right. With `x & 31` it can: the result is always below 32.
@@ -68,50 +65,36 @@ the same anyway. So it costs nothing, and builds with the checks get clearly fas
 3](#ch-cpu--ubsan)).
 @end
 
-## The tables
+@@ 30-39
+How code and length are packed for the encoder. It knows the symbol, so nothing has to be repeated here:
+one symbol, one entry.
 
-@@ 34-39
-For length values. `decode` is for the decoder, and `enc` is for the encoder. They are in one struct
-because they are created together. But a page that is read only touches `decode`, so the other half
-never gets into the cache.
-@more {#ch-internal--value-table} The same symbol for the encoder
-For symbol 18, `enc[18]` is `{{ch07.ll18.enc}}`: the length {{ll.len.18}} in the upper half, and the
-code in the lower. Here nothing has to be repeated. The encoder knows the symbol, and it needs just one
-entry for it.
-@end
-
-@@ 40-49
-For the token. The encoder's table has all 3072 tokens, also the ones that have no code. For them it has
-the escape and the token's number, already put together. So the encoder doesn't have to know that there
-is such a thing as an escape. It just writes the bits.
-
-Before, these entries were 0, and the encoder had to check for that. This is a branch that depends on
-the data, and those are expensive. The larger table was the better choice
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#six-encoder-and-decoder-changes-with-the-same-bytes-found-by-arm64-instruction-counts-15-less-time-per-page-at-level-2-in-the-vm-08-at-level-1-kept-ten-more-not-kept)).
-
-@@ 50-56
-How code and length are packed: 24 bits for the code, and above that the length. The longest is an
-escaped token with up to 23 bits.
+24 bits for the code is a lot, as the longest one in the tables has 11. The reason is the escape: a
+token without a code is sent as the escape and 12 more bits, and the encoder's table has both as [one
+long code](#b113).
 @more {#ch-internal--token-table} Three examples
-| token | what it is | code | length | `enc[]` |
+| token | what it is | code | length | `enc` |
 | --- | --- | --- | --- | --- |
 | 49 | 1 literal, match of 7, repeat offset | `{{tok.code.49}}` | {{tok.len.49}} | `{{ch07.tok.49.enc}}` |
 | 3072 | the escape | `{{tok.code.3072}}` | {{tok.len.3072}} | `{{ch07.tok.3072.enc}}` |
 | 1797 | 5 literals, match of 20, class 3 | none, sent as the escape and 1797 | 16 | `{{ch07.tok.1797.enc}}` |
-@assert tok.len[1797] == 0 and ch07.tok[49].c == 0 and int(F("ch07.tok.1797.enc"), 16) == 16 << 24 | 2 << 12 | 1797 and tok.len[3072] == 4
+@assert tok.len[1797] == 0 and ch07.tok[49].c == 0 and int(F("ch07.tok.1797.enc"), 16) == 16 << 24 | 3 << 12 | 1797 and tok.len[3072] == 4
 
 The first one looks strange, because its code is 0. But it has {{tok.len.49}} bits, and
-`{{tok.code.49}}` is a perfectly valid code. It is the first of all codes, for one of the most frequent
-tokens.
+`{{tok.code.49}}` is a perfectly valid code. It is the first of all codes, for the most frequent token.
+@end
+@more {#ch-internal--value-table} And a length value
+For symbol 18 it is `{{ch07.val18.enc}}`: the length {{val.len.18}} at the top, and the code
+`{{val.code.18}}` at the bottom.
 @end
 
 ## The token entry
 
-@@ 57-64
+@@ 40-47
 Each field in the entry must be large enough for the largest value. If someone changes the format, e.g.
 for longer matches, this tells them immediately when a field is too small.
 
-@@ 65-79
+@@ 48-62
 This is the entry that the decoder gets for a token. Everything is ready:
 
 - **How to get the offset.** Shift left by `N` to remove the code, shift right by `BACK` to get just the
@@ -197,17 +180,17 @@ which needs only two of the fields.
 <figcaption>A token table entry: bits 0 to 18 tell the decoder how to cut the offset out of the bitstream, bits 19 to 28 are the lengths, the top bits flags.</figcaption>
 </figure>
 @end
-@more {#ch-internal--token-entry-measured} Was that worth 4 KiB more?
-An entry could be half as large, with just the token and its length. This was the first version. The
-decoder then took the token apart by itself.
+@more {#ch-internal--token-entry-measured} Was that worth twice the size?
+An entry could be half as large, with just the token and the length of its code. The decoder would then
+take the token apart by itself, for each sequence.
 
-Nearly a third of all instructions in the loop were just for that. On a small core, which has to do one
-thing after the other, this is time. A larger table takes more room in the cache, so this could have
-been a bad trade. It was measured, and it was not
+Nearly a third of all instructions in the loop were just for that, when it was still done this way. On a
+small core, which has to do one thing after the other, this is time. A larger table takes more room in
+the cache, so this could have been a bad trade. It was measured, and it was not
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/decoder.md#seqlzs-decoder-for-an-in-order-core-15-fewer-instructions-07-to-08-µs-less-at-cold-p99-on-the-a55-kept)).
 @end
 
-@@ 80-94
+@@ 63-77
 Gets the fields out of an entry.
 @more {#ch-internal--examples} Try it: print the entry of a token
 ```c
@@ -227,21 +210,21 @@ int main(void)
 ```
 @program ch07-entry
 
-Build it from the repository's root with `gcc -O2 -Isrc t.c src/seqlz_lengths.c`. It prints
+Build it from the repository's root with `gcc -O2 -Isrc t.c`. It prints
 
 @output ch07-entry
 @end
 
-@@ 95-110
+@@ 78-93
 Creates an entry. This is used in two places: when the tables are built, and in the decoder for tokens
 without a code. For these the table has no entry, so it's made on the fly.
 
 `(64U - raw_bits) & 63U` is a small trick. An offset without any bits, the repeat offset, would need a
 shift by 64, which isn't allowed. With the mask it becomes 0. And no other class ever has 0 there, so
 the decoder can use it to ask "is this a repeat offset?"
-@more {#ch-internal--token-entry-code} Why is the match length stored as `ml + 4`?
-In the token it is stored without the minimum of 4, because this saves a bit. In the entry there is
-enough room, so it already has the real length. This is one addition less for each sequence.
+@more {#ch-internal--token-entry-code} Why is the match length stored with the minimum of 4 added?
+In the token it is stored without it, because this saves a bit. In the entry there is enough room, so it
+already has the real length. This is one addition less for each sequence.
 @end
 @more {#ch-internal--a-class-3-token-and-one-with-a-length-value} Two tokens that differ only in the flag
 Token 1552 has no literals, and 5 bytes with any offset. Its entry is `{{ch07.tok.1552.entry}}`.
@@ -251,25 +234,43 @@ the decoder [leaves the fast path](#ch-decode--fast) and reads how many it reall
 @assert ch07.tok[1567].value == 1 and ch07.tok[1552].value == 0
 @end
 
-## The literal tables
+## The tables
 
-@@ 111-118
-A table for literals. An entry has only the literal and the length of its code. Both together fit into
-16 bits, and a small table is good for the cache.
-
-In `enc[]` the length is at the bottom, not at the top as everywhere else. The reason is how [the
+@@ 94-102
+For literals the length is at the bottom, not at the top as for the others. The reason is how [the
 encoder uses it](book:#ch-literals-enc--lit_put-one-code-into-an-accumulator). It adds up whole entries
 to get the sum of the lengths, and doesn't care about the garbage above.
+
+And 16 bits are enough here, as a literal has no escape. The table has half the size, so there are fewer
+cache lines to load for a page.
+
+@@ 103-107
+The table for one literal code, in both directions. An entry for the decoder has only the literal and the
+length of its code.
 @more {#ch-internal--lit-table} Example: the letter `e`
 In table 0, which is one for text, `e` has the code `{{lit.0.code.101}}`, {{lit.0.len.101}} bits. So
-{{ch07.lit_e.entries}} entries of `decode[]` have the value `{{ch07.lit_e.entry}}`: `65` is the letter,
+{{ch07.lit_e.entries}} entries of `decode` have the value `{{ch07.lit_e.entry}}`: `65` is the letter,
 and `04` the length.
-@assert lit[0].len[0x65] == 4
 
-For the encoder it is `{{ch07.lit_e.enc}}`.
+For the encoder it is `{{ch07.lit_e.enc}}`. The code 1 is above the 6 bits of the length, and this is 64,
+plus 4 for the length.
+@assert lit[0].len[0x65] == 4 and ch07.lit_e.c == 1 and int(F("ch07.lit_e.enc"), 16) == 64 + 4
 @end
 
-@@ 119-127
+@@ 108-112
+What the decoder needs for the sequences, and nothing else. Both tables are next to each other, so that
+[one loop](#ch-dec-basics--prefetch) can load them into the cache.
+
+@@ 113-121
+@anchor ch-internal--uncoded
+The encoder's tables. The one for the token has all 3072 tokens, also those that have no code. For them it
+has the escape and the token's number, already put together. So the encoder doesn't have to know that there
+is such a thing as an escape. It just writes the bits.
+
+With 0 for these tokens it would have to check each time. This is a branch that depends on the data, and
+[those are expensive](#ch-cpu--branches).
+
+@@ 122-128
 Which of the 8 tables is the best for a page? For that one has to add up the code lengths of the
 literals, for each table. But the encoder needs only one addition for each literal it looks at, because
 all 8 lengths are packed into one number.
@@ -334,78 +335,29 @@ How this is used is explained [in the encoder](book:#ch-literals-enc--lanes).
 <figcaption>Two literals, 0x00 and 0x65, priced in all 8 literal tables with one 64-bit add; table {{ch07.lit_best}} codes them in {{ch07.lit_best_bits}} bits.</figcaption>
 </figure>
 
-A zero byte is very short in tables 1 and 4, which are for pages with many zeros. The `e` is short in
-table 0. For the two together table {{ch07.lit_best}} is the best.
-@assert lit[1].len[0] == lit[4].len[0] == 2 and min(lit[0].len[0], lit[2].len[0], lit[3].len[0], lit[5].len[0], lit[6].len[0], lit[7].len[0]) > 2 and ch07.lit_best == 4
+A zero byte is very short in the tables 3, 4 and 6, which are for pages with many zeros. The `e` is short
+in table 0. For the two together table {{ch07.lit_best}} is the best.
+@assert lit[3].len[0] == lit[4].len[0] == lit[6].len[0] == 2 and min(lit[0].len[0], lit[1].len[0], lit[2].len[0], lit[5].len[0], lit[7].len[0]) > 2 and ch07.lit_best == 4
 @end
 
-## A page's own table
-
-@@ 128-149
-At level 3 a page can have its own literal table, and it's described with another small Huffman code.
-Decoding it has the usual problem: one symbol after the other.
-
-But the frequent ones of these codes are very short, with 2 or 3 bits. So 8 bits often contain two of
-them, or even more. `quad` has an entry for each combination of 8 bits, with everything that can be
-found in there. One lookup, and up to four symbols are decoded: a run, a length, another run, and
-another length.
-@anim ownread How the decoder reads a page's own table with quad[]
-@more {#ch-internal--own} Two examples
-**`{{own.q.d1.bits}}`** has three symbols: `{{own.code.10}}` is "skip {{own.q.d1.run1}} byte",
-`{{own.code.8}}` is length {{own.q.d1.l1}}, and `{{own.code.9}}` is length {{own.q.d1.l2}}. The entry is
-`{{own.q.d1.entry}}`:
-
-| bits | field | value |
-| --- | --- | --- |
-| 0 to 3 | the first length | {{own.q.d1.l1}} |
-| 4 to 7 | the second | {{own.q.d1.l2}} |
-| 8 to 11 | bits up to the end of the first, run and length | {{own.q.d1.end1}} |
-| 12 to 15 | bits up to the end of the second | {{own.q.d1.end2}} |
-| 16 to 18 | the run before the first | {{own.q.d1.run1}} |
-| 19 to 21 | the run before the second | {{own.q.d1.run2}} |
-| 31 | alone | {{own.q.d1.alone}} |
-@assert own.q.d1.l1 == 9 and own.q.d1.l2 == 10 and own.q.d1.end1 == 6 and own.q.d1.end2 == 8 and own.q.d1.run1 == 1 and own.q.d1.alone == 0
-
-If there is no second length its field has {{own.quad_none}}, which means "none".
-
-**`{{own.q.fc.bits}}`** is the start of a long run. It doesn't fit into 8 bits, so the entry has only
-bit 31, which says "look into the normal table".
-@assert own.q.fc.alone == 1 and own.q.fc.sym == 15
-@end
-
-@@ 150-155
-The normal table, the encoder's, and the one from above.
-
-## All tables in one global
-
-@@ 156-158
+@@ 129-133
 All of them in one constant. They could also be calculated when the module is loaded. But then something
 has to do it, before the first page, exactly once, on a machine with many CPUs. As a constant they are
-simply there. And if there is a mistake in one, [it doesn't compile](seqlz_codes.c.html#b228).
-
-@@ 159-162
-Level 2's tables.
-
-@@ 163-165
-Level 3's table.
-
-@@ 166-172
-The two for length values.
+simply there. And if there is a mistake in one, [it doesn't compile](book:#ch-codes--kernel).
 @more {#ch-internal--tables} Which parts are really used?
-50 KiB sounds like a lot for the cache. But one page needs only a few parts of it:
+{{size.tables|grp}} bytes sound like a lot for the cache. But one page needs only a few parts of it:
 
 | field | offset | bytes | read by |
 | --- | --- | --- | --- |
-| `token.decode` | 0 | {{ch07.size.token_decode}} | decoder, every sequence |
-| `token.enc` | {{ch07.off.token_enc}} | {{ch07.size.token_enc}} | encoder, every sequence |
+| `decode.token` | 0 | {{ch07.size.token_decode|grp}} | decoder, every sequence |
+| `decode.value` | {{ch07.off.value_decode|grp}} | {{ch07.size.value_decode}} | decoder, long lengths |
+| `enc.token` | {{ch07.off.token_enc|grp}} | {{ch07.size.token_enc|grp}} | encoder, every sequence |
+| `enc.value` | {{ch07.off.value_enc|grp}} | {{ch07.size.value_enc}} | encoder, long lengths |
 | `lit[0]` to `lit[7]` | {{ch07.off.lit|grp}} | $8 \times {{ch07.size.lit_table}} = {{ch07.size.lit|grp}}$ | decoder: one `decode`; encoder: one `enc` |
 | (padding) | {{ch07.off.pad|grp}} | {{ch07.pad}} | |
-| `lit_cost` | {{ch07.off.lit_cost|grp}} | {{ch07.size.lit_cost}} | encoder, for a sample of the literals |
-| `own` | {{ch07.off.own|grp}} | {{ch07.size.own}} | encoder and decoder, a page's own table |
-| `ll` | {{ch07.off.ll|grp}} | {{ch07.size.value_table}} | both, for long literal runs |
-| `ml` | {{ch07.off.ml|grp}} | {{ch07.size.value_table}} | both, for long matches |
+| `lit_cost` | {{ch07.off.lit_cost|grp}} | {{ch07.size.lit_cost|grp}} | encoder, for a sample of the literals |
 
-To read a page it's `token.decode`, `ll.decode`, `ml.decode`, and one literal table: 12 KiB. That's a
-good part of a 32 KiB L1 cache, but it fits. Each additional bit for the longest code would double one
-of these.
+To read a page it's `decode` and one literal table, {{ch12.bytes_coded|grp}} bytes. That's a good part of
+a 32 KiB L1 cache, but it fits. Each additional bit for the longest code would double one of these.
+@assert ch12.bytes_coded == ch07.size.decode + ch07.size.lit_decode
 @end
