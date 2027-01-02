@@ -134,9 +134,6 @@ down ([compression from zero](https://martin.ankerl.com/seqlz/#ch-compression)):
   literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)). Where that takes fewer bits, their
   deltas are coded instead, the exclusive or with the byte 8 before or at the last match's offset.
 
-The book describes the code of a commit from before 1st January 2027, which still had three compression levels. Level 2 in it is
-what seqlz does now.
-
 Why each choice, with what it was measured at: the book's chapter [Why seqlz is shaped this
 way](https://martin.ankerl.com/seqlz/#ch-decisions).
 
