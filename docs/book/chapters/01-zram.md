@@ -335,20 +335,20 @@ $$\text{score} = \text{memory} + \lambda \times \text{time}$$
 The lowest score wins. The animation goes through the exchange rates, from "memory is all that counts" to
 "time is all that counts":
 
-@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 1st January 2027, without the work memory per CPU.
+@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 2nd January 2027, without the work memory per CPU.
 
 What you see there is that some codecs win at some rate, and some never do. Those that can win form the
 lower left edge of the chart, the **hull**. Three are on it, and each has its own range:
 
 | if one µs per page is worth to you ... | then the lowest score has |
 | --- | --- |
-| more than 670 bytes | `lz4` |
-| 1 to 670 bytes | `seqlz` |
+| more than 685 bytes | `lz4` |
+| 1 to 685 bytes | `seqlz` |
 | less than 1 byte | `zstd` 3 |
 
 `lzo-rle` is not on it: whatever a microsecond is worth, another codec is the better choice. `zstd` 3 stores 0.8% less than
 `seqlz` in twice the time. That is the mean, on the pages of a desktop alone it is about 3% less, and on those of a phone it stores more. On the cores of a phone
-every codec takes longer, and `seqlz` more so than `lz4`. On a Mi 9T `seqlz` has the lowest score only below 160 bytes per µs on a big core and below 35 on a small one
+every codec takes longer, and `seqlz` more so than `lz4`. On a Mi 9T `seqlz` has the lowest score only below 200 bytes per µs on a big core and below 36 on a small one
 ([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys) has all
 machines).
 
@@ -394,9 +394,9 @@ often do not.
 
 The goal of the project is to get seqlz merged into Linux as a zram backend. The argument for it is memory at
 a small cost in time. It is not an argument for faster reads: a cold swap-in with
-seqlz takes longer than with `lz4` on every machine that was measured, 17% longer in the virtual machine on the Ryzen and
-32% on the small cores of a Mi 9T
-([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 1st January 2027).
+seqlz takes longer than with `lz4` on every machine that was measured, 18% longer in the virtual machine on the Ryzen and
+36% on the small cores of a Mi 9T
+([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 2nd January 2027).
 
 Three things are open. The 0.73 reads per write are from one phone and one person. Whether anybody can feel the slower
 reads on the small cores of a phone is not measured; launching apps on a phone with little memory got faster,

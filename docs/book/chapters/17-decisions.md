@@ -431,7 +431,7 @@ stored uncompressed anyway
 
 The decoder of seqlz executes about twice as many instructions as `lz4`'s, and in a hot loop on the Ryzen it takes
 only about 1.4 times as long, because the CPU can do more of them at the same time
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 1st January 2027).
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 2nd January 2027).
 Everything here is about keeping it that way.
 
 ### Fetch the next token before copying {#ch-decisions--next-token}
@@ -581,8 +581,8 @@ there is more of it. A codec that will only ever see 4 KiB of memory can assume 
   well, but these were not many machines either.
 - **What a µs is worth.** It depends on how much memory is missing and how fast the CPU is. The swap cost has one answer for
   everybody. It fits the jobs it was checked with, one phone and one PC, and it may be wrong for yours.
-- **Small cores.** On the little core of the Mi 9T a cold swap-in of seqlz takes 32% longer than
-  with `lz4`, on the PC 17%
+- **Small cores.** On the little core of the Mi 9T a cold swap-in of seqlz takes 36% longer than
+  with `lz4`, on the PC 18%
   ([why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections)). If a user can notice
   that is not measured.
 - **A current phone.** There are numbers from a Pixel 9a, but not from inside its kernel, as that needs
@@ -597,5 +597,5 @@ there is more of it. A codec that will only ever see 4 KiB of memory can assume 
 what would make it not worth merging.
 
 The project started with the hope for a decoder that is faster than `lz4`'s. This did not work out, in a
-real swap-in it is slower. What it has is memory: about 30% less than `lz4` for 7% more time per page written
+real swap-in it is slower. What it has is memory: about 30% less than `lz4` for 8% more time per page written
 ([why.md](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys)).

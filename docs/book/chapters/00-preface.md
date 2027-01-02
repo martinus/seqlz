@@ -27,18 +27,18 @@ this one job. It gets close to the small ones in size and stays close to the fas
     <text x="70" y="26">memory per page, % of its size</text>
   </g>
   <g fill="currentColor">
-    <circle cx="338.3" cy="61.9" r="4.5"/><circle cx="341.7" cy="71.9" r="4.5"/><circle cx="639.8" cy="131.9" r="4.5"/>
+    <circle cx="314.1" cy="61.9" r="4.5"/><circle cx="317.2" cy="71.9" r="4.5"/><circle cx="607.7" cy="131.9" r="4.5"/>
   </g>
   <g class="acc" fill="currentColor">
-    <circle cx="357.1" cy="130.6" r="5.5"/>
+    <circle cx="332.4" cy="130.6" r="5.5"/>
   </g>
   <g font-size="12" class="halo">
-    <text x="329" y="62" text-anchor="end">lz4</text><text x="352" y="76">lzo-rle</text>
-    <text x="368" y="135">seqlz</text><text x="640" y="152" text-anchor="middle">zstd 3</text>
+    <text x="305" y="62" text-anchor="end">lz4</text><text x="327" y="76">lzo-rle</text>
+    <text x="343" y="135">seqlz</text><text x="608" y="152" text-anchor="middle">zstd 3</text>
   </g>
 </svg>
 </div>
-<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 1st January 2027 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus the reads that follow it; <a href="#ch-zram--score">chapter 1</a> has the definition.</figcaption>
+<figcaption>Further down is less memory, further left is less time. zram as swap in a virtual machine on a Ryzen 9 7950X, mean over four sets of pages from a phone and a desktop, 2nd January 2027 (<a href="https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys">docs/why.md</a>). "Time per page written" is one write plus the reads that follow it; <a href="#ch-zram--score">chapter 1</a> has the definition.</figcaption>
 </figure>
 
 The price of the smaller pages is that reading one back takes longer than with `lz4`, and a program is

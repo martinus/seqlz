@@ -1,21 +1,21 @@
 /*
- * The score of chapter 1, bytes + lambda x time, for the four codecs of the kernel VM's run of 1st
+ * The score of chapter 1, bytes + lambda x time, for the four codecs of the kernel VM's run of 2nd
  * January 2027 (docs/why.md, section 3): zsmalloc memory per page in % of 4 KiB, as rounded there, and
  * the time per page written, swap-out + 0.73 x swap-in, in µs. These are measured numbers, typed. One
  * step per exchange rate lambda, on a log scale from 0.5 to 2000 bytes per µs: the chart with the line of
  * equal score through the codec with the lowest score, and each codec's score as a bar, bytes and
  * lambda x time.
  *
- * The sentences quote the exchange rates of that run, 670 and 0.8, from the unrounded means. From the
- * rounded ones they come out at 672 and 0.82, and no step lies between the two, so both give the same
+ * The sentences quote the exchange rates of that run, 685 and 0.8, from the unrounded means. From the
+ * rounded ones they come out at 693 and 0.84, and no step lies between the two, so both give the same
  * codec at every step.
  */
 BookAnim.define('score', function (ctx) {
   var C = [
-    { n: 'lz4', pct: 36.5, t: 9.52 },
-    { n: 'lzo-rle', pct: 34.9, t: 9.64 },
-    { n: 'seqlz', pct: 25.5, t: 10.19 },
-    { n: 'zstd 3', pct: 25.3, t: 20.22 }
+    { n: 'lz4', pct: 36.5, t: 8.66 },
+    { n: 'lzo-rle', pct: 34.9, t: 8.77 },
+    { n: 'seqlz', pct: 25.5, t: 9.31 },
+    { n: 'zstd 3', pct: 25.3, t: 19.08 }
   ];
   C.forEach(function (c, i) { c.i = i; c.b = c.pct * 4096 / 100; });
   var HULL = [0, 2, 3];
@@ -30,8 +30,8 @@ BookAnim.define('score', function (ctx) {
   // why the winner wins at this rate
   var WHY = {
     'zstd 3': 'The step from seqlz to it saves 0.8 bytes for each µs it adds, and here a µs is worth less than that.',
-    'seqlz': 'The step on to zstd 3 saves only 0.8 bytes for each µs it adds, too few here. The step back to lz4 costs 670 bytes for each µs it saves, too many.',
-    'lz4': 'The step on to seqlz saves 670 bytes for each µs it adds, and here a µs is worth more than that.'
+    'seqlz': 'The step on to zstd 3 saves only 0.8 bytes for each µs it adds, too few here. The step back to lz4 costs 685 bytes for each µs it saves, too many.',
+    'lz4': 'The step on to seqlz saves 685 bytes for each µs it adds, and here a µs is worth more than that.'
   };
   function say(k) {
     var lam = LAM[k], r = ranked(lam), w = r[0], nx = r[1];

@@ -1,8 +1,8 @@
 # What makes code slow on a CPU {#ch-cpu}
 
 seqlz's decoder runs about twice as many instructions per page as `lz4`'s. If time were instructions, it would
-take twice as long. But a whole swap-in takes only 17% longer in a virtual machine on a Ryzen 9 7950X
-([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 1st January 2027). Some of that is the
+take twice as long. But a whole swap-in takes only 18% longer in a virtual machine on a Ryzen 9 7950X
+([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 2nd January 2027). Some of that is the
 kernel's own work, which is the same for both. Where does the rest go?
 
 The answer is that a CPU spends a large part of its time waiting, and there are three things it waits for:
@@ -48,8 +48,8 @@ A modern core does not run one instruction after the other. It reads far ahead, 
 their inputs, and starts several of them in the same cycle. How many it gets done per cycle on average is
 the **IPC**, instructions per cycle.
 
-On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.3
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 1st January 2027).
+On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.4
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 2nd January 2027).
 So seqlz has more to do, but more of it can be done at the same time. That does not happen by itself. The format was made that way:
 the 8 streams of literals do not need anything from each other, and the lookup of the next token does not have to wait for the
 copies of the current one.
