@@ -80,7 +80,8 @@ run](docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-ja
 The app launch is the mean of 7 runs on the Mi 9T, with 2.25 GiB of its RAM locked and the same swap size for every codec. The jobs are
 the mean of 6 runs, of the kernel build 4, on the same Ryzen at 3.6 GHz: the browser with 1 GiB and the search server with 896 MiB on 4 CPUs,
 the kernel build with 1280 MiB on 16. `zstd` is version 1.5.7 in all of them, the one in Linux today. A dash is not measured. All of it is
-from 2nd January 2027, but the app launches are from 29th December 2026, with the seqlz of that day, which stored 7% more.
+from 2nd January 2027, but the app launches are from 29th December 2026, with the seqlz of that day. It stored
+7% more and was up to 3% faster per page on the phone.
 
 <img src="docs/plots/codecs-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz. seqlz takes 8% more time than lz4 for 30% less memory, and stores 0.8% more than zstd 3, in half its time. A dashed line joins lz4, seqlz and zstd 3, the codecs with the lowest score for some exchange rate of bytes against time.">
 
@@ -99,7 +100,7 @@ with the alternatives and the objections.
   it is 34.01 against 25.05 µs.
 - **`zstd` 3 is a bit smaller on desktop pages.** On the two desktop dumps it takes
   0.9% and 4.8% less memory than `seqlz`, on the two phone dumps 0.9% and 2.9% more. In the search server, which is mostly
-  source code, it takes 7% less.
+  source code, it takes [7% less](docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time).
 - **There is no support for 16 KiB pages yet.** The format covers them, the code does not: the zram backend needs a kernel
   with 4 KiB pages. A prototype stores a 16 KiB page in [6% to 10% less memory as one block than as four blocks of
   4 KiB](docs/explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept).

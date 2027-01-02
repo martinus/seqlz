@@ -1330,7 +1330,17 @@ Against `lz4`, `seqlz` is the better choice below 202 bytes per µs on the A76 a
 | `seqlz` | 33.7 (33.4 to 34.1) | 23.5 (23.3 to 23.8) | 178.4 (177.1 to 180.1) |
 | `zstd` 3 | 46.8 (46.1 to 47.2) | 28.4 (28.1 to 28.7) | 209.2 (208.7 to 209.6) |
 
-Every run of `seqlz` is faster than every run of the other three codecs. No run failed.
+Every run of `seqlz` is faster than every run of the other three codecs. No run failed. The percentages in the README and in
+`docs/why.md` are from the unrounded means.
+
+What zram took in these jobs, as % of the pages in it, mean over the run:
+
+| codec | tabs | search | kernel build |
+| --- | ---: | ---: | ---: |
+| `lzo-rle` | 29.7% | 47.6% | 27.3% |
+| `lz4` | 31.6% | 50.6% | 30.1% |
+| `seqlz` | 19.9% | 38.7% | 18.2% |
+| `zstd` 3 | 20.3% | 36.1% | 17.6% |
 
 Not measured here: the app launches on the phone with this code, the README still has those of 29th December; the Pixel 9a, whose numbers are of [22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time).
 
