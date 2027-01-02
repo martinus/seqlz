@@ -497,8 +497,8 @@ to be kept from one page to the next. The decoder gets 8 KiB too, for the decode
 literals. In today's zram both can share one block, as a CPU never does both at once.
 
 For most machines the difference to other codecs does not matter much, as a few KiB per CPU are nothing
-when there is 1 GiB in zram. It matters when zram holds little and there are many CPUs. The score takes
-it into account ([chapter 1](#ch-zram--work-memory)).
+when there is 1 GiB in zram. It matters when zram holds little and there are many CPUs. So there is a fixed limit for it,
+8 KiB for each of the two ([chapter 1](#ch-zram--work-memory)).
 
 ### The format does 16 KiB, the code does not yet {#ch-decisions--16k}
 

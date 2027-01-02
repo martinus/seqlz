@@ -189,19 +189,14 @@ sense given here.
 
 - **C1 to C6**: the criteria of `docs/plan.md`: C1 memory against `lzo-rle` and `lz4`, C2 and C3 p99
   reads and writes against `lz4`, C4 against `lz4` with a dictionary, C5 work memory per CPU, C6 a decoder
-  safe and bounded for any input. C6 is the only hard limit, C5 a cost in the score, C2 and C3 guards, C1
+  safe and bounded for any input. C6 is a hard limit, C5 is limited to 8 KiB each way, C2 and C3 guards, C1
   and C4 reported. [Chapter 1](#ch-zram--goal)
 - **cold, warm**: a cold read finds the compressed data in no CPU cache, a warm one finds it there.
   [Chapter 3](#ch-cpu)
-- **exchange rate, lambda, hull**: lambda is what one µs per page written is worth in bytes; the hull, the
-  lower left convex hull of (time, bytes), has the codec with the lowest score for each lambda.
-  [Chapter 1](#ch-zram--score)
 - **hot loop**: a codec in a loop over pages in the cache, in userspace, counted in cycles: good for
   comparing code, too kind for latency. [Chapter 3](#ch-cpu--ipc)
 - **point**: 1% of a page, 41 bytes on 4 KiB pages, not 1% of the stored size.
   [Chapter 4](#ch-format--offsets)
-- **score**: bytes per page plus lambda times the time per page written; lower is better.
-  [Chapter 1](#ch-zram--score)
 - **stored size, Σ zsmalloc cost**: what zsmalloc spends on compressed pages, rounded up to their size
   classes; summed over pages, often as a share of their size. [Chapter 1](#ch-zram--size-classes)
 - **swap cost**: $\text{bytes}^2 \times (\text{read} + \text{write})$, lower is better: the number that decides whether a change of seqlz is
@@ -209,4 +204,5 @@ sense given here.
 - **swap-in fault, `MODE=swap`**: the kernel VM's benchmark that swaps each page out and in once, so the
   branch predictor has not seen it. [Chapter 6](#ch-decisions--score)
 - **time per page written**: the mean time to write a page plus 0.73 times the mean time to read one, the
-  reads per write of a phone in daily use over 7.1 days; a desktop had 0.34. [Chapter 1](#ch-zram--score)
+  reads per write of a phone in daily use over 7.1 days; a desktop had 0.34
+  ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it))

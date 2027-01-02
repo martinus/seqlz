@@ -317,63 +317,42 @@ compressed pages are smaller, more pages can stay as they are, and fewer have to
 
 This works only while memory is short. When everything has enough room, nothing is swapped, and the codec makes no difference.
 
-## The score: what is a microsecond worth? {#ch-zram--score}
+## One number: the swap cost {#ch-zram--swap-cost}
 
-If one codec is smaller and another one is faster, which is better? That depends on who asks. A phone that is
-about to kill your apps for lack of memory would gladly pay a microsecond per page to save 100 bytes. A server with
-half its RAM free would not. There is no single answer, but the question can be asked properly.
+<span class="anchor" id="ch-zram--score"></span>
 
-For each codec we need two numbers. One is the **memory** per page. The other is the **time per page
-written**:
-
-$$\text{time} = \text{write} + 0.73 \times \text{read}$$
-
-A page is written once and then read back at most once, and often never, because the program ends before it
-needs the page again. The 0.73 is what a phone in daily use showed: for 100 pages swapped out, 73 came
-back ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#reads-per-write-on-phones-073-on-a-pixel-9a-in-daily-use-the-score-uses-it)).
-Both times are means over all pages. When you go back to an app that was swapped out, thousands of its pages are
-read one after the other, and you wait for the sum.
-
-Then an exchange rate connects the two, how many bytes one microsecond is worth to you. We call it
-$\lambda$ (lambda), and the **score** is
-
-$$\text{score} = \text{memory} + \lambda \times \text{time}$$
-
-The lowest score wins. The animation goes through the exchange rates, from "memory is all that counts" to
-"time is all that counts":
-
-@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 2nd January 2027, without the work memory per CPU.
-
-What you see there is that some codecs win at some rate, and some never do. Those that can win form the
-lower left edge of the chart, the **hull**. Three are on it, and each has its own range:
-
-| if one µs per page is worth to you ... | then the lowest score has |
-| --- | --- |
-| more than 685 bytes | `lz4` |
-| 1 to 685 bytes | `seqlz` |
-| less than 1 byte | `zstd` 3 |
-
-`lzo-rle` is not on it: whatever a microsecond is worth, another codec is the better choice. `zstd` 3 stores 0.8% less than
-`seqlz` in twice the time. That is the mean, on the pages of a desktop alone it is about 3% less, and on those of a phone it stores more. On the cores of a phone
-every codec takes longer, and `seqlz` more so than `lz4`. On a Mi 9T `seqlz` has the lowest score only below 200 bytes per µs on a big core and below 36 on a small one
-([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys) has all
-machines).
-
-## One number to judge a change {#ch-zram--swap-cost}
-
-The score is good for comparing codecs that exist, because everybody can use their own $\lambda$. It is bad for
-improving one. Whoever works on the code needs to know whether a change is good, and "that depends" is not an
-answer. So changes of seqlz are judged with a single number without any $\lambda$ in it, the **swap cost**, and lower is
-better:
+If one codec is smaller and another one is faster, which is better? And if a change of the code makes the pages 1% smaller and
+the reads 1% slower, is it a good one? <!-- undated: an example --> To answer this, memory and time have to go into one number. For seqlz it
+is the **swap cost**, and lower is better:
 
 $$\text{cost} = \text{bytes}^2 \times (\text{read} + \text{write})$$
 
+The bytes are what a page takes in zram. The times are those of a swap-in and a swap-out, and all three are means over many pages.
+
 Why are the bytes squared? Because larger pages hurt twice. Each one takes more memory, so there is
-less left for the programs, and then more pages have to be swapped. In numbers: 1% fewer bytes are worth 2% less time. This is a
-model. It was checked with slowed down and enlarged variants of seqlz, on app switching on a phone and on a few jobs on a PC that were short of
+less left for the programs, and then more pages have to be swapped. In numbers: 1% fewer bytes are worth 2% more time.
+<!-- undated: follows from the formula -->
+
+Here is the cost of the codecs, with `lz4` set to 100:
+
+| 2nd January 2027 | bytes per page | write | read | swap cost |
+| --- | ---: | ---: | ---: | ---: |
+| `lz4` | 1495 | 6.33 µs | 3.20 µs | 100 |
+| `lzo-rle` | 1428 | 6.12 µs | 3.63 µs | 93 |
+| `seqlz` | 1046 | 6.55 µs | 3.79 µs | 53 |
+| `zstd` 3 | 1038 | 14.50 µs | 6.27 µs | 105 |
+
+These are means over four sets of pages from a phone and a desktop, in a virtual machine on a Ryzen 9 7950X
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)).
+`zstd` 3 needs the fewest bytes, but it takes twice as long, and that eats up the gain. `seqlz` is the slowest to read after `zstd` 3. It
+still has the lowest cost, because it needs 30% less memory than `lz4`.
+
+The formula is a model. It was checked with slowed down and enlarged variants of seqlz, on app switching on a phone and on a few jobs on a PC that were short of
 memory, and it has most of them in the order of the measured times
 ([`docs/swap-cost.md`](https://github.com/martinus/seqlz/blob/main/docs/swap-cost.md#where-the-formula-comes-from)).
-Most of the "not worth it" in this book comes from one of these two numbers.
+So it is about a machine that is short of memory. With enough RAM nothing is swapped, and it doesn't matter which codec is the best.
+
+Most of the "not worth it" in this book comes from this number.
 
 ::: warn A benchmark that reads each page several times is too kind to the decoder
 Reading a page again and again trains the CPU's branch predictor on that very page ([chapter
@@ -405,7 +384,7 @@ seqlz takes longer than with `lz4` on every machine that was measured, 18% longe
 36% on the small cores of a Mi 9T
 ([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 2nd January 2027).
 
-Three things are open. The 0.73 reads per write are from one phone and one person. Whether anybody can feel the slower
+Three things are open. The swap cost was checked on one phone and one PC, other machines may weigh bytes and time differently. Whether anybody can feel the slower
 reads on the small cores of a phone is not measured; launching apps on a phone with little memory got faster,
 because more of them stayed in memory
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#the-app-test-with-the-same-disksize-for-every-codec-seqlz-3-launches-apps-26-faster-than-lz4-with-34-less-memory-as-fast-as-zstd-157-for-10-less-cpu-time-in-the-kernel)).
