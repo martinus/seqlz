@@ -184,6 +184,28 @@ static void shuffle(size_t* v, size_t n) {
     }
 }
 
+/*
+ * The memory of zram device a's objects if every zspage was full: per object its share of a zspage of its
+ * size class, rounding and tail included. mm_stat also has the last zspage of each class, partly
+ * empty. That is 5% to 7% for 20 000 pages and 1% for 100 000, and between two codecs it moves by up
+ * to 1.3% by chance.
+ */
+static double object_bytes(int a) {
+    char path[128], line[512];
+    double sum = 0;
+    snprintf(path, sizeof path, "/sys/kernel/debug/zsmalloc/zram%d/classes", a);
+    FILE* f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        /* class, size, 11 columns of zspages by how full they are, obj_allocated, obj_used, pages_used, pages_per_zspage */
+        unsigned long size, used, pages;
+        if (sscanf(line, "%*u %lu %*u %*u %*u %*u %*u %*u %*u %*u %*u %*u %*u %*u %lu %*u %lu", &size, &used, &pages) == 3)
+            sum += (double)used * (double)(pages * 4096) / (double)(pages * 4096 / size);
+    }
+    if (f)
+        fclose(f);
+    return sum;
+}
+
 /* zram device a with an algorithm, 512 MiB and the header of a swap area */
 static void make_swap(int a, const char* algo) {
     char path[128];
@@ -276,6 +298,7 @@ static int swap_main(const char* pages, size_t n_corpus, char algos[][32], int n
                     read(sf, st, sizeof st - 1);
                     close(sf);
                     printf("RESULT %-15s mm_stat %s", algos[a], st);
+                    printf("RESULT %-15s objects %.0f\n", algos[a], object_bytes(a));
                 }
                 unsigned char* vec = malloc(n);
                 size_t resident = 0;
@@ -555,6 +578,7 @@ int main(void) {
     mount("devtmpfs", "/dev", "devtmpfs", 0, 0);
     mount("sysfs", "/sys", "sysfs", 0, 0);
     mount("proc", "/proc", "proc", 0, 0);
+    mount("debugfs", "/sys/kernel/debug", "debugfs", 0, 0);
     {
         int cf = open("/proc/cmdline", O_RDONLY);
         read(cf, cmdline, sizeof cmdline - 1);

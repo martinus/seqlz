@@ -340,6 +340,10 @@ def read_vm(text):
             if left := [m for m in re.findall(r": (\d+) of \d+ pages still resident", text) if int(m)]:
                 sys.exit(f"FAILED {name}: up to {max(map(int, left))} pages were not swapped out, so there is no time and no size for them: refused by the codec, or no memory")
             orig, compressed_bytes, used = map(int, re.search(r"mm_stat\s+(\d+)\s+(\d+)\s+(\d+)", text).groups())
+            # without the partly empty last zspage of each size class, see object_bytes() in init.c
+            if not (objects := re.search(r" objects (\d+)", text)):
+                sys.exit(f"FAILED {name}: no 'objects' in the log, it is from a tools/zram-vm/init.c before 2 Jan 2027: read it with the swap-cost.py of its commit")
+            used = int(objects[1])
             t = []
             for compressed, same in (("swap-in, flushed", "swap-in, flushed, same-filled"), ("swap-out, one call per page", "swap-out, same-filled")):
                 (n, x), (m, y) = pages_and_mean(compressed, lines), pages_and_mean(same, lines)

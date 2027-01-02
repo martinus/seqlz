@@ -162,7 +162,7 @@ EOF
     echo "KERNEL wkdm from xnu-2050.48.11, libkern/kxld"
 fi
 "${kmake[@]}" -C "$work/src" O="$work/build" defconfig >/dev/null
-"$work/src/scripts/config" --file "$work/build/.config" --enable ZRAM --enable ZSMALLOC --enable ZRAM_BACKEND_LZ4 --enable ZRAM_BACKEND_LZO --enable ZRAM_BACKEND_ZSTD --enable ZRAM_BACKEND_LZ4HC \
+"$work/src/scripts/config" --file "$work/build/.config" --enable ZRAM --enable ZSMALLOC --enable ZSMALLOC_STAT --enable ZRAM_BACKEND_LZ4 --enable ZRAM_BACKEND_LZO --enable ZRAM_BACKEND_ZSTD --enable ZRAM_BACKEND_LZ4HC \
     ${PORT:+--enable ZRAM_BACKEND_SEQLZ --enable SEQLZ} \
     --enable DEVTMPFS --enable BLK_DEV_INITRD --enable ZRAM_MULTI_COMP --enable ZRAM_TRACK_ENTRY_ACTIME
 # large folios swapped out and in whole: with these CONFIG_THP_SWAP, which has no prompt, is on
