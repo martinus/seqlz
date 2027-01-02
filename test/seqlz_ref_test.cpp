@@ -134,19 +134,15 @@ TEST_CASE("seqlz_ref: the example of docs/format.md is ab 2048 times") {
 
 TEST_CASE("seqlz_ref: blocks of 16 KiB, which only the reference decoders read") {
     auto const size = 1U << SEQLZ_MAX_BLOCK_BITS;
-    auto r = std::make_unique<seqlz_ref>();
+    auto const r = make_ref(SEQLZ_MAX_BLOCK_BITS);
     auto const t = format_tables();
-    REQUIRE(seqlz_ref_init(r.get(), &t, SEQLZ_MAX_BLOCK_BITS) == 0);
     CHECK(seqlz_ref_init(std::make_unique<seqlz_ref>().get(), &t, 13) == -1);
     auto const decodes_to = [&](octets const& c, octets const& want) {
         auto out = octets(size);
         return seqlz_ref_decode(r.get(), c.data(), c.size(), out.data()) == 0 && out == want;
     };
     // the second example of docs/format.md, ab 8192 times
-    auto ab = octets(size);
-    for (std::size_t k = 0; k < ab.size(); ++k) {
-        ab[k] = k % 2 ? 'b' : 'a';
-    }
+    auto const ab = example_page(size);
     CHECK(decodes_to(example_16k, ab));
     CHECK_FALSE(decodes_to(cut(example_16k, example_16k.size() - 1), ab));
     // a block of one size is none of the other

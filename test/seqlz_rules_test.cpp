@@ -80,7 +80,7 @@ TEST_CASE("format rules: R16 to R18 with the lengths that only a block of 16 KiB
     auto const literals = octets(100, 'a');
     auto const page = repeat_last(literals);
     REQUIRE(valid(*r, raw_block(literals, rest_of_block(*r, 100)), &page));
-    for (unsigned int v : {4096U, 8191U, 8192U, 16383U}) {
+    for (auto v = SEQLZ_BLOCK_SIZE; v < 1U << SEQLZ_MAX_BLOCK_BITS; v = std::has_single_bit(v) ? 2 * v - 1 : v + 1) {
         CAPTURE(v);
         auto match = bit_writer{};
         match.token(r->tok, 14 + 16 * 31);

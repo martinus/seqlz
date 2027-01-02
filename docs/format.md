@@ -3,7 +3,7 @@
 <!-- not in the kernel's copy -->
 seqlz compresses one block, for zram a memory page, into one compressed block. This file describes the bytes, so that a
 decoder can be written from it alone, and it says which compressed blocks are valid. It describes the
-format for blocks of 4 KiB, as `src/` writes and reads it, and for blocks of 16 KiB, which `src/` does not do yet.
+format for blocks of 4 and of 16 KiB.
 Sentences marked *Why:* explain a choice and are not part of the format; the measurements behind them are in
 [explored-designs.md](explored-designs.md). How seqlz works, for a reader new to compression, is
 in the book [seqlz, line by line](https://martin.ankerl.com/seqlz/), the result and the numbers in
@@ -28,13 +28,12 @@ bytes, so that a decoder can be written from it alone, and it says which compres
 > [!IMPORTANT]
 > This is the format of 2nd January 2027 for pages of 4 and of 16 KiB, and nobody uses it yet. Until seqlz has users
 > it may still change, the tables included, and such a change updates this file: its rules, the hashes
-> of the tables and the example. Once seqlz is in a kernel, zram's pages still live only as long as the
+> of the tables and the examples. Once seqlz is in a kernel, zram's pages still live only as long as the
 > kernel that wrote them, so a change needs no new name in zram, see
 > [No version in the block](#no-version-in-the-block).
 
-The library compresses blocks of 4 KiB only, with any page size, and the zram backend is for 4 KiB pages
-only. Blocks of 16 KiB are read by the two reference decoders, and a prototype of the codec wrote and read
-them ([explored-designs.md](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).
+`src/` does blocks of 4 KiB only, with any page size, and the zram backend is for 4 KiB pages only. Blocks of
+16 KiB are read by the two reference decoders, and a prototype of the codec wrote and read them ([explored-designs.md](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).
 <!-- end -->
 
 ## The idea
@@ -44,8 +43,8 @@ Like lz4 and zstd, seqlz describes a block as a list of **sequences**. Each sequ
 of `ml` bytes that starts `off` bytes back in the output, its **offset**. The last sequence has literals
 only, the ones left, and no bits: they fill the rest of the block, and that is how a decoder knows it is
 the last. The numbers `ll`, `ml` and `off` are stored with **prefix codes** (Huffman
-codes) from fixed tables that are part of the format and not in the compressed block. *Why:* a block of
-4 KiB is too small to carry tables of its own.
+codes) from fixed tables that are part of the format and not in the compressed block. *Why:* a block
+is too small to carry tables of its own.
 
 ## Notation
 
@@ -134,8 +133,7 @@ A block is invalid if
 - with raw literals `2 + n > len`;
 - with coded literals `len < 17`, `t > 15`, or `3 + w + s[0] + ... + s[7] > len`. *Why 17:* a decoder can
   then load each size with a 4-byte load and no other check; with `w = 12` the last load ends at byte 17. The
-  compressor never writes one that short: it codes no
-  fewer than 53 literals, in blocks of at least 24 bytes.
+  compressor never writes one that short.
 
 ## Prefix codes
 
@@ -477,7 +475,7 @@ is the same in C, fast enough to be fuzzed: `fuzz/seqlz_diff_fuzz.c` gives any i
 `seqlz_decompress()`, and fails when they disagree, whether a block is valid or what it decodes to.
 `fuzz/smoke.sh` runs it for a minute in CI, `fuzz/afl.sh` for longer.
 
-`test/seqlz_ref_test.cpp` checks the example above, the compressor's blocks, damaged
+`test/seqlz_ref_test.cpp` checks the examples above, the compressor's blocks, damaged
 blocks, blocks whose literals are deltas, and blocks made by hand for the rules that damage
 rarely reaches: a byte 2 above 15, a literal code outside its stream, a block of literals only, and bits
 after the last sequence that are not 0, e.g. a token. `test/seqlz_rules_test.cpp` has a valid and an invalid block for each rule of the

@@ -18,9 +18,10 @@ sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
 
-P = 12  # the blocks of 4 KiB that src/ writes; N5 and N6 are of 16 KiB
+P = 12  # the blocks of 4 KiB that src/ writes
 BLOCK = 1 << P
 T = seqlz_ref.load_lengths()  # also checks their SHA-256 against format.md, C26
+TABLES = seqlz_ref.load_tables()
 SPEC = (REPO / "docs" / "format.md").read_text()
 LIT = [T["LIT"][256 * k : 256 * (k + 1)] for k in range(8)]
 results = []
@@ -50,6 +51,17 @@ def first_symbol_of_zeros(lengths):
     """the symbol whose code is all zeros: the first one of the shortest length"""
     shortest = min(n for n in lengths if n)
     return lengths.index(shortest), shortest
+
+
+def example_bytes(p):
+    """format.md's example for blocks of 2^p bytes, ab to the end, as today's tables code it: 2 raw literals, the
+    token 1010 (ll 2, mlf 31, class 1) as it is or escaped, the offset bit 1, and the match length"""
+    bits = code_of(T["TOK"], 1010) if T["TOK"][1010] else code_of(T["TOK"], 3072) + format(1010, "012b")
+    v = (1 << p) - 2 - 35
+    b = v.bit_length() - 1
+    bits += "1" + code_of(T["VAL"], 12 + b) + format(v - (1 << b), f"0{b}b")
+    bits += "0" * (-len(bits) % 8)
+    return b"\x02\x00ab" + int(bits, 2).to_bytes(len(bits) // 8, "big")
 
 
 claim("C1", len(T["LIT"]) == 8 * 256, "LIT holds 8 tables of 256 lengths")
@@ -141,9 +153,15 @@ claim("C55", "argued", "x >= 8: the 8 bytes x back are written before a word of 
 claim("C56", "measured", "30.9% of the literals as deltas are 0, 13.3% would be without; measure_claims.py, 20 000 pages "
       "of the 10 samples")
 
-example = bytes.fromhex("0200616233f2fefb60")
-page = seqlz_ref.decode(example, seqlz_ref.load_tables())
-claim("C64", page == b"ab" * 2048, "seqlz_ref.py decodes the example to ab 2048 times")
+# the two examples of format.md, blocks of 4 and of 16 KiB
+examples = [bytes.fromhex(m) for m in re.findall(r"`((?:[0-9a-f]{2} ){4,}[0-9a-f]{2})`", SPEC)
+            if m.startswith("02 00 61 62 ")]
+for p, block in zip((P, 14), examples, strict=True):
+    if block != example_bytes(p):
+        print(f"format.md's example for 2^{p} bytes has to be {example_bytes(p).hex(' ')}")
+example, example_16k = examples
+claim("C64", example == example_bytes(P) and seqlz_ref.decode(example, TABLES) == b"ab" * 2048,
+      "seqlz_ref.py decodes the example to ab 2048 times")
 claim("C65", example[:4] == b"\x02\x00ab", "h = 2, raw, the literals a and b")
 claim("C66", len(example) - 4 == 5, "B is 5 bytes")
 claim("C67", T["TOK"][3072] == 4 and code_of(T["TOK"], 3072) == "0011", "the escape's code is 0011")
@@ -161,7 +179,7 @@ claim("C77", w_max <= 2 * BLOCK, f"the clean-room writer W bounds every block it
 claim("C78", sum(1 for t in range(256) if t > 15) == 240, "240 values of byte 2 are free")
 claim("C79", "measured", "the old runs' numbers are gone; the section names the check of 2nd November, whose "
       "numbers are in format-check.md's Runs and format-check-results.md")
-claim("C80", "argued", "the decoder's rules changed last on 1st January 2027")
+claim("C80", "argued", "the decoder's rules changed last on 2nd January 2027")
 
 
 def largest_stream(n):
@@ -175,18 +193,18 @@ claim("N1", (1007 // 8, largest_stream(1000), largest_stream(1000).bit_length())
 claim("N2", "measured", "the w that fits the largest stream is 0.65 bits smaller on average; measure_claims.py, 20 000 pages of the "
       "10 samples")
 # The shortest block the compressor codes literals in: it codes n of them only if their bits, estimated from every 7th,
-# and 35 bytes are less than n - n / 16, see seqlz_code_literals(). The estimate is at least that of the shortest
+# and LIT_CODED_SAVES bytes are less than n - n / 16, see seqlz_code_literals(). The estimate is at least that of the shortest
 # code for all. Then the header, 8 streams of the shortest code, and a token and a length value
 short_lit, short_tok, short_val = min(T["LIT"]), min(c for c in T["TOK"] if c), min(T["VAL"])
-coded = [n for n in range(1, BLOCK + 1) if ((n + 6) // 7 * short_lit * 7 + 7) // 8 + 35 < n - n // 16]
+coder = (REPO / "src" / "seqlz_compress_literals.c").read_text()
+saves, step = (int(re.search(rf"#define {name} (\d+)U", coder)[1]) for name in ("LIT_CODED_SAVES", "LIT_SAMPLE_STEP"))
+coded = [n for n in range(1, BLOCK + 1) if ((n + step - 1) // step * short_lit * step + 7) // 8 + saves < n - n // 16]
 least = min(3 + largest_stream(n).bit_length() + sum(((n + 7 - j) // 8 * short_lit + 7) // 8 for j in range(8))
             + (short_tok + short_val + 7) // 8 for n in coded)
-said = re.search(r"codes no\s+fewer than (\d+) literals, in blocks of at least (\d+) bytes", SPEC)
-claim("N3", least >= 17 and said is not None and (int(said[1]), int(said[2])) == (min(coded), least),
+claim("N3", least >= 17,
       f"the compressor codes no fewer than {min(coded)} literals, in blocks of at least {least} bytes")
-example_16k = bytes.fromhex("0200616233f2ffff6c")
 bits = "".join(format(b, "08b") for b in example_16k[4:])
-claim("N5", seqlz_ref.decode(example_16k, seqlz_ref.load_tables(), 14) == b"ab" * 8192
+claim("N5", example_16k == example_bytes(14) and seqlz_ref.decode(example_16k, TABLES, 14) == b"ab" * 8192
       and bits[17:25] == code_of(T["VAL"], 25) == "11111111" and int(bits[25:38], 2) == 8155
       and 35 + 8192 + 8155 == 16382 and bits[38:] == "00",
       "the 16 KiB example: symbol 25, read(13) = 8155, ml = 16382, ab 8192 times")

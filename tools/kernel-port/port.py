@@ -93,9 +93,10 @@ neither `level` nor a dictionary.
 """
 # the comment of the counts in the kernel's copy, instead of the one of bench/
 COUNTS_HEAD = """# SPDX-License-Identifier: GPL-2.0-only OR MIT
-# The symbol counts of seqlz's tables for blocks of 4 KiB, which
-# scripts/gen-seqlz-lengths.py turns into lib/seqlz/seqlz_lengths.h. Counted on
-# 1 091 983 memory pages of a desktop and a phone, with seqlz's matcher. The
+# The symbol counts of seqlz's tables, which scripts/gen-seqlz-lengths.py turns
+# into lib/seqlz/seqlz_lengths.h. Counted on blocks of 4 KiB, 1 091 983 memory
+# pages of a desktop and a phone, with seqlz's matcher, so the last two symbols
+# of value, which only blocks of 16 KiB have, are 0. The
 # literal tables by k-means over the 981 337 pages with more than 64 literals.
 # token and value: how often each symbol occurred, by number. lit: the pages of a
 # literal table, then how often each byte occurred as a literal on them, or as a

@@ -35,9 +35,9 @@ inline octets const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0
 // and its example of a block of 16 KiB, ab 8192 times
 inline octets const example_16k = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xff, 0x6c};
 
-inline octets example_page() {
-    auto page = octets(SEQLZ_BLOCK_SIZE);
-    for (unsigned int k = 0; k < SEQLZ_BLOCK_SIZE; ++k) {
+inline octets example_page(unsigned int size = SEQLZ_BLOCK_SIZE) {
+    auto page = octets(size);
+    for (unsigned int k = 0; k < size; ++k) {
         page[k] = k % 2 ? 'b' : 'a';
     }
     return page;
@@ -52,10 +52,10 @@ inline unsigned int size_width(unsigned int n) {
     return static_cast<unsigned int>(std::bit_width(((n + 7) / 8 * 10 + 7) / 8));
 }
 
-inline std::unique_ptr<seqlz_ref> make_ref() {
+inline std::unique_ptr<seqlz_ref> make_ref(unsigned int block_bits = SEQLZ_BLOCK_BITS) {
     auto r = std::make_unique<seqlz_ref>();
     auto const t = format_tables();
-    REQUIRE(seqlz_ref_init(r.get(), &t, SEQLZ_BLOCK_BITS) == 0);
+    REQUIRE(seqlz_ref_init(r.get(), &t, block_bits) == 0);
     return r;
 }
 
@@ -169,7 +169,8 @@ inline octets rest_of_block(seqlz_ref const& r, unsigned int n, unsigned int pie
             w.value(r.val, ml - 35U);
         }
     };
-    if (n == SEQLZ_BLOCK_SIZE) {
+    auto const size = 1U << r.block_bits;
+    if (n == size) {
         return {};
     }
     auto ll = n;
@@ -177,7 +178,7 @@ inline octets rest_of_block(seqlz_ref const& r, unsigned int n, unsigned int pie
         sequence(ll, 4);
         ll = 0;
     }
-    sequence(ll, SEQLZ_BLOCK_SIZE - n - 4U * pieces);
+    sequence(ll, size - n - 4U * pieces);
     return w.bytes;
 }
 

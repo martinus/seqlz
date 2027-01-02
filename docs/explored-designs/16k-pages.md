@@ -529,8 +529,8 @@ stream sizes follows from the number of literals, at most 12 bits. A kernel has 
 | zram0-2026-09-24 | 1172.47 | 1172.48 |
 | zram0-2026-10-22 | 1217.83 | 1217.84 |
 
-Instructions per page with the kernel's flags, gcc 16.2.1, the first 4000 pages: p3 49 555 to compress and 21 040 to decompress, zram0-2026-09-24 52 565 and 20 664, before and now the same. The shortest block the compressor codes
-literals in has 24 bytes, computed from its rule and the shortest codes (`tools/format-check/claims.py`, N3), so the 17 bytes never refuse one of its blocks.
+Instructions per page with the kernel's flags, gcc 16.2.1, the first 4000 pages: p3 49 555 to compress and 21 040 to decompress, zram0-2026-09-24 52 565 and 20 664, before and now the same. The compressor codes
+no fewer than 53 literals, and the shortest block it does that in has 24 bytes, computed from its rule and the shortest codes (`tools/format-check/claims.py`, N3), so the 17 bytes never refuse one of its blocks.
 
 **16 KiB**, zsmalloc cost of `bench/zsmalloc_cost.cpp` with `page_size = 16384`, bytes per page. `phone-16k` is aligned 16 KiB of a program's memory on the Mi 9T whose four pages were all in swap, two days; `emu-a17-16k-b` and `resident-16k` as above.
 Four blocks have 2 bytes each for their lengths. The hash table has 8 KiB as at 4 KiB, or 16 KiB:

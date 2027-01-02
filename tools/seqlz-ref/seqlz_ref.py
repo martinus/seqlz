@@ -20,8 +20,12 @@ class Invalid(Exception):
     pass
 
 
-# "Offsets": of each offset class, the bits after its token, in a block of 4 KiB, and what they count
-OFFSET_BITS = [0, 1, 8, P, 5, 8]
+def offset_bits(p):
+    """ "Offsets": of each offset class the bits after its token, in a block of 2^p bytes"""
+    return [0, 1, 8, p, 5, 8]
+
+
+# and what these bits count
 OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 
 
@@ -165,7 +169,7 @@ def decode(block, tables, p=P):
         b = sym - 12
         return (1 << b) + bits.read(b)
 
-    out, used, last = bytearray(), 0, 1
+    out, used, last, off_bits = bytearray(), 0, 1, offset_bits(p)
 
     def copy(k):
         """the next k literals to out, deltas undone as "Literals as deltas" says"""
@@ -183,7 +187,7 @@ def decode(block, tables, p=P):
             if t >= 3072:
                 raise Invalid
         ll, mlf, c = t & 15, (t >> 4) & 31, t >> 9
-        raw = bits.read(p if c == 3 else OFFSET_BITS[c])
+        raw = bits.read(off_bits[c])
         off = last if c == 0 else raw * OFFSET_SCALE[c]
         if ll == 15:
             ll = 15 + value()

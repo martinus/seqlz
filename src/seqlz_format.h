@@ -58,8 +58,9 @@
 /* SEQLZ_BLOCK_BITS is the log2 of SEQLZ_BLOCK_SIZE, see linux/seqlz.h */
 #define SEQLZ_BLOCK_BITS 12U
 /*
- * The format is the same for blocks of 4 and of 16 KiB, with the same tables:
- * what the tables and the header hold is enough for 16 KiB. This code does 4.
+ * The largest block the format has room for, 16 KiB: its blocks use the same
+ * layout and the same code lengths. This code does blocks of 4 KiB only, and
+ * the tables it builds from the lengths are for those, see SEQLZ_RAW_BITS().
  */
 #define SEQLZ_MAX_BLOCK_BITS 14U
 /*
@@ -67,6 +68,8 @@
  * bytes. A larger table is slower to read cold.
  */
 #define SEQLZ_VALUE_BITS 8U
+/* the most bits of a length value: its code and the bits below its top bit */
+#define SEQLZ_LEN_VALUE_BITS (SEQLZ_VALUE_BITS + SEQLZ_MAX_BLOCK_BITS - 1U)
 /*
  * The longest code of a token: its decode table has 2048 entries, 8 KiB. With
  * 10 bits, more tokens would take the escape.
@@ -122,7 +125,7 @@
 /* the u16 at the start of every block */
 #define SEQLZ_HEADER 2U
 /*
- * Set in that u16 when the literals are Huffman coded. A block has at most 4
+ * Set in that u16 when the literals are Huffman coded. A block has at most 16
  * KiB of literals, so the top bit is free.
  */
 #define SEQLZ_LIT_CODED 0x8000U
@@ -182,18 +185,24 @@ static_assert(SEQLZ_LIT_STREAMS == 8U,
  * then the sizes of the 8 streams in bytes, w bits each, lowest bit first. The
  * decoder needs them to know where each stream starts. w is the fewest bits
  * that hold SEQLZ_LIT_STREAM_MAX() of the block's literals, at most
- * SEQLZ_SIZE_BITS.
+ * SEQLZ_SIZE_BITS here and SEQLZ_MAX_SIZE_BITS in a block of 16 KiB.
  *
- * Such a block has at least SEQLZ_LIT_BLOCK_MIN bytes, so a decoder can load
- * the sizes, 4 bytes at a time, without looking where the block ends. The last
- * load for a block of 16 KiB, whose sizes have up to 12 bits, ends at byte 17.
- * The encoder only codes literals of blocks that are longer.
+ * Such a block has at least SEQLZ_LIT_BLOCK_MIN bytes, 17: that is where a load
+ * of 4 bytes for the last size ends when w is 12, so a decoder can load the
+ * sizes without looking where the block ends. The encoder only codes literals
+ * of blocks that are longer.
  */
 #define SEQLZ_LIT_HEADER(w) (SEQLZ_HEADER + 1U + (w))
 #define SEQLZ_SIZE_BITS 10U
-#define SEQLZ_LIT_BLOCK_MIN 17U
+#define SEQLZ_MAX_SIZE_BITS 12U
+#define SEQLZ_LIT_BLOCK_MIN                                                \
+	(SEQLZ_LIT_HEADER((SEQLZ_LIT_STREAMS - 1U) * SEQLZ_MAX_SIZE_BITS / \
+			  8U) +                                            \
+	 4U)
 static_assert(SEQLZ_LIT_STREAM_MAX(1U << SEQLZ_BLOCK_BITS) <
-		      1U << SEQLZ_SIZE_BITS,
+			      1U << SEQLZ_SIZE_BITS &&
+		      SEQLZ_LIT_STREAM_MAX(1U << SEQLZ_MAX_BLOCK_BITS) <
+			      1U << SEQLZ_MAX_SIZE_BITS,
 	      "a stream's size fits its bits");
 static inline unsigned int seqlz_size_bits(unsigned int n_lit)
 {

@@ -302,7 +302,7 @@ int main(int argc, char** argv) {
         auto const lit = lit_sets(page_lits, search);
         counts.lit = lit.sources;
         counts.lit_pages = lit.pages;
-        counts.comments = {"The symbol counts seqlz's tables for 4 KiB pages are built from, by",
+        counts.comments = {"The symbol counts seqlz's tables are built from, of 4 KiB pages, by",
                            "tools/kernel-port/gen-seqlz-lengths.py. Made by seqlz-train --corpus " + base + " --counts,",
                            std::to_string(pages) + " pages, " + std::to_string(page_lits.size()) +
                                " of them with more than 64 literals, k-means seeds " + std::to_string(search.first_seed) +

@@ -9,6 +9,7 @@
 #include <kunit/test.h>
 #include <linux/bitops.h>
 #include <linux/hex.h>
+#include <linux/log2.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/prandom.h>
@@ -853,9 +854,8 @@ static void seqlz_test_coded_literals(struct kunit *test)
 static void seqlz_test_invalid(struct kunit *test)
 {
 	static const unsigned int lls[] = { 2, SEQLZ_LL_CAP + 1 };
-	static const unsigned int too_long[] = { 4096, 8191, 8192, 16383 };
 	struct maker *m = get_maker(test);
-	unsigned int len, ll, k;
+	unsigned int len, ll, v, k;
 	struct bufs b;
 	struct bits w;
 
@@ -908,14 +908,14 @@ static void seqlz_test_invalid(struct kunit *test)
 	 * largest of the last two symbols of the length values, for a match and
 	 * for literals
 	 */
-	for (k = 0; k < ARRAY_SIZE(too_long); k++) {
-		len = match_then_literals(m, b.c, SEQLZ_MIN_MATCH +
-					  SEQLZ_ML_CAP + too_long[k], 0, &w);
+	for (v = SEQLZ_BLOCK_SIZE; v < 1U << SEQLZ_MAX_BLOCK_BITS;
+	     v = is_power_of_2(v) ? 2 * v - 1 : v + 1) {
+		len = match_then_literals(
+			m, b.c, SEQLZ_MIN_MATCH + SEQLZ_ML_CAP + v, 0, &w);
 		expect_invalid(&b, b.c, len);
 		len = literals_only(b.c, 100);
 		w = (struct bits){ .p = b.c + len };
-		put_seq(m, &w, SEQLZ_LL_CAP + too_long[k], SEQLZ_MIN_MATCH, 2,
-			1);
+		put_seq(m, &w, SEQLZ_LL_CAP + v, SEQLZ_MIN_MATCH, 2, 1);
 		expect_invalid(&b, b.c, len + bytes(&w));
 	}
 
