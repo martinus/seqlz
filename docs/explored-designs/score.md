@@ -1176,7 +1176,7 @@ tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --b
 
 ## The numbers again on 1st January 2027 with the deltas: seqlz-2 stores 30% less than lz4 in 7% more time in the VM, 0.8% more than zstd 3 in half its time
 
-Status: measurement, 2027-01-01. Now: current.
+Status: measurement, 2027-01-01. Now: again with the single level on [2nd January](#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time).
 
 *The evening of the same day as [the entry before](#the-numbers-again-on-1st-january-2027-seqlz-2-stores-28-less-than-lz4-in-3-more-time-in-the-vm-seqlz-1-is-smaller-and-faster-than-lz4), with
 [the deltas at level 2](literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept) in `main` at `192941c`. In the kernel VM `seqlz-2` stores 25.5% of a page
@@ -1257,4 +1257,99 @@ The commands are those of [the entry before](#the-numbers-again-on-1st-january-2
 
 ```sh
 JOB=tabs COUNT=10 MEM=1024M CPUS=4 ROUNDS=1 ALGOS=seqlz:2 tools/zram-build/run.sh <linux tree> out    # from a worktree of each commit, in turns
+```
+
+## The final numbers of the single level, 2nd January 2027: seqlz stores 30% less than lz4 in 8% more time in the VM, 0.8% more than zstd 3 in half its time
+
+Status: measurement, 2027-01-02. Now: current.
+
+*The numbers for the README and for upstream, of the code that is meant to stay: one level, the [format for 4 and 16 KiB](16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept) and the
+[smaller tables](tables.md#the-encoders-literal-tables-with-2-bytes-per-entry-4-kib-less-tables-no-measurable-change-of-the-speed-kept). In the kernel VM `seqlz` stores 25.5% of a page in 9.31 µs per page written, `lz4` 36.5% in 8.66: 30% less memory for 8% more time. That is 0.8% more than
+`zstd` 3 in 49% of its time. On the Mi 9T it stores 2.6% less than `zstd` 3, and takes 15% more time than `lz4` on the A76 and 28% more on the A55. In three jobs short of memory every run of `seqlz` is faster than every run of
+`lz4`, `lzo-rle` and `zstd` 3.* Code: #392, `9596db4`; the VM and the jobs had the commit before the review of that PR, whose constants are the same. Charts: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `seqlz-speed.svg` and `jobs-pc.svg`.
+
+**Kernel VM.** Kernel `4405c18c95d2`, gcc 16.2.1, Ryzen 9 7950X at 4.5 GHz with its boost off, `MODE=swap`, 3 boots, 20 000 pages per dump. Bytes per page and µs per page written at `r = 0.73`:
+
+| codec | p3 | p5 | zram0 | zram0-2026-09-24 | mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lz4` | 1408.1, 8.22 | 1366.8, 8.36 | 1450.3, 8.73 | 1754.4, 9.33 | 36.5%, 8.66 |
+| `lzo-rle` | 1362.9, 8.17 | 1308.0, 8.39 | 1361.0, 8.83 | 1678.5, 9.67 | 34.9%, 8.77 |
+| `seqlz` | 970.3, 8.93 | 935.1, 8.92 | 1021.1, 9.31 | 1257.2, 10.10 | 25.5%, 9.31 |
+| `zstd` 3 | 998.4, 18.38 | 943.9, 18.27 | 1012.3, 19.11 | 1197.4, 20.55 | 25.3%, 19.08 |
+
+Means of swap-out and cold swap-in: `lz4` 6.33 / 3.20 µs, `lzo-rle` 6.12 / 3.63, `seqlz` 6.55 / 3.79, `zstd` 3 14.50 / 6.27. On the means `seqlz` is the best choice between 0.8 and 685 bytes per µs, above it `lz4`, below it `zstd` 3. The swap cost
+from these means, `lz4` = 100: `lzo-rle` 93.2, `seqlz` 53.1, `zstd` 3 105.1. Every codec is 0.9 to 1.1 µs faster per page written than in [the run of 1st January](#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), most of it in the writes, probably because a download was running on the PC then. So compare times within a run only.
+
+Read mode, zram0 / zram0-2026-09-24, means in µs over 3 boots, p99 in brackets, the cold read with the compressed data flushed and another page read first:
+
+| codec | write | cold read |
+| --- | --- | --- |
+| `lz4` | 5.26 (9.26) / 5.75 (9.55) | 2.47 (3.98) / 2.47 (3.98) |
+| `lzo-rle` | 5.08 (9.58) / 5.66 (9.77) | 2.70 (4.43) / 2.74 (4.70) |
+| `seqlz` | 5.54 (9.56) / 6.13 (9.74) | 2.90 (4.92) / 3.06 (5.00) |
+| `zstd` 3 | 13.40 (23.57) / 14.47 (24.02) | 5.25 (9.01) / 5.47 (8.83) |
+
+Hot loop on the 20 000 pages of zram0, 30 loops minus 10, the median of 3 runs, per loop and page: `lz4` 16 818 cycles to compress, 4918 to decode, 11 765 decode instructions; `lzo-rle` 15 506, 6430, 15 335; `zstd` 3 52 119, 16 354, 56 350;
+`seqlz` 17 649, 6640, 22 728.
+
+**Mi 9T.** The 19 775 pages of p3, `BUS=1`, 5 rounds, `zstd` 3 and `lzo-rle` of 7.4-rc3 as modules, every run held its clock. Means in µs, per page written = `write + 0.73 * cold read`:
+
+| codec | bytes per page | A76 write / warm / cold | A76 per page written | A55 write / warm / cold | A55 per page written |
+| --- | ---: | --- | ---: | --- | ---: |
+| `lz4` | 1364.0 | 10.14 / 3.70 / 6.39 | 14.80 | 25.56 / 9.05 / 25.05 | 43.85 |
+| `lzo-rle` | 1312.7 | 9.39 / 4.39 / 6.98 | 14.49 | 22.96 / 9.52 / 26.10 | 42.01 |
+| `seqlz` | 926.5 | 10.98 / 4.87 / 8.20 | 16.97 | 31.09 / 12.84 / 34.01 | 55.92 |
+| `zstd` 1.5.7 level 3 | 951.4 | 29.44 / 10.04 / 15.28 | 40.59 | 85.77 / 29.37 / 62.85 | 131.65 |
+
+Against `lz4`, `seqlz` is the better choice below 202 bytes per µs on the A76 and below 36 on the A55.
+
+**Ten samples.** zsmalloc's cost in the harness's model, no timing, bytes per page:
+
+| sample | `lz4` | `lzo-rle` | `seqlz` | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: |
+| p1 | 1184.1 | 1133.8 | 793.5 | 817.6 |
+| p2 | 1356.5 | 1295.7 | 925.0 | 938.8 |
+| p3 | 1364.0 | 1312.7 | 926.5 | 951.4 |
+| p4 | 1369.1 | 1329.1 | 927.4 | 954.4 |
+| p5 | 1328.6 | 1270.4 | 891.7 | 900.6 |
+| phone-mi9t-2026-10-03 | 1059.3 | 996.1 | 677.2 | 692.0 |
+| phone-mi9t-2026-10-04 | 1248.7 | 1196.2 | 851.6 | 860.7 |
+| zram0-2026-09-24 | 1737.3 | 1646.4 | 1219.5 | 1163.0 |
+| zram0-2026-09-28 | 1619.2 | 1554.3 | 1189.3 | 1118.0 |
+| zram0 | 1411.8 | 1326.1 | 975.2 | 964.6 |
+| mean | 1367.9 | 1306.1 | 937.7 | 936.1 |
+
+`seqlz` is 1.0% to 2.9% smaller than `zstd` 3 on the seven of a phone, and 1.1%, 4.9% and 6.4% larger on the three of a desktop.
+
+**Jobs short of memory**, zram as the only swap, all cores at 3.6 GHz, 6 rounds of the tabs and the search on 4 CPUs, 4 of the build on 16. Mean and range in s:
+
+| codec | tabs, 1024 MiB | search, 896 MiB | kernel build, 1280 MiB |
+| --- | ---: | ---: | ---: |
+| `lzo-rle` | 42.7 (42.5 to 43.3) | 29.7 (29.3 to 30.2) | 196.5 (195.0 to 198.5) |
+| `lz4` | 44.1 (43.5 to 44.8) | 32.3 (31.9 to 32.7) | 203.9 (202.7 to 205.5) |
+| `seqlz` | 33.7 (33.4 to 34.1) | 23.5 (23.3 to 23.8) | 178.4 (177.1 to 180.1) |
+| `zstd` 3 | 46.8 (46.1 to 47.2) | 28.4 (28.1 to 28.7) | 209.2 (208.7 to 209.6) |
+
+Every run of `seqlz` is faster than every run of the other three codecs. No run failed. The percentages in the README and in
+`docs/why.md` are from the unrounded means.
+
+What zram took in these jobs, as % of the pages in it, mean over the run:
+
+| codec | tabs | search | kernel build |
+| --- | ---: | ---: | ---: |
+| `lzo-rle` | 29.7% | 47.6% | 27.3% |
+| `lz4` | 31.6% | 50.6% | 30.1% |
+| `seqlz` | 19.9% | 38.7% | 18.2% |
+| `zstd` 3 | 20.3% | 36.1% | 17.6% |
+
+Not measured here: the app launches on the phone with this code, the README still has those of 29th December; the Pixel 9a, whose numbers are of [22nd December](#the-numbers-again-on-22nd-december-in-the-vm-and-on-the-pixel-9a-seqlz-3-13-below-zstd-3-in-57-of-its-time).
+
+```sh
+A=lz4,lzo-rle,zstd,seqlz
+ALGOS=$A BOOTS=3 MODE=swap tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/phone-dump/p3-sample20000 >swap-p3.log   # and p5, zram0, zram0-2026-09-24
+ALGOS=$A BOOTS=3 tools/zram-vm/run.sh <linux tree> ~/seqlz-corpus/zram0-sample20000 >read-zram0.log                  # and zram0-2026-09-24
+CODECS="lz4 lzo-rle-new zstd-new seqlz-main" ROUNDS=5 BUS=1 tools/zram-phone/run.sh <p3 without same-filled pages> out seqlz_main.ko >phone.txt
+JOB=tabs COUNT=10 MEM=1024M CPUS=4 ROUNDS=6 ALGOS=lzo-rle,lz4,zstd:3,seqlz tools/zram-build/run.sh <linux tree> tabs
+JOB=search SIZE=150 COUNT=40000 MEM=896M CPUS=4 ROUNDS=6 ALGOS=lzo-rle,lz4,zstd:3,seqlz tools/zram-build/run.sh <linux tree> search
+MEM=1280M ROUNDS=4 ALGOS=lzo-rle,lz4,zstd:3,seqlz tools/zram-build/run.sh <linux tree> build
 ```
