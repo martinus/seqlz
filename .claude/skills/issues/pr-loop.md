@@ -1,35 +1,26 @@
 # The pull request loop
 
-Part of the `issues` skill (SKILL.md). The same commands every time.
+If the harness has its own pull request tools (create, watch, merge, CI logs), use them instead of the
+`gh` commands here; the checks stay the same.
 
-1. State first: `gh pr view <n> --json state` before every push to a PR branch. Martin merges himself
-   while you work; a merged PR's follow-up goes on a new branch from `origin/main`.
-2. Push: first `git show --stat HEAD`: every file you meant, and nothing else. `git add` the files by
-   name, not `-A` (`patch` left `.orig` files and a build script its intermediates, and both got
-   committed; a commit after `git reset --soft` took only what was staged and left half the change
-   out). Then `git push -u origin <branch>`, with a name no PR had before
-   (`gh pr list --state all --head <branch>` is empty): with a reused name, `gh pr view <branch>`
-   shows the old, merged PR.
-3. Create: `gh pr create --base main --head <branch> --title "<area>: <what>" --body-file <file>`.
-   The body in Martin's voice: what, why, the numbers with hardware and compiler (copied from the
-   log's `KERNEL CONFIG_CC_VERSION_TEXT` line, not from memory: "gcc 15" stood in two bodies for gcc
-   16.2.1), the tests and the mutation that proved each, what was not run and why. No attribution, no
-   footer, no session link.
-4. Watch: `gh pr checks <n> --watch --interval 30` in the background. `ci-ok` is the required check.
-   ClusterFuzzLite's `fuzz (address)` runs on PRs that touch the codec and is not part of `ci-ok`:
-   read it too.
-5. A red run: `gh run view <run id> --log-failed`. Re-run a job once only when it died before its own
-   steps ran (on 9th October `same-bytes` hung 47 minutes in `apt-get`).
-6. Merge: `gh pr merge <n> --merge --match-head-commit $(git rev-parse HEAD)`, with the sha the command
-   prints, never one from memory. A refused merge means the head is not the one CI checked: read the
-   checks on the new head, never force.
-7. Close what it closed: `gh issue view <n> --json state` for each issue the PR names. Write
-   `Closes #N` only for an issue the PR finishes. A PR that does part of one says "Does item 2 of #N",
-   and the issue's body is rewritten to what is left, with why. GitHub finds the keyword before a
-   number anywhere in a body or a commit message, quotes included: name an issue you do not close by
-   its number alone.
-8. Back onto main: `git switch main`, `git fetch -q origin main`, `git merge --ff-only origin/main`,
-   then `git branch -d <branch>` and `git push origin --delete <branch>`. A finished worktree, merged
-   and clean: `gra -y done <name>`, never the session's own. In auto mode the classifier refuses the
-   branch deletion and `gra -y done` as destructive (three times on 31 Oct): do not retry, name the
-   branch and the worktree left in the report.
+1. State: `gh pr view <n> --json state` before every push to a PR's branch. If it is merged, take a
+   new branch from `origin/main`.
+2. Commit and push: `git add` by file name, never `-A`; `git show --stat HEAD` must show every file you
+   meant and nothing else. Use a branch name no PR had before, else `gh pr view <branch>` shows the old
+   one.
+3. Create: title `<area>: <what>`, body from a file in Martin's voice: what, why, numbers with hardware
+   and compiler (copied from the log, not from memory), the tests and the mutation that proved them,
+   what was not run and why.
+4. Watch without a polling loop: the harness's watch, or `gh pr checks <n> --watch --interval 30` in the
+   background. `ci-ok` is required. ClusterFuzzLite's `fuzz (address)` is not part of it: read it too
+   when the codec changed.
+5. Red: `gh run view <run id> --log-failed`. Re-run a job only if it died before its own steps ran, and
+   only once.
+6. Merge, with Martin's word and every check of the head passed:
+   `gh pr merge <n> --merge --match-head-commit $(git rev-parse HEAD)`. Refused means the head is not
+   the one CI checked: read its checks, never force.
+7. Issues: `Closes #N` only for one the PR finishes. GitHub finds the keyword before a number anywhere,
+   quotes included. For a part, write "Does item 2 of #N" and rewrite the issue's body to what is left.
+8. Afterwards: `git switch main`, `git fetch -q origin main`, `git merge --ff-only origin/main`, remove
+   the branch and its worktree (`gra -y done <name>`). If a removal is refused, do not retry: name what
+   is left in the report.
