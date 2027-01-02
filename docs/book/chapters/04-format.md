@@ -4,8 +4,8 @@ A format is an agreement between two programs that want different things. The co
 possible, in one go, without knowing in advance how the page will continue. The decompressor wants to find everything with one look, copy in large
 pieces, and never be surprised. This chapter is about the bytes that both agreed on.
 
-It has the page as level 1 writes it. Levels 2 and 3 change only how the literals are stored, and
-[Part III](#ch-format2) and [Part IV](#ch-format3) add that. If you want every rule in its exact form, the specification is
+It has the page in its simplest form, with the literals as plain bytes. They can also be stored in short codes, and
+[chapter 5](#ch-format2) adds that. If you want every rule in its exact form, the specification is
 [`docs/format.md`](https://github.com/martinus/seqlz/blob/main/docs/format.md). It is complete enough that two decoders were written
 from it alone, without a look at the code.
 
@@ -15,7 +15,7 @@ A compressed page has three parts:
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 150" role="img" aria-label="The layout of a page at level 1: 2 bytes with the number of literals, then all literals of the page, then the bitstream with one token per sequence" font-size="12">
+<svg viewBox="0 0 720 150" role="img" aria-label="The layout of a page: 2 bytes with the number of literals, then all literals of the page, then the bitstream with one token per sequence" font-size="12">
   <rect x="20" y="20" width="90" height="38" class="fill-sheet" stroke="currentColor"/>
   <text x="65" y="43" text-anchor="middle">n, 2 bytes</text>
   <rect x="110" y="20" width="350" height="38" class="fill-paper" stroke="currentColor"/>
@@ -29,7 +29,7 @@ A compressed page has three parts:
   </g>
 </svg>
 </div>
-<figcaption>A page at level 1. The literals of all sequences are together, and so is everything that is not a literal.</figcaption>
+<figcaption>A page with plain literals. The literals of all sequences are together, and so is everything that is not a literal.</figcaption>
 </figure>
 
 `lz4` does it differently. There the literals of a sequence stand right behind its token, so the decoder reads a token, some
@@ -38,18 +38,18 @@ bytes would mean that either the literals are at odd bit positions, where they c
 
 Separating the two solves this, and it gives more:
 
-- **The decoder copies literals from where they are.** No work memory is needed, and copying 16 bytes at a time is fine, as behind the literals of this
+- **The decoder copies literals from where they are.** Copying 16 bytes at a time is fine, as behind the literals of this
   sequence come those of the next.
 - **Two independent readers.** One pointer walks through the literals and one through the bits, and neither has to wait
   for the other.
-- **Levels 2 and 3 can replace the literals** and leave the rest as it is. The decoder first turns their literals into plain bytes in a buffer, and
+- **The literals can be coded** and the rest stays as it is. The decoder first turns their codes into plain bytes in a buffer, and
   then runs the very same loop over the sequences.
 
 The price is on the side of the compressor. It finds literals and sequences at the same time, but the bits belong behind the last literal, and it does
 not know yet where that will be. How it gets around that is in [the encoder](#ch-encoder--layout).
 
 The count comes first because the decoder needs it to find the bitstream. It is a 16-bit number, little endian. A page has at most 4096 literals, so the top bit is
-free, and it says that the literals are coded, which is what level 2 does. The length of the whole thing is not stored. zram knows
+free, and it says whether the literals are coded. The length of the whole thing is not stored. zram knows
 it anyway.
 
 ## A page to look at {#ch-format--example2}
@@ -146,11 +146,11 @@ The shortest codes show what the training pages were full of:
 | token | `ll` | `ml` | offset | code | what it is |
 | --- | --- | --- | --- | --- | --- |
 | 49 | 1 | 7 | as before | {{tok.len.49}} bits | the next pointer in an array, when only its lowest byte differs |
-| 2097 | 1 | 7 | multiple of 8 | {{tok.len.2097}} bits | the first of such an array |
 | 34 | 2 | 6 | as before | {{tok.len.34}} bits | a pointer whose lowest two bytes differ |
-@assert F("ch04.syms.4") == [49, 2097, 3072] and tok.len[34] == tok.len[49] + 1 and tok.codes_of[1] + tok.codes_of[2] + tok.codes_of[3] == 0
+| 2097 | 1 | 7 | multiple of 8 | {{tok.len.2097}} bits | the first of such an array |
+@assert F("ch04.syms.3") == [49] and F("ch04.syms.4") == [34, 3072] and 2097 in F("ch04.syms.5") and tok.codes_of[1] + tok.codes_of[2] == 0
 
-An 8-byte pointer in {{tok.len.49}} bits plus one literal, that is most of what level 1 is about.
+An 8-byte pointer in {{tok.len.49}} bits plus one literal, that is most of what this format is about.
 
 ### The limits: 15 literals, 31 for the match
 
@@ -159,8 +159,7 @@ means "or more". So up to 14 literals and a match of up to 34 bytes fit into the
 behind it, as a [length value](#ch-format--length-values).
 
 One more bit for `ml` would make longer matches fit and the number of tokens twice as large, and then each token is seen half as often in the training
-and more of them are too rare for a code. With 5 bits, one match in 12 needs a length value. With 4 it would be more
-than twice as many.
+and more of them are too rare for a code. With one bit less, more than twice as many matches would need a length value.
 
 ### The escape: rare tokens have no code
 
@@ -218,9 +217,11 @@ if s < 16:  value = s                        small values have a symbol of their
 else:       b = s - 12;  value = 2^b + the next b bits
 ```
 
-E.g. 100 is between 64 and 127, so $b = 6$ and the symbol is 18. The 6 bits after it are $100 - 64 = 36$. There are two tables for these symbols, one
-for literal lengths and one for match lengths, and their codes have at most {{ch06.MAX_BITS}} bits.
-@assert ll.symbols == ml.symbols == 24
+E.g. 100 is between 64 and 127, so $b = 6$ and the symbol is 18. The 6 bits after it are $100 - 64 = 36$. The codes of these symbols have at most
+{{ch06.VALUE_BITS}} bits. There is one table for literal lengths and match lengths, because one for each would save almost nothing
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)).
+There are {{val.symbols}} symbols, and the last two are for lengths that only a block of 16 KiB can have.
+@assert val.symbols == 26 and ch06.max_ll_sym == ch06.max_ml_sym == 23
 
 If a sequence has both, the literal length comes first.
 
@@ -259,8 +260,8 @@ Bits are read from the top of each byte. The {{second.b.bytes}} bytes at the end
 | `{{ch04.second.s.2.mlcode}}` | symbol {{ch04.second.s.2.mlsym}} | the rest of the length has $b = {{ch04.second.s.2.mlb}}$ bits |
 | `{{ch04.second.s.2.mlbits}}` | {{ch04.second.s.2.mlread}} | $35 + 2^{ {{ch04.second.s.2.mlb}} } + {{ch04.second.s.2.mlread}} = {{ch04.second.s.2.ml}}$ bytes of match |
 | | | 0 literals left for 0 bytes of the page: the end |
-| `{{ch04.second.padbits}}` | | {{second.b.pad}} bits left over, all 0: valid |
-@assert ch04.second.s[0].cls == 0 and ch04.second.s[1].cls == 4 and ch04.second.s[2].cls == 2 and ch04.second.s[0].mlf < 31 and ch04.second.s[1].mlf < 31 and ch04.second.s[2].mlf == 31 and ch04.second.s[2].llf < 15 and tok.len[12] == ch06.TOKEN_BITS
+| `{{ch04.second.padbits}}` | | {{second.b.pad}} bit left over, and it is 0: valid |
+@assert second.b.pad == 1 and ch04.second.s[0].cls == 0 and ch04.second.s[1].cls == 4 and ch04.second.s[2].cls == 2 and ch04.second.s[0].mlf < 31 and ch04.second.s[1].mlf < 31 and ch04.second.s[2].mlf == 31 and ch04.second.s[2].llf < 15 and tok.len[12] == ch06.TOKEN_BITS
 
 The first token has the longest code there is, {{tok.len.12}} bits. 12 literals and then a match of only 4 is rare. The second one is
 common, and with its offset it takes {{ch04.second.s.1.bits}} bits, where `lz4` needs 24.
@@ -307,13 +308,15 @@ loop:
     ll = t & 15;  mlf = (t >> 4) & 31;  class = t >> 9
     x = the offset bits of this class
     off = (class == 0) ? last : x, times 2 or 8 as the class says
-    if ll == 15:   ll = 15 + value(LL)
+    if ll == 15:   ll = 15 + value()
     copy ll literals
     ml = 4 + mlf
-    if mlf == 31:  ml = 35 + value(ML)
+    if mlf == 31:  ml = 35 + value()
     ml times:      append the byte that is off places before the end of out
     last = off
 ```
+
+`symbol()` and `value()` are those of the sections above, `value()` with the table for lengths.
 
 `seqlz_decompress()` does the same, but it looks quite different, and most of [Part II](#ch-decode) is about the reasons. It looks up 11 bits at
 once and does not read them one by one. It copies 16 bytes and not one. And it looks up the next token before it copies.
@@ -330,93 +333,48 @@ checks all of them is safe:
 5. A match goes past the end of the page.
 6. At the end, bits are missing, more than 7 are left, or one of them is not 0.
 
-Coded literals add their own list ([Part III](#ch-format--coded)). There is nothing here about codes, because
+Coded literals add their own list ([chapter 5](#ch-format--coded)). There is nothing here about codes, because
 [a complete code cannot be wrong](#ch-compression--complete). There is also nothing about endless input: each
 sequence writes at least 4 bytes, so after {{const.MAX_SEQUENCES}} sequences the page is full, whatever the input is.
 
 A fuzzer runs the real decoder against a second one that was written from the specification. For any input they have to agree on
 whether it is valid, and on the bytes.
 
-## What levels 2 and 3 change {#ch-format--levels}
+## The literals can be stored in three ways {#ch-format--forms}
 
-Only the literals. When the top bit of the count is set, they are not plain bytes but Huffman codes in 8 streams, and a few more fields in
-front of them say how to read them. Level 2 names one of 8 fixed tables. Level 3 can bring a table of its own, and it can store
-the literals as differences to earlier bytes. In every case the compressor first finds out whether it is worth it, and if not, it writes the literals as they
-are. So a page at level 3 can look exactly like one at level 1:
+Everything up to here had the literals as plain bytes. When the top bit of the count is set, they are Huffman codes in 8 streams instead, and a
+few more fields in front of them say how to read them. They can also be deltas: each literal is stored combined with a byte a bit further
+back, and then coded. So there are three forms of a page, and the sequences are the same in all of them:
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 400" role="img" aria-label="The three levels as steps from left to right and the five layouts on the right: seqlz-1 always writes raw literals; seqlz-2 writes a fixed table where coding saves enough, else raw literals; seqlz-3 picks a delta and a fixed table or one of the page's own and can end in any of the five layouts.">
-<defs><marker id="ch-format-lv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
-<text x="647" y="28" font-size="11" text-anchor="middle" font-weight="700">the layouts</text>
-<rect x="580" y="40" width="135" height="40" rx="4" class="fill-paper" stroke="currentColor"/>
-<text x="647.5" y="57.5" font-size="11" text-anchor="middle">raw literals</text>
-<text x="647.5" y="70.5" font-size="11" text-anchor="middle">no t</text>
-<rect x="580" y="130" width="135" height="40" rx="4" class="fill-paper" stroke="currentColor"/>
-<text x="647.5" y="147.5" font-size="11" text-anchor="middle">fixed table</text>
-<text x="647.5" y="160.5" font-size="11" text-anchor="middle">t: 0 to 7</text>
-<rect x="580" y="190" width="135" height="40" rx="4" class="fill-paper" stroke="currentColor"/>
-<text x="647.5" y="207.5" font-size="11" text-anchor="middle">fixed table, deltas</text>
-<text x="647.5" y="220.5" font-size="11" text-anchor="middle">t: 0 to 7, dt</text>
-<rect x="580" y="250" width="135" height="40" rx="4" class="fill-paper" stroke="currentColor"/>
-<text x="647.5" y="267.5" font-size="11" text-anchor="middle">own table</text>
-<text x="647.5" y="280.5" font-size="11" text-anchor="middle">t: 8, own</text>
-<rect x="580" y="310" width="135" height="40" rx="4" class="fill-paper" stroke="currentColor"/>
-<text x="647.5" y="327.5" font-size="11" text-anchor="middle">own table, deltas</text>
-<text x="647.5" y="340.5" font-size="11" text-anchor="middle">t: 8, dt, own</text>
-<g class="acc"><text x="10" y="64" font-size="12" font-weight="700">seqlz-1</text></g>
-<rect x="80" y="42" width="120" height="36" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="140.0" y="64.0" font-size="11" text-anchor="middle">greedy matcher</text>
-<path d="M200 60 L578 60" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<g class="acc"><text x="10" y="154" font-size="12" font-weight="700">seqlz-2</text></g>
-<rect x="80" y="132" width="120" height="36" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="140.0" y="154.0" font-size="11" text-anchor="middle">greedy matcher</text>
-<rect x="215" y="132" width="130" height="36" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="280.0" y="147.5" font-size="11" text-anchor="middle">cheapest of 8 fixed</text>
-<text x="280.0" y="160.5" font-size="11" text-anchor="middle">tables, by a sample</text>
-<rect x="360" y="125" width="120" height="50" rx="4" class="fill-paper" stroke="currentColor" stroke-dasharray="4 3"/>
-<text x="420.0" y="141.0" font-size="11" text-anchor="middle">coded if it</text>
-<text x="420.0" y="154.0" font-size="11" text-anchor="middle">saves 1/16 and</text>
-<text x="420.0" y="167.0" font-size="11" text-anchor="middle">{{ch11.coded_min}} bytes</text>
-<path d="M200 150 L213 150" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M345 150 L358 150" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M480 150 L578 150" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M420 125 L420 72 L578 72" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#ch-format-lv-arrow)"/>
-<text x="426" y="104" font-size="10" text-anchor="start" class="mut">else</text>
-<g class="acc"><text x="10" y="274" font-size="12" font-weight="700">seqlz-3</text></g>
-<rect x="80" y="248" width="100" height="44" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="130.0" y="274.0" font-size="11" text-anchor="middle">greedy matcher</text>
-<rect x="192" y="248" width="100" height="44" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="242.0" y="267.5" font-size="11" text-anchor="middle">delta: none</text>
-<text x="242.0" y="280.5" font-size="11" text-anchor="middle">or one of 3</text>
-<rect x="304" y="242" width="120" height="56" rx="4" class="fill-sheet" stroke="currentColor"/>
-<text x="364.0" y="261.0" font-size="11" text-anchor="middle">cheapest fixed</text>
-<text x="364.0" y="274.0" font-size="11" text-anchor="middle">table, or the</text>
-<text x="364.0" y="287.0" font-size="11" text-anchor="middle">page's own</text>
-<rect x="436" y="245" width="112" height="50" rx="4" class="fill-paper" stroke="currentColor" stroke-dasharray="4 3"/>
-<text x="492.0" y="261.0" font-size="11" text-anchor="middle">coded if it</text>
-<text x="492.0" y="274.0" font-size="11" text-anchor="middle">saves 1/16 and</text>
-<text x="492.0" y="287.0" font-size="11" text-anchor="middle">{{ch11.coded_min_own}} bytes</text>
-<path d="M180 270 L190 270" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M292 270 L302 270" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M424 270 L434 270" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M548 270 L578 158" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M548 270 L578 210" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M548 270 L578 270" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M548 270 L578 330" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ch-format-lv-arrow)"/>
-<path d="M500 245 L500 72" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3"/>
-<text x="494" y="204" font-size="10" text-anchor="end" class="mut">else, the</text>
-<text x="494" y="216" font-size="10" text-anchor="end" class="mut">literals as</text>
-<text x="494" y="228" font-size="10" text-anchor="end" class="mut">they are</text>
-<text x="80" y="372" font-size="10.5" text-anchor="start" class="mut">own table: from {{own.enc.min_lits}} to {{own.enc.max_lits}} literals, where it saves {{own.enc.saves_min}} bytes</text>
-<text x="80" y="388" font-size="10.5" text-anchor="start" class="mut">delta: where a sample says that it saves about {{delta.saves_bytes}} bytes</text>
+<svg viewBox="0 0 720 232" role="img" aria-label="The three forms of a page. Raw literals: n, the literals, the bitstream. Coded literals: n with its top bit set, t, the sizes of 8 streams, the 8 streams, the bitstream. Coded deltas: the same with bit 3 of t set." font-size="11">
+  <g font-size="12" font-weight="700">
+    <text x="10" y="20">raw literals</text><text x="10" y="92">coded literals</text><text x="10" y="164">coded deltas</text>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="10" y="28" width="50" height="34" class="fill-sheet"/><rect x="60" y="28" width="420" height="34" class="fill-paper"/>
+    <rect x="10" y="100" width="50" height="34" class="fill-sheet"/><rect x="60" y="100" width="30" height="34" class="fill-sheet"/><rect x="90" y="100" width="70" height="34" class="fill-sheet"/>
+    <rect x="160" y="100" width="220" height="34" class="fill-paper"/>
+    <rect x="10" y="172" width="50" height="34" class="fill-sheet"/><rect x="60" y="172" width="30" height="34" class="fill-mark" fill-opacity="0.35"/><rect x="90" y="172" width="70" height="34" class="fill-sheet"/>
+    <rect x="160" y="172" width="176" height="34" class="fill-paper"/>
+    <rect x="480" y="28" width="230" height="34" class="fill-acc" fill-opacity="0.35"/><rect x="380" y="100" width="230" height="34" class="fill-acc" fill-opacity="0.35"/><rect x="336" y="172" width="230" height="34" class="fill-acc" fill-opacity="0.35"/>
+    <path d="M187.5,100 V134 M215,100 V134 M242.5,100 V134 M270,100 V134 M297.5,100 V134 M325,100 V134 M352.5,100 V134 M182,172 V206 M204,172 V206 M226,172 V206 M248,172 V206 M270,172 V206 M292,172 V206 M314,172 V206" stroke-width="0.6"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="35" y="49">n</text><text x="270" y="49">the literals, 1 byte each</text><text x="595" y="49">the sequences</text>
+    <text x="35" y="121">n</text><text x="75" y="121">t</text><text x="125" y="121">8 sizes</text><text x="270" y="121" class="halo">8 streams of short codes</text><text x="495" y="121">the sequences</text>
+    <text x="35" y="193">n</text><text x="75" y="193">t</text><text x="125" y="193">8 sizes</text><text x="248" y="193" class="halo">8 streams</text><text x="451" y="193">the sequences</text>
+  </g>
+  <text x="10" y="224">n: its top bit says coded. t: which of the 8 tables, and one bit for deltas</text>
 </svg>
 </div>
-<figcaption>The steps of each level, left to right, and the layouts they end in; the dashed boxes are
-the rule of <a href="#ch-literals-enc--rule"><code>lit_stays_raw()</code></a> on whether the coded literals save enough.</figcaption>
+<figcaption>The three forms of a page, schematic. Coding makes the literals shorter and costs a few bytes in front of them. Deltas make them shorter still, on the pages where they help.</figcaption>
 </figure>
 
-The decoder does not know levels. It looks at the first 3 bytes and has everything it needs.
+The compressor decides this for the page as a whole. It looks at a sample of the literals and codes them when that saves more than 1/16 of their bytes plus {{ch11.coded_min}} bytes.
+It takes the deltas when they save more than {{delta.saves}} bytes on top of that ([the rule](#ch-literals-enc--rule)). The decoder sees all of it in the first 3 bytes.
+[Chapter 5](#ch-format2) is about these two forms.
 
 ## Why the page has no version {#ch-format--version}
 
@@ -435,17 +393,18 @@ A table is a list of code lengths, one per symbol, and the codes follow from the
 | table | symbols | longest code | for |
 | --- | ---: | ---: | --- |
 | `TOK` | {{tok.symbols}} | {{ch06.TOKEN_BITS}} bits | the tokens and the escape |
-| `LL` | {{ll.symbols}} | {{ch06.MAX_BITS}} bits | long literal lengths |
-| `ML` | {{ml.symbols}} | {{ch06.MAX_BITS}} bits | long match lengths |
-| literal tables 0 to 7 | 256 each | {{ch06.LIT_BITS}} bits | coded literals, from level 2 on |
-| `OWN` | {{own.symbols}} | {{own.code_bits}} bits | how level 3 writes down a table of its own |
-@assert ch04.longest.tok == ch06.TOKEN_BITS and ch04.longest.ll <= ch06.MAX_BITS and ch04.longest.ml <= ch06.MAX_BITS and ch04.longest.lit == ch06.LIT_BITS
+| `VAL` | {{val.symbols}} | {{ch06.VALUE_BITS}} bits | long literal and match lengths |
+| literal tables 0 to 7 | 256 each | {{ch06.LIT_BITS}} bits | coded literals |
+@assert ch17.tables == 10 and ch04.longest.tok == ch06.TOKEN_BITS and ch04.longest.val == ch06.VALUE_BITS and ch04.longest.lit == ch06.LIT_BITS
+
+They are the same for pages of 16 KiB. The format allows blocks of that size too, and only two things in it depend on the size: where the block ends, and the offset bits of
+class 3, which are 14 then. The code in `src/` does only 4 KiB.
 
 ### Where they come from {#ch-format--tables}
 
 They were counted. The compressor ran over {{ch02.train_pages|grp}} real pages, from a phone and a desktop, and counted how often each symbol came up. The counts then go through
 Huffman's method, with a limit on the longest code. For the 8 literal tables the pages were first sorted into 8 groups whose literals look alike, and each group
-got a table.
+got a table. A page that is stored with deltas counts with its deltas.
 
 The pages themselves are not published, as they have keys and passwords in them. The counts are in the repository. They are sums over many thousand pages, so
 nothing of a single page can be found in them. Anybody can run the generator on them and gets the same tables, and CI does so for every change.
