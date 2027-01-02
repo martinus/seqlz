@@ -1,77 +1,33 @@
-# seqlz, line by line
+# How seqlz works
 
-A book that explains every line of `src/` to a developer who knows C and C++ but has never written
-kernel code or a compressor: what each part is for, how it works, and above all why it is like this,
-with links to the measurements in [explored-designs.md](../explored-designs.md). CI builds it on every
-pull request (job `book`) and publishes it from `main`: <https://martin.ankerl.com/seqlz/>.
+The sources of <https://martin.ankerl.com/seqlz/>: a start page, "seqlz in 10 minutes", 7 topics that
+answer one question each, and the code of the kernel with a short note next to each block. CI builds it on
+every pull request (job `book`) and publishes it from `main` (job `pages`).
 
 ```sh
-(cd docs/book && npm install)        # KaTeX, for the formulas
-python3 docs/book/build.py --check   # writes docs/book/seqlz-line-by-line.html
-python3 docs/book/lint.py            # dashes, banned words, measurements without a date or a link
+pip install markdown pygments
+docs/book/build.py                                   # writes docs/book/_site, open its index.html
+docs/book/lint.py                                    # length, dashes, banned words, undated measurements
+docs/book/look.mjs docs/book/_site <dir> [--dark]    # a picture of each page, wide and on a phone
 ```
 
-- `chapters/*.md`, in the order of `book.json`: Markdown with these additions. `@listing src/<file>
-  <from>-<to>` on a line of its own inserts those lines of `src/` as they are in the checkout, with
-  their line numbers and a link to them on GitHub. `::: why|kernel|cpu|measured|warn|try|key <title>`
-  up to `:::` is a box (`key`, "In short", is a chapter's main points at its top). `$...$` outside code is a formula in the text, `$$...$$` on a line of its own
-  one by itself; KaTeX renders them at build time, so the page needs no script for them.
-  `@anim <name> [wide] <caption>` is an animation, `anim/<name>.js` on the frame `anim/core.js`
-  (controls, a sentence per step, both themes); if `anim/<name>.c` exists, it is built with `src/`
-  and the JSON it prints is the animation's data, so the numbers are the codec's own;
-  `facts=<prefix>,...` after the name adds the facts under those prefixes, the same values the text
-  quotes. `shot.py <name> --steps 0,5,last [--narrow] [--dark]` takes screenshots of the built
-  animation with headless Chrome and fails if a step scrolls sideways.
-  `@stepper decode` and `@stepper match` are the step-throughs in the notes of `seqlz_decompress.c` and `seqlz_match.h`:
-  `stepper/instrument.py` puts a hook in front of the statements of a copy of `decode_block()` or
-  `seqlz_match_block()`, on the same line, `stepper/trace.c` and `trace_match.c` run the copy on the
-  pages, and `stepper.js` and `match.js` play the trace. Both need a C compiler.
-- **Values the code computes are computed when the book is built**, never typed: bytes of a
-  compressed page, bit strings, codes, counts, sizes, what a program prints. `{{key}}` anywhere in a
-  chapter is a value that one of the programs of `facts/` prints (`facts/tables.c`: every code of the
-  tables and the sizes; `facts/pages.c`: the example pages of `pages.h`, compressed; one file per
-  group of chapters for the rest); `{{key|grp}}` writes `524 912`.
-  The programs write a block with raw literals with `raw.h`, `seqlz_compress()` has no switch for it.
-  A ```` ```c ```` block that is a whole program, followed by `@program <name> [-D...] [with=dec_counted]`, is built with `src/` and
-  run, and `@output <name> [lines]` shows what it printed. `@assert <expression>` next to a sentence
-  that depends on the code without a number in it (`@assert tok.len[0] == 0` for "token 0 has no
-  code") fails the build when the sentence stops being true. An unknown key and a failing program stop
-  the build with the file and line; the false asserts are all listed at the end, so one change of
-  the tables shows every paragraph it touches (swapping the code lengths of two tokens flags 10
-  paragraphs in 5 chapters).
-- Measured numbers are typed, and stay as they were measured: `lint.py` wants a date or a link in
-  their paragraph, or `<!-- undated: why -->` when the numbers are background and not the project's.
-- The book describes the code of one commit, `"src"` in `book.json`, not the checkout's. `build.py`
-  builds in that commit's tree, extracted to a temporary directory, with this `docs/book/` over it, so
-  a change of `src/` needs no change of the book. The page says which commit it describes.
-- `build.py --check` fails if a non-blank line of a file of `src/` or `src/linux/` without notes at that
-  commit is in no listing, if an id is on the page twice, or if a link goes to
-  an id that does not exist. A file with notes is covered by them, so a chapter shows only the lines
-  it explains. `--out <dir>` writes the page there instead.
-- `build.py --only <file>`, e.g. `--only 04-format.md` or `--only annotated/seqlz_match.h.md`, more than
-  once for more files, builds the page from these files only, while others are still broken. It checks
-  their facts, asserts, programs and figures, and that notes cover their file, but not links to other
-  files and not the lines without a listing. It exits with 1 when something is wrong.
-- To bring the book up to newer code: `remap.py [<commit>]` (default `HEAD`) prints how the listings
-  and the line numbers in the prose move from the book's commit to that one; `--write` applies them and
-  sets `"src"` to it. Then read the prose next to each listing marked CHANGED, and `build.py --check`.
-- `STYLE.md` is the brief the chapters were written to, `REVIEW.md` the one they were checked with.
-- Part II is the code itself: `annotate.py` makes a chapter of each file of `src/` with notes,
-  `annotated/<file>.md`: the file at the book's commit, a short note next to each block, and under a
-  note buttons that open a figure or a longer explanation (`@more` ... `@end`, with everything a
-  chapter has but listings) under the block. The build fails with notes that miss lines or link to an
-  id the book does not have; every listing of the file gets a link "notes" to its lines there. A
-  part's `"code"` in `book.json` is the reading order of the files, in groups, and `{"code": true}` in its
-  chapters is where they go; `@code` in a chapter lists them, and the build fails when that list and
-  `annotated/*.md` differ. `remap.py` moves the blocks with their lines. The files had pages of their
-  own until October 2026: `annotated/<file>.html` is now a redirect to the same place in the book; a file
-  that is gone, `MOVED` in `build.py`, to where its notes went.
-- A chapter folded into the notes keeps its ids as `@more {#id}` and `@anchor <id>`, so links to it
-  still work. Links that say "chapter 13", or only "13", get the number of the chapter they go to, and
-  `{{chapter:<id>}}` is a chapter's number anywhere else, so taking a chapter out renumbers the rest.
-  `build.py --site DIR` writes the site of GitHub Pages, job `book` uses it.
+The build takes a few seconds and needs a C compiler. It fails on a link that goes nowhere, on a `{{key}}` that
+nothing computes, and on a line of code in no block. `look.mjs` needs Chrome and Node 22, and fails on an
+error of a script and on a page that scrolls sideways.
 
-After a change of the format or the tables, build the book: what the code computes follows by
-itself, and a false `@assert` names the paragraph to read again. Prose that explains a value in words
-without an assert is the part a change can still make wrong. Needs Python with `markdown` and
-`pygments`, Node for `math.mjs`, and a C compiler.
+| | |
+| --- | --- |
+| `book.json` | the topics and files in their order, the commit the book shows, and where the addresses of the old book lead |
+| `topics/*.md` | the start page and the topics. The head of `build.py` lists what they can use besides Markdown |
+| `code/*.md` | the notes of each file of `src/`, by lines |
+| `figures/*.html` | pictures, plain HTML with the colours of `web/book.css` |
+| `anim/` | animations: `<name>.js` on the frame `core.js`, and `<name>.c`, which prints their data with the real codec |
+| `stepper/` | "Watch it run": `instrument.py` puts a hook in front of each statement of a copy of `decode_block()` or `seqlz_match_block()`, a C program runs it and prints what happened |
+| `facts.c`, `pages.h`, `raw.h` | the numbers in the texts, `{{key}}`, computed with the real codec from pages that are made up |
+| `web/` | the frame of a page, the style, and the script: search, theme, old addresses |
+
+**The book shows the code of one commit**, `src` in `book.json`, and is built from that commit's tree. So a
+change of the code can't break the book, and the book is brought up to date on purpose: `remap.py` prints
+how the blocks move to the new code, with `--write` it moves them.
+
+How to write for it: [STYLE.md](STYLE.md).

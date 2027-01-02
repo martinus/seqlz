@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * trace.c: the pages of chapter 14's step-through, compressed by seqlz_compress() and decoded by a
+ * trace.c: the pages of the step-through, compressed by seqlz_compress() and decoded by a
  * copy of seqlz_decompress() that records every step (instrument.py). Prints JSON: per page its bytes,
  * the compressed bytes, the literals the decoder reads, and the steps. Fails if a page does not
  * decode to itself.
@@ -10,7 +10,6 @@
  * tools/gen-tables/gen-tables.sh writes
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "seqlz_internal.h"

@@ -131,5 +131,5 @@ starts with its SPDX line:
 CI has one required check, `ci-ok`. It needs these to pass: the format check, the tests with gcc and
 clang on x86-64 and arm64, the fuzz smoke run with ASan and UBSan and with MSan, the
 kernel port built for x86-64, arm64, 32-bit arm and s390 with its KUnit tests, the same compressed bytes
-on x86-64, 32-bit x86 and big-endian s390x, the book (`docs/book/build.py --check`), and the docs:
+on x86-64, 32-bit x86 and big-endian s390x, the book (`docs/book/build.py`), and the docs:
 `tools/seqlz-ref/check.sh` and `tools/check-links.py`, both quick to run before a push.

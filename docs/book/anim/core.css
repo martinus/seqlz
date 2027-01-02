@@ -1,7 +1,5 @@
 /* the book's animations, see anim/core.js */
 figure.anim { margin: 1.8rem 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); font-family: var(--display); }
-figure.anim.wide { --animw: min(66rem, calc(100vw - var(--rail) - 4rem)); width: var(--animw); margin-left: calc(50% - var(--animw) / 2); }
-body.railhidden figure.anim.wide { --animw: min(66rem, calc(100vw - 4rem)); }
 .an-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding: 0.5rem 0.8rem; border-bottom: 1px solid var(--rule); }
 /* the step buttons at the right edge, also on a line of their own when the bar wraps; an animation's
    own choices, which it adds to the bar after them, on the left */
@@ -25,10 +23,5 @@ figure.anim.narrow .an-stage > svg { min-width: 0; width: 100%; }
 .an-stage svg text { fill: currentColor; }
 figure.anim figcaption { padding: 0 0.9rem 0.8rem; font-size: 0.85rem; color: var(--muted); }
 /* moves between steps; none where the reader asks for less motion */
-.an-move { transition: transform 0.35s ease, opacity 0.35s ease, fill 0.35s ease; }
+.an-move { transition: opacity 0.35s ease, fill 0.35s ease; }
 @media (prefers-reduced-motion: reduce) { .an-move { transition: none; } }
-@media (max-width: 62rem) { figure.anim.wide { --animw: 100%; margin-left: 0; } }
-/* the same sequence in the other figures, see BookLinks in core.js */
-.xlinks { margin: 0; padding: 0.35rem 0.9rem 0.45rem; background: var(--why); border-top: 1px dashed var(--rule); font-family: var(--display);
-          font-size: 0.82rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
-.xlinks .xl-head { color: var(--muted); }

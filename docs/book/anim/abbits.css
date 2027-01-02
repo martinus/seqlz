@@ -3,12 +3,11 @@
 .an-stage svg text.ab-lab-now { fill: var(--ink); font-weight: 600; }
 .an-stage svg text.ab-tf { fill: var(--paper); }
 .an-stage .ab-hdr { fill: var(--sheet); stroke: var(--rule); }
-.an-stage .ab-lit { fill: var(--warn); stroke: var(--rule); }
-.an-stage .ab-bits { fill: var(--why); stroke: var(--rule); }
+.an-stage .ab-lit { fill: var(--new); stroke: var(--rule); }
+.an-stage .ab-bits { fill: var(--copy); stroke: var(--rule); }
 .an-stage .ab-on { stroke: var(--accent); stroke-width: 2.5; }
 .an-stage .ab-unread { fill: var(--sheet); stroke: var(--rule); }
-.an-stage .ab-code { fill: var(--accent); }
-.an-stage .ab-plain { fill: var(--mark); }
+.an-stage .ab-read { fill: var(--accent); }
 .an-stage .ab-done { opacity: 0.5; }
 .an-stage .ab-br { stroke: var(--muted); }
 .an-stage .ab-br-now { stroke: var(--accent); stroke-width: 2; }

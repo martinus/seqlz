@@ -114,28 +114,27 @@ with the alternatives and the objections.
 
 Like `lz4` and `zstd`, seqlz cuts a page into sequences: some literals, bytes stored as they are,
 then a match, a copy of earlier bytes of the page. The differences are in how a sequence is written
-down ([compression from zero](https://martin.ankerl.com/seqlz/#ch-compression)):
+down ([how it finds the repeats](https://martin.ankerl.com/seqlz/how-a-page-shrinks.html)):
 
 - **One token per sequence.** The literal count, the match length and the offset's class are one
   symbol with a Huffman code from a fixed table, so a frequent sequence takes a few bits and the
   decoder needs one table lookup per sequence ([the
-  token](https://martin.ankerl.com/seqlz/#ch-format--token)).
+  token](https://martin.ankerl.com/seqlz/one-token.html#token)).
 - **Offset classes.** The repeat offset costs no bits, and two classes store offsets that are
   multiples of 8, which pointers and fields of 8 bytes make common ([offset
-  classes](https://martin.ankerl.com/seqlz/#ch-format--offsets)).
+  classes](https://martin.ankerl.com/seqlz/one-token.html#distance)).
 - **Fixed tables.** All codes are trained once and are part of the format: a page carries no table,
   and the decoder builds none ([where the code lengths come
-  from](https://martin.ankerl.com/seqlz/#ch-codes--lengths)).
+  from](https://martin.ankerl.com/seqlz/one-token.html#tables)).
 - **The page.** A small header, all literals in one block, then the sequences as one bitstream. The
   encoder writes it in one pass, the literals from the front of zram's buffer and the bits from its
-  back ([the encoder](https://martin.ankerl.com/seqlz/#ch-encoder)).
+  back ([the encoder](https://martin.ankerl.com/seqlz/code/seqlz_encoder.html)).
 - **Coded literals.** Where it pays, the literals are coded with the best of 8 fixed literal tables for the
   page, in 8 streams that the decoder decodes side by side ([coding the
-  literals](https://martin.ankerl.com/seqlz/#ch-literals-enc)). Where that takes fewer bits, their
+  literals](https://martin.ankerl.com/seqlz/new-bytes.html)). Where that takes fewer bits, their
   deltas are coded instead, the exclusive or with the byte 8 before or at the last match's offset.
 
-Why each choice, with what it was measured at: the book's chapter [Why seqlz is shaped this
-way](https://martin.ankerl.com/seqlz/#ch-decisions).
+What was tried and is not in: [the list, with links to the measurements](https://martin.ankerl.com/seqlz/dropped.html).
 
 ## Where it stands
 
@@ -200,7 +199,7 @@ your zram and prints memory and time for each codec. How to measure everything e
 | document | read it if you want to |
 | --- | --- |
 | [Why a new codec](docs/why.md) | review the case for seqlz and against it in one page, with the alternatives, the open weaknesses, and how to check it on pages of your own |
-| [seqlz, line by line](https://martin.ankerl.com/seqlz/) | read every line of `src/` explained, with the decoder and the matcher step by step on real pages; the book's sources are in [`docs/book/`](docs/book) |
+| [How seqlz works](https://martin.ankerl.com/seqlz/) | understand it in 10 minutes, with animations, then look up one question or a block of the code; its sources are in [`docs/book/`](docs/book) |
 | [The seqlz format](docs/format.md) | write a decoder, or check one |
 | [Reading the code](docs/reading.md) | read and review `src/`, in an order and with what to check |
 | [Measuring](docs/measuring.md) | benchmark, in a kernel VM, in userspace or on a phone, and collect pages |

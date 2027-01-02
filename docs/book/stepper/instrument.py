@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A copy of src/seqlz_decompress.c whose decode_block(), the body of seqlz_decompress(), records each step, for the step-through of
-chapter 14, or of src/seqlz_match.h whose seqlz_match_block() does, for chapter 9. A hook goes in front
+"""A copy of src/seqlz_decompress.c whose decode_block(), the body of seqlz_decompress(), records each step for its step-through,
+or of src/seqlz_match.h whose seqlz_match_block() does. A hook goes in front
 of the statements below, on the same line, so __LINE__ is the line in src/. build.py compiles the copy
 with -ftrivial-auto-var-init=zero, so that a step before a variable's first assignment records 0 and
 not whatever was on the stack. Fails if a statement is not found: then the list below has to follow

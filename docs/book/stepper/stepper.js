@@ -284,10 +284,7 @@
       line: function (k) { return steps[k][F.line]; },
       draw: function (k) { var s = steps[k]; drawBits(s); drawVars(s); drawInput(s); drawCost(k); drawPage(k); },
       say: explain,
-      pos: function (k) { return 'step ' + (k + 1) + ' of ' + steps.length + ', sequence ' + seqOf(k) + ' of ' + seqStarts.length; },
-      seq: function (k) { return seqOf(k) > 0 ? seqOf(k) - 1 : null; },
-      stepOfSeq: function (seq) { return seqStarts[Math.min(seq, seqStarts.length - 1)]; },
-      linkLabel: 'decoded (seqlz_decompress.c)'
+      pos: function (k) { return 'step ' + (k + 1) + ' of ' + steps.length + ', sequence ' + seqOf(k) + ' of ' + seqStarts.length; }
     };
   }
 

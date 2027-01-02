@@ -1,11 +1,12 @@
 /*
- * A whole page, chapter 16's, from its first byte to its last: on the left the 4096 bytes as a square of
+ * A whole page, slab_page() of pages.h, from its first byte to its last: on the left the 4096 bytes as a square of
  * 64 x 64, a step per sequence, its literals, its match and the place the match is copied from; on the
  * right, in a square of the same size, what is written for it. At the end the literals are coded. The
  * sequences, their bits and the sizes are those of the real encoder, anim/squeeze.c.
  */
 BookAnim.define('squeeze', function (ctx) {
-  var D = ctx.data, S = D.seq, N = S.length, COLS = 64, SIZE = D.page.length / 2;
+  // the page ends with a copy, so the last sequence, which has none, is empty
+  var D = ctx.data, S = D.seq.slice(0, -1), N = S.length, COLS = 64, SIZE = D.page.length / 2;
   // after each sequence: where it starts, the literals and the bits so far
   var at = [], lits = [], bits = [], p = 0, l = 0, b = 0;
   S.forEach(function (s) { at.push(p); p += s[0] + s[1]; l += s[0]; b += s[3]; lits.push(l); bits.push(b); });
@@ -35,7 +36,7 @@ BookAnim.define('squeeze', function (ctx) {
     var most = 2 + D.n_lit + D.bytes, rows = built ? Math.ceil(most / COLS) + 1 : COLS;
     L = built ? { W: 360, H: 0, C: 5.4, PX: 7, PY: 26, BX: 7, BY: 26 + 64 * 5.4 + 44 } : { W: 740, H: 0, C: 5.4, PX: 2, PY: 26, BX: 392, BY: 26 };
     L.ROWS = rows; L.H = L.BY + rows * L.C + (built ? 82 : 64);
-    root = ctx.svg('svg', { viewBox: '0 0 ' + L.W + ' ' + L.H.toFixed(0), role: 'img', 'aria-label': 'The 4096 bytes of a page as a square, its literals and matches, and next to it the bytes that are written for them' }, ctx.stage);
+    root = ctx.svg('svg', { viewBox: '0 0 ' + L.W + ' ' + L.H.toFixed(0), role: 'img', 'aria-label': 'The 4096 bytes of a page as a square, its new bytes and copies, and next to it the bytes that are written for them' }, ctx.stage);
     text(L.PX, 16, 'the page: ' + SIZE + ' bytes', 'sq-title');
     ctx.svg('rect', { x: L.PX, y: L.PY, width: COLS * L.C, height: COLS * L.C, class: 'sq-frame' }, root);
     // the bytes that are not zero, so that the records and the text can be seen
@@ -74,9 +75,9 @@ BookAnim.define('squeeze', function (ctx) {
       text(L.PX + 17, y + 56, 'in the page: copied from the outlined bytes');
     } else {
       ctx.svg('rect', { x: L.PX, y: y - 10, width: 11, height: 11, class: 'sq-lit' }, root);
-      text(L.PX + 17, y, 'literal: a new byte');
+      text(L.PX + 17, y, 'a new byte');
       ctx.svg('rect', { x: L.PX, y: y + 8, width: 11, height: 11, class: 'sq-now' }, root);
-      text(L.PX + 17, y + 18, 'match: copied from the outlined bytes');
+      text(L.PX + 17, y + 18, 'copied from the outlined bytes');
     }
   }
   function mid(a, n) {
@@ -88,10 +89,9 @@ BookAnim.define('squeeze', function (ctx) {
 
   function say(k, j) {
     if (k === 0) return 'A page of 4096 bytes: a header, 48 records of 32 bytes, a text, and zeros. Grey is a byte that is not zero.';
-    if (k === CODED) return 'The literals get short codes: ' + D.n_lit + ' bytes become ' + (D.front - 2) + ', the sizes of the 8 streams included.';
+    if (k === CODED) return 'The new bytes get short codes: ' + D.n_lit + ' bytes become ' + (D.front - 2) + ', the sizes of the 8 streams included.';
     if (k === DONE) return 'Done. The page takes ' + D.len + ' of ' + SIZE + ' bytes, ' + Math.round(100 * D.len / SIZE) + '%. The decoder does the same from the block: new bytes, a copy, new bytes, a copy.';
-    var s = S[j], t = 'Sequence ' + (j + 1) + ' of ' + N + ': ';
-    if (!s[1]) return t + (s[0] ? 'the last ' + plural(s[0], 'byte') + ', without a match.' : 'the end of the page, nothing is left for it.');
+    var s = S[j], t = 'Copy ' + (j + 1) + ' of ' + N + ': ';
     t += (s[0] ? plural(s[0], 'new byte') + ', then ' : 'no new byte, ') + plural(s[1], 'byte') + ' as ' + s[2] + ' before. ';
     return t + 'To say so takes ' + plural(s[3], 'bit') + (s[0] ? ', the new ' + (s[0] === 1 ? 'byte is' : 'bytes are') + ' extra.' : '.');
   }
@@ -125,14 +125,13 @@ BookAnim.define('squeeze', function (ctx) {
     el.gone.setAttribute('d', k === CODED ? cells(L.BX, L.BY, L.C, sum, 2 + D.n_lit - D.front) : '');
     var done = k === 0 ? 0 : k > N ? SIZE : at[j] + s[0] + s[1];
     el.head.textContent = 'the block: ' + sum + ' bytes';
-    el.tl.textContent = (k > N ? 'header, coded literals: ' : 'header, literals: ') + nl + ' bytes';
-    el.ts.textContent = 'matches: ' + ns + ' bytes';
+    el.tl.textContent = (k > N ? 'header and short codes: ' : 'header and new bytes: ') + nl + ' bytes';
+    el.ts.textContent = 'copies: ' + ns + ' bytes';
     el.sum.textContent = k === 0 ? 'nothing read yet' : done + ' bytes read, ' + sum + ' written';
     ctx.say(say(k, j));
   }
   build();
   return {
-    steps: STEPS, draw: draw, interval: 260, wide: 640,
-    link: { label: 'the whole page', seqAt: function (k) { return k > 0 && k <= N ? k - 1 : null; }, stepOf: function (q) { return Math.min(q + 1, N); } }
+    steps: STEPS, draw: draw, interval: 260, wide: 640
   };
 });

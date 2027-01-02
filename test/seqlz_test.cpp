@@ -445,8 +445,7 @@ TEST_CASE("seqlz: the matcher finds a repeat with its whole length") {
 
 namespace {
 
-// The page of the book's chapter 9, random_page() in docs/book/facts/ch07_09.c: random bytes, bytes 0 to 63
-// again at 64, and 124 to 137 again at 398.
+// Random bytes, bytes 0 to 63 again at 64, and 124 to 137 again at 398.
 std::vector<unsigned char> late_match_page() {
     auto page = std::vector<unsigned char>(page_size);
     auto seed = 12345U;

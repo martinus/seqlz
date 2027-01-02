@@ -346,8 +346,7 @@ literals gets the same coded page as in two pages. That fails with `main`'s `cod
 writes 4101 bytes instead of 3244, and with the coder reading the raw literals from the buffer it writes
 into, which breaks 10 test cases. The doctest of #129, every buffer size from 0 to a page and 64 bytes
 under ASan, and the roundtrip fuzz target, which compresses into one page, pass as they are.
-The book draws dst at every step of chapter 16's page, with both ends and the room check
-([chapter 10, "Literals from the front, bits from the back"](https://martin.ankerl.com/seqlz/#ch-encoder--layout)).
+How dst is used from both ends: [the notes of seqlz_encoder.h](https://martin.ankerl.com/seqlz/code/seqlz_encoder.html).
 
 ## Level 2's literals coded without their copy into the matcher's table: at most 0.3% of a write, not built
 

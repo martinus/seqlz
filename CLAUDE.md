@@ -62,8 +62,8 @@ tools/          see tools/README.md. seqlz-ref/ = reference decoders, kernel-por
                 (emulator corpus, 4/16 KiB pages), samecode/ (kernel copy's machine code, old vs new)
 docs/           plan.md, format.md (spec), why.md (the case for and against), measuring.md (all commands),
                 explored-designs.md (catalog of every measured design; the entries, by area, in
-                explored-designs/), plots/*.svg; book/ = "seqlz, line by line", every line of src/
-                explained, at the commit in docs/book/book.json
+                explored-designs/), plots/*.svg; book/ = "How seqlz works", 8 short pages and
+                the code with notes, at the commit in docs/book/book.json
 cmake/          kernel_codecs.cmake (kernel flags), check_prefetch.cmake (ctest)
 .claude/        rules/ (path-scoped rules), skills/ (issues, research, kernel-patches)
 ```
@@ -102,7 +102,7 @@ tools/kernel-port/check.sh $K && tools/kernel-port/check.sh $K ARCH=arm64 LLVM=1
 - CI: `.github/workflows/ci.yml`; `ci-ok` is the only required check. Doctest: read the assertion
   count, not the exit code (zero tests run also exits 0).
 - Format: `src/` = `src/.clang-format` (kernel style), rest = root `.clang-format`; the check covers
-  every tracked `.c`, also `docs/book/facts/` and `docs/book/anim/`. Python: no formatter in CI; never
+  every tracked `.c`, also those of `docs/book/`. Python: no formatter in CI; never
   `ruff format` a whole existing file (it rewrites every line), keep its style.
 - Tool usage: `usage()` in source or `--help`. Exception: `seqlz-swap-bursts` ignores `--help` and
   starts sampling `/proc/vmstat`; never run it for usage.

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * trace_match.c: the pages of chapter 9's step-through, found by a copy of seqlz_match_block() that
+ * trace_match.c: the pages of the step-through, found by a copy of seqlz_match_block() that
  * records every step (instrument.py match). Prints JSON: per page its bytes and the steps. Fails if
  * the sequences the matcher hands on do not make the page again.
  *
  * cc -O1 -I<dir of the instrumented seqlz_match.h> -I<repo>/src trace_match.c
  */
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <linux/unaligned.h>

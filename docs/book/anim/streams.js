@@ -1,5 +1,5 @@
 /*
- * The literals of chapter 16's page in the 8 streams of chapter 13: dealt out by the encoder, literal k
+ * The literals of slab_page() in the 8 streams: dealt out by the encoder, literal k
  * to stream k % 8, then decoded round by round, all 8 streams one code per step. As a choice, the same
  * codes in one stream, one after the other. Data: anim/streams.c, the real codec. The count of
  * dependent steps is a model, one step per decoded literal.
@@ -18,12 +18,6 @@ BookAnim.define('streams', function (ctx) {
 
   function ch(b) { return b === 32 ? '␣' : b === 10 ? '↵' : b > 32 && b < 127 ? String.fromCharCode(b) : (b < 16 ? '0' : '') + b.toString(16); }
   function word(b) { return b > 32 && b < 127 ? '"' + String.fromCharCode(b) + '"' : b === 32 ? 'a space' : '0x' + (b < 16 ? '0' : '') + b.toString(16); }
-  function lits(a, b) {
-    var s = '', all = true;
-    for (var j = a; j < b; j++) { if (LIT[j] <= 32 || LIT[j] >= 127) all = false; s += String.fromCharCode(LIT[j]); }
-    if (all) return '"' + s + '"';
-    return LIT.slice(a, b).map(word).join(', ');
-  }
   function many(n) { return n === S ? 'all 8 streams have' : n === 1 ? 'stream 0 has' : 'streams 0 ' + (n === 2 ? 'and 1' : 'to ' + (n - 1)) + ' have'; }
   function lens(a, b) { return LEN.slice(a, b).join(', '); }
   function range(a) { return Math.min.apply(null, a) + ' to ' + Math.max.apply(null, a); }
@@ -62,7 +56,7 @@ BookAnim.define('streams', function (ctx) {
     GY = 64; RH = 15;
     LY = GY + ROWS * RH + 44; LH = 18; LG = 4; var BY = LY + 8 * (LH + LG) + 22;
     H = BY + 46;
-    root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'The literals of a page in 8 streams, dealt out and decoded round by round' }, ctx.stage);
+    root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'The new bytes of a page in 8 streams, dealt out and decoded round by round' }, ctx.stage);
     status = ctx.svg('g', { 'font-size': 13 }, root);
     stMode = ctx.svg('text', { x: 4, y: 18, class: 'st-head' }, status);
     stWhere = ctx.svg('text', { x: 130, y: 18 }, status);
@@ -70,9 +64,9 @@ BookAnim.define('streams', function (ctx) {
 
     // the scratch: 40 literals per row, a row is one round
     heads = ctx.svg('g', { 'font-size': 11, class: 'st-muted' }, root);
-    ctx.svg('text', { x: X0 - 6, y: GY - 22, 'text-anchor': 'end', text: 'step j' }, heads);
+    ctx.svg('text', { x: X0 - 6, y: GY - 22, 'text-anchor': 'end', text: 'step' }, heads);
     ctx.svg('text', { x: X0 - 6, y: GY - 6, 'text-anchor': 'end', text: 'stream' }, heads);
-    for (k = 0; k < R; k++) ctx.svg('text', { x: cx(k * S) + (S * CW - 1) / 2, y: GY - 22, 'text-anchor': 'middle', text: 'j = ' + k }, heads);
+    for (k = 0; k < R; k++) ctx.svg('text', { x: cx(k * S) + (S * CW - 1) / 2, y: GY - 22, 'text-anchor': 'middle', text: 'step ' + (k + 1) }, heads);
     for (k = 0; k < 40; k++) ctx.svg('text', { x: cx(k) + (CW - 1) / 2, y: GY - 6, 'text-anchor': 'middle', text: k % S }, heads);
     var rowLab = ctx.svg('g', { 'font-size': 11, class: 'st-muted' }, root);
     for (k = 0; k < ROWS; k++) ctx.svg('text', { x: X0 - 6, y: GY + k * RH + 11, 'text-anchor': 'end', text: k * ROUND }, rowLab);
@@ -80,7 +74,7 @@ BookAnim.define('streams', function (ctx) {
     cells = [];
     for (k = 0; k < cellB.length; k++) {
       var x = cx(k % ROUND), y = GY + Math.floor(k / ROUND) * RH;
-      var r = ctx.svg('rect', { x: x, y: y, width: CW - 1, height: RH - 1, rx: 1.5 }, grid);
+      var r = ctx.svg('rect', { x: x, y: y, width: CW - 1, height: RH - 1, rx: 1.5, class: 'st-empty' }, grid);
       var t = ctx.svg('text', { x: x + (CW - 1) / 2, y: y + 11, 'text-anchor': 'middle', text: ch(cellB[k]) }, grid);
       cells.push({ r: r, t: t, hex: cellHex[k] });
     }
@@ -99,7 +93,7 @@ BookAnim.define('streams', function (ctx) {
       var t = ctx.svg('text', { x: X0 + n * BS + 6, y: y + 11 }, bars);
       return { f: f, t: t, n: n };
     }
-    ctx.svg('text', { x: X0, y: BY - 8, class: 'st-muted', text: 'dependent steps, a model: one step per decoded literal' }, bars);
+    ctx.svg('text', { x: X0, y: BY - 8, class: 'st-muted', text: 'steps that wait for the one before' }, bars);
     bar8 = bar(BY, '8 streams', DEP8); bar1 = bar(BY + 22, '1 stream', N);
   }
   // the narrow layout, 350 units wide: the scratch as small cells without text, one row of it zoomed in
@@ -110,7 +104,7 @@ BookAnim.define('streams', function (ctx) {
     X0 = 14; LW = W - 42; LY = ZG + R * ZRH + 42; LH = 14; LG = 4;
     var BY = LY + 8 * (LH + LG) + 24;
     H = BY + 78;
-    root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'The literals of a page in 8 streams, dealt out and decoded round by round' }, ctx.stage);
+    root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'The new bytes of a page in 8 streams, dealt out and decoded round by round' }, ctx.stage);
     status = ctx.svg('g', { 'font-size': 13 }, root);
     stMode = ctx.svg('text', { x: 2, y: 16, class: 'st-head' }, status);
     stWhere = ctx.svg('text', { x: W - 2, y: 16, 'text-anchor': 'end' }, status);
@@ -118,13 +112,13 @@ BookAnim.define('streams', function (ctx) {
 
     gridKey = ctx.svg('text', { x: 2, y: GY - 22, 'font-size': 11, class: 'st-muted' }, root);
     heads = ctx.svg('g', { 'font-size': 11, class: 'st-muted' }, root);
-    for (k = 0; k < R; k++) ctx.svg('text', { x: cx(k * S) + (S * CW - 1) / 2, y: GY - 5, 'text-anchor': 'middle', text: 'j = ' + k }, heads);
+    for (k = 0; k < R; k++) ctx.svg('text', { x: cx(k * S) + (S * CW - 1) / 2, y: GY - 5, 'text-anchor': 'middle', text: 'step ' + (k + 1) }, heads);
     var rowLab = ctx.svg('g', { 'font-size': 11, class: 'st-muted' }, root);
     for (k = 0; k < ROWS; k += 4) ctx.svg('text', { x: GX0 - 5, y: GY + k * RH + 7, 'text-anchor': 'end', text: k * ROUND }, rowLab);
     var grid = ctx.svg('g', {}, root);
     cells = [];
     for (k = 0; k < cellB.length; k++) {
-      cells.push({ r: ctx.svg('rect', { x: cx(k % ROUND), y: GY + Math.floor(k / ROUND) * RH, width: CW - 1, height: RH - 1, rx: 1 }, grid), hex: cellHex[k] });
+      cells.push({ r: ctx.svg('rect', { x: cx(k % ROUND), y: GY + Math.floor(k / ROUND) * RH, width: CW - 1, height: RH - 1, rx: 1, class: 'st-empty' }, grid), hex: cellHex[k] });
     }
     // one row of the scratch with its literals: step j down, stream i across
     zoom = { y: ZY, box: ctx.svg('rect', { x: GX0 - 2, width: 40 * CW + 4 * GG + 3, height: RH + 1, rx: 1.5, class: 'st-zoom' }, root) };
@@ -152,7 +146,7 @@ BookAnim.define('streams', function (ctx) {
       var t = ctx.svg('text', { x: W - 2, y: y - 6, 'text-anchor': 'end' }, bars);
       return { f: f, t: t, n: n };
     }
-    put(ctx.svg('text', { x: 2, y: BY - 6, class: 'st-muted' }, bars), ['dependent steps, a model:', 'one step per decoded literal']);
+    put(ctx.svg('text', { x: 2, y: BY - 6, class: 'st-muted' }, bars), ['steps that wait', 'for the one before']);
     bar8 = bar(BY + 30, '8 streams', DEP8); bar1 = bar(BY + 64, '1 stream', N);
   }
   // a text of one line, or of several lines for an array
@@ -185,12 +179,12 @@ BookAnim.define('streams', function (ctx) {
       ctx.svg('text', { x: X0 - 6, y: LY + j * (LH + LG) + (built ? 11 : 13), 'text-anchor': 'end', 'font-size': 11, class: 'st-muted', text: built ? (mode === 8 ? j : '') : mode === 8 ? 'stream ' + j : j ? '' : 'stream' }, lanes);
       if (mode === 8) {
         wins.push(ctx.svg('rect', { y: LY + j * (LH + LG) - 2, height: LH + 4, rx: 2, class: 'st-win' }, lanes));
-        junk.push(ctx.svg('rect', { x: X0 + tot[j] * scale, y: LY + j * (LH + LG), width: 10 * scale, height: LH, class: 'st-junk' }, lanes));
+        junk.push(ctx.svg('rect', { x: X0 + tot[j] * scale, y: LY + j * (LH + LG), width: 10 * scale, height: LH, class: 'st-spare' }, lanes));
       }
     }
     var sg = ctx.svg('g', {}, lanes);
     for (j = 0; j < N; j++) {
-      segs.push(ctx.svg('rect', { x: X0 + pos[j][1], y: LY + pos[j][0] * (LH + LG), width: LEN[j] * scale, height: LH, class: 'an-move' }, sg));
+      segs.push(ctx.svg('rect', { x: X0 + pos[j][1], y: LY + pos[j][0] * (LH + LG), width: LEN[j] * scale, height: LH, class: 'st-seg' }, sg));
     }
     for (j = 0; j < (mode === 8 ? S : 1); j++) curs.push(ctx.svg('line', { class: 'st-cur' }, lanes));
     lanes.sizes = [];
@@ -207,41 +201,41 @@ BookAnim.define('streams', function (ctx) {
   // the steps of each mode: what is dealt, decoded, highlighted, and the sentence
   function steps8() {
     var L = [], j, r;
-    L.push({ deal: 0, say: 'Chapter {{chapter:ch-trace}}\'s page has ' + N + ' literals, coded with literal table ' + D.set + ' in ' + total + ' bits. Each row is ' + ROUND + ' literals, one round of the decoder. The encoder deals them out to ' + S + ' streams: literal k goes to stream k % 8.' });
-    L.push({ deal: 8, now: [0, 8], say: 'Literals 0 to 7, ' + lits(0, 8) + ', go to streams 0 to 7, one each. Each becomes its code in table ' + D.set + ', of ' + lens(0, 8) + ' bits.' });
-    L.push({ deal: 16, now: [8, 16], say: 'Literals 8 to 15 go to streams 0 to 7 again, behind the first codes: ' + lens(8, 16) + ' bits. A frequent byte takes less room in its stream than a rare one.' });
-    L.push({ deal: ROUND, now: [16, ROUND], say: 'Literals 16 to ' + (ROUND - 1) + ' follow the same way. A row of ' + ROUND + ' is ' + R + ' literals per stream: literal k + 8 j + i of the row that starts at k is in stream i.' });
-    L.push({ deal: N, sizes: 1, say: 'All ' + N + ' are dealt: ' + many(cnt.filter(function (c) { return c === cnt[0]; }).length) + ' ' + cnt[0] + ' literals' + (cnt[S - 1] !== cnt[0] ? ', the others ' + cnt[S - 1] : '') + '. Their codes take ' + range(tot) + ' bits, ' + range(D.sz) + ' bytes; the header stores the 8 sizes, so the decoder knows where each stream starts.' });
-    L.push({ out: 0, fill: 0, dep: 0, say: 'The decoder starts with an empty scratch. It refills all 8 streams: each now has at least 56 bits (the outline), enough for ' + R + ' codes of at most 10 bits.' });
+    L.push({ deal: 0, say: 'The page has ' + N + ' new bytes. Each row is ' + ROUND + ' of them, one round of the decoder. They are dealt out to ' + S + ' streams.' });
+    L.push({ deal: 8, now: [0, 8], say: 'The first 8 go to streams 0 to 7, one each. Each becomes its code, of ' + lens(0, 8) + ' bits.' });
+    L.push({ deal: 16, now: [8, 16], say: 'The next 8 go to streams 0 to 7 again, behind the first codes. A frequent byte takes less room than a rare one.' });
+    L.push({ deal: ROUND, now: [16, ROUND], say: 'And so on. A row of ' + ROUND + ' is ' + R + ' bytes for each stream.' });
+    L.push({ deal: N, sizes: 1, say: 'All ' + N + ' are dealt: ' + many(cnt.filter(function (c) { return c === cnt[0]; }).length) + ' ' + cnt[0] + ' bytes' + (cnt[S - 1] !== cnt[0] ? ', the others ' + cnt[S - 1] : '') + '. Their codes take ' + range(D.sz) + ' bytes per stream. The sizes are stored as well, so the decoder knows where each stream starts.' });
+    L.push({ out: 0, fill: 0, dep: 0, say: 'Now the decoder. It loads at least 56 bits of each stream (the outline), enough for ' + R + ' codes of at most 10 bits.' });
     for (j = 0; j < R; j++) {
       var a = S * j, moved = [];
       for (i = 0; i < S; i++) moved.push(LEN[a + i]);
-      L.push({ out: a + S, now: [a, a + S], fill: 0, dep: j + 1, say: 'Step j = ' + j + ': each stream looks up the top 10 bits of its own 64, and none waits for another. Literals ' + a + ' to ' + (a + 7) + ' land in their places; the streams move on by ' + moved.join(', ') + ' bits.' + (j === R - 1 ? ' Round 1 is done: ' + ROUND + ' literals in ' + R + ' dependent steps.' : '') });
+      L.push({ out: a + S, now: [a, a + S], fill: 0, dep: j + 1, say: 'Step ' + (j + 1) + ': each stream looks up its next 10 bits, and none waits for another. Only then they know how far to move on: by ' + moved.join(', ') + ' bits.' + (j === R - 1 ? ' Round 1 is done: ' + ROUND + ' bytes in ' + R + ' steps.' : '') });
     }
     for (r = 1; r < FULL; r++) {
-      L.push({ out: ROUND * (r + 1), now: [ROUND * r, ROUND * (r + 1)], fill: ROUND * r, dep: R * (r + 1), say: 'Round ' + (r + 1) + ', literals ' + ROUND * r + ' to ' + (ROUND * (r + 1) - 1) + ': a refill of all 8 streams, then ' + R + ' steps. ' + R * (r + 1) + ' dependent steps so far, for ' + ROUND * (r + 1) + ' literals.' });
+      L.push({ out: ROUND * (r + 1), now: [ROUND * r, ROUND * (r + 1)], fill: ROUND * r, dep: R * (r + 1), say: 'Round ' + (r + 1) + ': load bits for all 8 streams, then ' + R + ' steps. That makes ' + R * (r + 1) + ' steps so far, for ' + ROUND * (r + 1) + ' bytes.' });
     }
     var k0 = FULL * ROUND, k1 = k0 + S * TSTEPS;
-    L.push({ out: k1, now: [k0, k1], fill: k0, dep: FULL * R + TSTEPS, say: REST + ' literals are left, fewer than a round. One more refill, then ' + TSTEPS + ' steps of all 8 streams: literals ' + k0 + ' to ' + (k1 - 1) + '. ' + (FULL * R + TSTEPS) + ' dependent steps.' });
-    L.push({ out: N, now: [k1, N], fill: k0, dep: DEP8, spare: 1, say: 'The last step: ' + (TR === 1 ? 'stream 0 decodes literal ' + k1 : 'streams 0 ' + (TR === 2 ? 'and ' : 'to ') + (TR - 1) + ' decode literals ' + k1 + (TR === 2 ? ' and ' : ' to ') + (N - 1)) + '. Streams ' + TR + ' to 7 decode too, into bytes ' + N + ' to ' + (k1 + 7) + ' behind the literals, but with a mask of 0 they do not move on. What they decode there is junk, and once the literals are done the decoder writes zeros over it. ' + DEP8 + ' dependent steps.' });
-    L.push({ out: N, dep: DEP8, spare: 1, say: N + ' literals in ' + DEP8 + ' dependent steps: ' + FULL + ' rounds of ' + R + ', then ' + TSTEPS + ' and 1. One stream would chain all ' + N + '; choose "1 stream" to see it.' });
+    L.push({ out: k1, now: [k0, k1], fill: k0, dep: FULL * R + TSTEPS, say: REST + ' bytes are left, less than a round. First ' + TSTEPS + ' steps with all 8 streams.' });
+    L.push({ out: N, now: [k1, N], fill: k0, dep: DEP8, spare: 1, say: 'The last step: ' + 'only streams 0 ' + (TR === 2 ? 'and ' : 'to ') + (TR - 1) + ' have a byte left. The others decode too, because an if would take longer. What they write is junk, and it is overwritten.' });
+    L.push({ out: N, dep: DEP8, spare: 1, say: N + ' bytes in ' + DEP8 + ' steps. With one stream it would be ' + N + ', choose "1 stream" to see it.' });
     return L;
   }
   function steps1() {
     var L = [], j, at = 0;
-    L.push({ out: 0, dep: 0, say: 'The same ' + N + ' codes in one stream, a model: the format has 8. The codes follow each other in page order, ' + total + ' bits, wrapped into rows here.' });
+    L.push({ out: 0, dep: 0, say: 'The same ' + N + ' codes in one stream, one after the other. seqlz does not do that, this is to compare.' });
     for (j = 0; j < S; j++) {
       at += LEN[j];
       L.push({ out: j + 1, now: [j, j + 1], dep: j + 1, say: j === 0
-        ? 'Literal 0, ' + word(LIT[0]) + ': the lookup of the top 10 bits finds a code of ' + LEN[0] + ' bits. Only then does the decoder know that literal 1\'s code starts at bit ' + at + '.'
-        : 'Literal ' + j + ', ' + word(LIT[j]) + ', ' + LEN[j] + ' bits: literal ' + (j + 1) + ' starts at bit ' + at + '. ' + (j + 1) + ' steps, each waiting for the one before' + (j === S - 1 ? '; 8 streams decoded these 8 in 1 step.' : '.') });
+        ? 'The first byte is ' + word(LIT[0]) + ', and its code has ' + LEN[0] + ' bits. Only now the decoder knows that the next code starts at bit ' + at + '.'
+        : 'Then ' + word(LIT[j]) + ' with ' + LEN[j] + ' bits, so the next one starts at bit ' + at + '. ' + (j + 1) + ' steps, each waiting for the one before' + (j === S - 1 ? '. 8 streams did this in one step.' : '.') });
     }
-    L.push({ out: ROUND, now: [S, ROUND], dep: ROUND, say: 'Literals 8 to ' + (ROUND - 1) + ', one after the other: ' + ROUND + ' dependent steps for the ' + ROUND + ' literals that 8 streams decode in ' + R + '.' });
+    L.push({ out: ROUND, now: [S, ROUND], dep: ROUND, say: 'One after the other: ' + ROUND + ' steps for the ' + ROUND + ' bytes that 8 streams decode in ' + R + '.' });
     for (var r = 1; r < FULL; r++) {
-      L.push({ out: ROUND * (r + 1), now: [ROUND * r, ROUND * (r + 1)], dep: ROUND * (r + 1), say: 'Literals ' + ROUND * r + ' to ' + (ROUND * (r + 1) - 1) + ': ' + ROUND * (r + 1) + ' dependent steps so far; 8 streams were at ' + R * (r + 1) + ' here.' });
+      L.push({ out: ROUND * (r + 1), now: [ROUND * r, ROUND * (r + 1)], dep: ROUND * (r + 1), say: ROUND * (r + 1) + ' steps so far. 8 streams were at ' + R * (r + 1) + ' here.' });
     }
-    L.push({ out: N, now: [FULL * ROUND, N], dep: N, say: 'Literals ' + FULL * ROUND + ' to ' + (N - 1) + ': ' + N + ' dependent steps, one per literal.' });
-    L.push({ out: N, dep: N, say: N + ' dependent steps against ' + DEP8 + ' with 8 streams, ' + (N / DEP8).toFixed(1) + ' times as many. The model counts one step per lookup and nothing else; on a CPU a step is a table load and two shifts, and 8 independent chains let it work on several at once.' });
+    L.push({ out: N, now: [FULL * ROUND, N], dep: N, say: N + ' steps, one per byte.' });
+    L.push({ out: N, dep: N, say: N + ' steps against ' + DEP8 + ' with 8 streams. This only counts steps that have to wait for each other. On a real CPU a step with 8 streams takes longer than one with a single stream, but not 8 times.' });
     return L;
   }
   var plan = steps8();
@@ -254,8 +248,8 @@ BookAnim.define('streams', function (ctx) {
     stMode.textContent = mode === 8 ? '8 streams' : '1 stream';
     stWhere.textContent = deal ? 'the encoder deals' : mode === 8
       ? (p.fill == null ? 'decoded: all' : 'round ' + Math.min(FULL + 1, Math.floor(p.fill / ROUND) + 1) + ' of ' + (FULL + 1))
-      : 'literal ' + out + ' of ' + N;
-    stDep.textContent = deal ? '' : p.dep + ' dependent step' + (p.dep === 1 ? '' : 's');
+      : out + ' of ' + N + ' bytes';
+    stDep.textContent = deal ? '' : p.dep + ' step' + (p.dep === 1 ? '' : 's');
     heads.style.display = mode === 8 ? '' : 'none';
     // a cell of the scratch: its box and its text
     function look(k) {
@@ -273,19 +267,19 @@ BookAnim.define('streams', function (ctx) {
       // the row of the step's literals; at the end the last row, with the bytes behind the literals
       var zr = now[1] > now[0] ? Math.floor(now[0] / ROUND) : p.spare || (!deal && out >= N) ? ROWS - 1 : 0, z0 = zr * ROUND;
       zoom.box.setAttribute('y', GY + zr * RH - 1);
-      put(zoom.title, mode === 8 ? ['row ' + z0 + ' of the scratch, zoomed in:', 'literal ' + z0 + ' + 8 j + i under step j, stream i']
-        : ['row ' + z0 + ' of the scratch, zoomed in:', 'literals ' + z0 + ' to ' + (z0 + ROUND - 1) + ', 8 per row']);
+      put(zoom.title, mode === 8 ? ['row ' + z0 + ', zoomed in:', 'what each stream decodes in 5 steps']
+        : ['row ' + z0 + ', zoomed in:', 'bytes ' + z0 + ' to ' + (z0 + ROUND - 1) + ', 8 per row']);
       zoom.head.style.display = mode === 8 ? '' : 'none';
-      for (j = 0; j < R; j++) zoom.rows[j].textContent = mode === 8 ? 'j = ' + j : z0 + S * j;
+      for (j = 0; j < R; j++) zoom.rows[j].textContent = mode === 8 ? 'step ' + (j + 1) : z0 + S * j;
       for (j = 0; j < ROUND; j++) {
         var zk = z0 + j, zc = zoom.cells[j], on = zk < cells.length, zl = on ? look(zk) : ['st-hide', 'st-hide'];
         set(zc.r, zl[0]); set(zc.t, zl[1]);
         zc.t.textContent = on ? ch(cellB[zk]) : '';
       }
-      put(gridKey, mode === 8 ? 'the scratch: 40 literals per row, one round' : 'the scratch: the literals in page order, ' + ROUND + ' per row');
+      put(gridKey, mode === 8 ? 'the new bytes, 40 per row' : 'the new bytes, ' + ROUND + ' per row');
       put(laneHead, mode === 8 ? ['the 8 streams: one box per code, as wide as', 'its code length'] : ['one stream: the same codes in page order,', 'wrapped into rows']);
     } else {
-      gridKey.textContent = mode === 8 ? 'the scratch: literal k + 8 j + i of row k sits under step j, stream i' : 'the scratch: the literals in page order, ' + ROUND + ' per row';
+      gridKey.textContent = mode === 8 ? 'the new bytes: each row is one round, each group of 8 is one step' : 'the new bytes, ' + ROUND + ' per row';
       laneHead.textContent = mode === 8 ? 'the 8 streams: one box per code, as wide as its code length' : 'one stream: the same codes in page order, wrapped into rows';
     }
     for (k = 0; k < N; k++) {
@@ -308,7 +302,7 @@ BookAnim.define('streams', function (ctx) {
       curs[j].style.display = deal ? 'none' : '';
     }
     for (j = 0; j < wins.length; j++) {
-      var on = !deal && p.fill != null && s < plan.length;
+      var on = !deal && p.fill != null;
       var x0 = atFill[j], x1 = Math.min(tot[j], x0 + 56);
       wins[j].setAttribute('x', X0 + x0 * lanes.scale - 1);
       wins[j].setAttribute('width', Math.max(0, (x1 - x0) * lanes.scale + 2));

@@ -1,51 +1,104 @@
 {
-  "src": "9596db4d65c768974a4826f0e91b1e7b8e33016e",
-  "parts": [
-    {
-      "chapters": [
-        {"file": "00-preface.md", "numbered": false, "label": "Preface"}
-      ]
-    },
-    {
-      "id": "part-1",
-      "label": "Part I",
-      "title": "Before the code",
-      "intro": "What zram needs from a compressor, how compression works, what makes code slow on a CPU, and how a compressed page looks. If you have never written a compressor or kernel code, start here. The rest of the book makes a lot more sense with it.",
-      "chapters": [
-        {"file": "01-zram.md"},
-        {"file": "02-compression.md"},
-        {"file": "03-cpu.md"},
-        {"file": "04-format.md"},
-        {"file": "05-literals.md"}
-      ]
-    },
-    {
-      "id": "part-2",
-      "label": "Part II",
-      "title": "The code",
-      "intro": "All of the code, with a note next to each block that says what it's for and why it is like this. Under some notes there is more to open: an example, a picture, or what else was tried. The map comes first, then file by file.",
-      "code": [
-        {"group": "zram", "title": "zram's glue", "files": ["src/zram_seqlz.c", "src/linux/seqlz.h", "src/seqlz.h"]},
-        {"group": "write", "title": "writing a page", "files": ["src/seqlz_compress.c", "src/seqlz_match.h", "src/seqlz_encoder.h", "src/seqlz_compress_literals.c"]},
-        {"group": "read", "title": "reading a page", "files": ["src/seqlz_decompress.c", "src/seqlz_decompress_literals.c"]},
-        {"group": "below", "title": "what both use", "files": ["src/seqlz_format.h", "src/seqlz_internal.h", "src/seqlz_tables.h", "src/seqlz_codes.c", "src/seqlz_lengths.h", "src/seqlz_harness.c"]}
-      ],
-      "chapters": [
-        {"file": "part2-map.md", "numbered": false, "label": "Map"},
-        {"code": true},
-        {"file": "part2-linux.md", "numbered": false, "label": "Outside the kernel"}
-      ]
-    },
-    {
-      "id": "part-3",
-      "label": "Part III",
-      "title": "The whole picture",
-      "intro": "First a single page goes through all of the code, step by step. Then the decisions: what was chosen, what else would have been possible, and why it was not done.",
-      "chapters": [
-        {"file": "16-trace.md"},
-        {"file": "17-decisions.md"},
-        {"file": "18-glossary.md", "numbered": false, "label": "Appendix"}
-      ]
-    }
+  "src": "5a1dc2a6f3a0fa56be0a6bc13e271df41e07c0c8",
+  "topics": [
+    {"file": "how-a-page-shrinks.md", "title": "How does it find the repeats?", "about": "A hash table, and why it is allowed to miss some of them."},
+    {"file": "one-token.md", "title": "How does a copy fit into two bytes?", "about": "One token says three things at once, and frequent tokens are short."},
+    {"file": "new-bytes.md", "title": "What happens to the bytes that are new?", "about": "8 tables made from real pages, 8 streams, and a trick for pointers."},
+    {"file": "fast-reads.md", "title": "Why is reading fast?", "about": "A CPU spends most of its time waiting. The decoder is built so that it rarely has to."},
+    {"file": "safe.md", "title": "Why can't a damaged page do harm?", "about": "The decoder trusts nothing, and still asks only once for two copies."},
+    {"file": "zram.md", "title": "What does zram need?", "about": "Why lz4 and zstd do not quite fit, and the one number that decides."},
+    {"file": "dropped.md", "title": "What was tried and dropped?", "about": "Ideas that sounded good, and what the measurement said."}
+  ],
+  "code": [
+    {"group": "Write a page", "files": [
+      ["seqlz_compress.c", "the entry point and the header"],
+      ["seqlz_match.h", "finds the repeats"],
+      ["seqlz_encoder.h", "writes tokens and offsets"],
+      ["seqlz_compress_literals.c", "codes the new bytes"]
+    ]},
+    {"group": "Read a page", "files": [
+      ["seqlz_decompress.c", "the loop over the copies"],
+      ["seqlz_decompress_literals.c", "the new bytes, 8 at a time"]
+    ]},
+    {"group": "Shared by both", "files": [
+      ["seqlz_format.h", "the format as constants"],
+      ["seqlz_internal.h", "small functions that several files need"],
+      ["seqlz_tables.h", "what a table entry holds"],
+      ["seqlz_codes.c", "builds the tables"],
+      ["linux/seqlz.h", "the two functions zram calls"]
+    ]}
+  ],
+  "moved": {
+    "f-seqlz_compress-c": "code/seqlz_compress.html",
+    "f-seqlz_match-h": "code/seqlz_match.html",
+    "f-seqlz_encoder-h": "code/seqlz_encoder.html",
+    "f-seqlz_compress_literals-c": "code/seqlz_compress_literals.html",
+    "f-seqlz_decompress-c": "code/seqlz_decompress.html",
+    "f-seqlz_decompress_literals-c": "code/seqlz_decompress_literals.html",
+    "f-seqlz_format-h": "code/seqlz_format.html",
+    "f-seqlz_internal-h": "code/seqlz_internal.html",
+    "f-seqlz_tables-h": "code/seqlz_tables.html",
+    "f-seqlz_codes-c": "code/seqlz_codes.html",
+    "f-linux-seqlz-h": "code/linux-seqlz.html",
+    "f-zram_seqlz-c": "zram.html",
+    "f-seqlz-h": "code/linux-seqlz.html#b1",
+    "f-seqlz_lengths": "one-token.html#tables",
+    "f-seqlz_default_tables": "one-token.html#tables",
+    "f-seqlz_lit_sets": "one-token.html#tables",
+    "f-": "index.html#code",
+    "part-1": "index.html",
+    "part-": "index.html#topics",
+    "map": "index.html#code",
+    "ch-zram": "zram.html",
+    "ch-compression": "how-a-page-shrinks.html",
+    "ch-cpu": "fast-reads.html",
+    "ch-format": "one-token.html",
+    "ch-format2": "new-bytes.html",
+    "ch-linux": "code/linux-seqlz.html",
+    "ch-header": "code/linux-seqlz.html",
+    "ch-internal": "code/seqlz_internal.html",
+    "ch-codes": "code/seqlz_codes.html",
+    "ch-matcher": "how-a-page-shrinks.html",
+    "ch-encoder": "code/seqlz_encoder.html",
+    "ch-literals-enc": "new-bytes.html",
+    "ch-dec-basics": "fast-reads.html",
+    "ch-literals-dec": "new-bytes.html",
+    "ch-decode": "fast-reads.html",
+    "ch-zram-glue": "zram.html",
+    "ch-decisions": "dropped.html",
+    "anim-hash": "how-a-page-shrinks.html#anim-hash",
+    "anim-misses": "fast-reads.html#anim-misses",
+    "anim-room": "zram.html#anim-room",
+    "anim-streams": "new-bytes.html#anim-streams",
+    "stepper-decode": "code/seqlz_decompress.html#run",
+    "stepper-match": "code/seqlz_match.html#run",
+    "L-src-": "index.html#code",
+    "ch-": "index.html"
+  },
+  "annotated": [
+    "linux-seqlz.h",
+    "seqlz.h",
+    "seqlz_codes.c",
+    "seqlz_compat.h",
+    "seqlz_compress.c",
+    "seqlz_compress_literals.c",
+    "seqlz_decompress.c",
+    "seqlz_decompress_literals.c",
+    "seqlz_default_tables.c",
+    "seqlz_default_tables_16k.inc",
+    "seqlz_default_tables_4k.inc",
+    "seqlz_encoder.h",
+    "seqlz_format.h",
+    "seqlz_harness.c",
+    "seqlz_internal.h",
+    "seqlz_lengths.c",
+    "seqlz_lengths.h",
+    "seqlz_lengths_16k.h",
+    "seqlz_lit_sets.c",
+    "seqlz_lit_sets_16k.inc",
+    "seqlz_lit_sets_4k.inc",
+    "seqlz_match.h",
+    "seqlz_tables.h",
+    "zram_seqlz.c"
   ]
 }

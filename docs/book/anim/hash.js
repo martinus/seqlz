@@ -66,7 +66,7 @@ BookAnim.define('hash', function (ctx) {
   }
   run();
 
-  var root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'A text as a row of bytes, the compare of the bytes at the cursor with a candidate, a hash table of 16 slots, and the sequences emitted so far' }, ctx.stage);
+  var root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'A text as a row of bytes, the compare of the bytes at the cursor with a candidate, a hash table of 16 places, and the sequences emitted so far' }, ctx.stage);
   var layer = ctx.svg('g', {}, root);
 
   function cx(i) { return X0 + i * CELL + CELL / 2; }
@@ -101,7 +101,7 @@ BookAnim.define('hash', function (ctx) {
       var ok = e.t !== 'lit';
       ctx.svg('path', { d: 'M' + a + ',' + (YT - 3) + ' C' + a + ',' + top + ' ' + bx + ',' + top + ' ' + bx + ',' + (YT - 3), class: ok ? 'hs-arc-ok' : 'hs-arc-bad' }, layer);
       var lx = (a + bx) / 2, ly = YT - 14 - Math.min(40, (cur - e.cand) * 1.2) * 0.75 - 6;
-      text(lx, Math.max(13, ly), ok ? 'offset ' + (cur - e.cand) : 'candidate ' + e.cand, { 'text-anchor': 'middle', 'font-size': 12, class: (ok ? 'hs-acc' : 'hs-mark') + ' hs-halo' });
+      text(lx, Math.max(13, ly), ok ? (cur - e.cand) + ' bytes back' : 'looks at ' + e.cand, { 'text-anchor': 'middle', 'font-size': 12, class: (ok ? 'hs-acc' : 'hs-mark') + ' hs-halo' });
     }
     // the bytes
     for (i = 0; i < n; i++) {
@@ -155,12 +155,12 @@ BookAnim.define('hash', function (ctx) {
         e.t === 'hit' ? 'the first 4 bytes are equal' : e.len + ' bytes equal';
       text(CX + shown * CELL + 12, CY + 22, note, { 'font-size': 12, class: e.t === 'lit' ? 'hs-mark' : 'hs-acc' });
     } else if (cur >= 0 && e.t !== 'emit') {
-      text(CX - 10, CY + 22, 'slot ' + e.h + ' is empty: nothing to compare', { 'font-size': 12, class: 'hs-mut' });
+      text(CX - 10, CY + 22, 'place ' + e.h + ' is empty: nothing to compare', { 'font-size': 12, class: 'hs-mut' });
     }
 
     // the hash and the table
     var TY = 254, SW = 56, SX = (W - SLOTS * SW) / 2;
-    text(SX, TY - 44, 'hash table, 16 slots', { 'font-size': 12, class: 'hs-mut' });
+    text(SX, TY - 44, 'the table, 16 places', { 'font-size': 12, class: 'hs-mut' });
     for (i = 0; i < SLOTS; i++) {
       var sx = SX + i * SW, hot = cur >= 0 && (e.t === 'lit' || e.t === 'hit') && i === e.h;
       text(sx + SW / 2, TY - 6, String(i), { 'text-anchor': 'middle', 'font-size': 11, class: hot ? 'hs-acc hs-bold' : 'hs-mut' });
@@ -179,10 +179,10 @@ BookAnim.define('hash', function (ctx) {
 
     // the sequences so far
     var QY = 316;
-    text(X0, QY, 'sequences:', { 'font-size': 12, class: 'hs-mut' });
+    text(X0, QY, 'copies:', { 'font-size': 12, class: 'hs-mut' });
     e.seqs.forEach(function (sq, j) {
       var col = j < 3 ? 0 : 1, row = j % 3, x3 = X0 + 96 + col * 430, y3 = QY + row * 20;
-      var str = (j + 1) + ': ll ' + sq.ll + (sq.ll ? ' ' + q(sq.lit) : '') + (sq.ml ? ', ml ' + sq.ml + ', offset ' + sq.off : ', no match');
+      var str = (j + 1) + ': ' + sq.ll + ' new' + (sq.ll ? ' ' + q(sq.lit) : '') + (sq.ml ? ', copy ' + sq.ml + ' from ' + sq.off + ' back' : ', no copy');
       text(x3, y3, str, { 'font-size': 12, class: e.t === 'emit' && j === e.seqs.length - 1 || e.t === 'end' && j === e.seqs.length - 1 ? 'hs-acc hs-bold' : '' });
     });
     if (!e.seqs.length) text(X0 + 96, QY, 'none yet', { 'font-size': 12, class: 'hs-mut' });
@@ -237,7 +237,7 @@ BookAnim.define('hash', function (ctx) {
     if (cur >= 0 && e.cand !== null && e.t !== 'emit') {
       var shown = e.t === 'lit' || e.t === 'hit' ? MINM : Math.min(e.len + 1, n - cur), bad = e.t === 'lit' ? 'hs-mark' : 'hs-acc';
       text(NX, CY + 12, 'here, ' + cur, { 'font-size': 12, class: 'hs-acc' });
-      if (e.t !== 'lit') text(NW - NX, CY + 12, 'offset ' + (cur - e.cand), { 'text-anchor': 'end', 'font-size': 12, class: 'hs-acc hs-bold' });
+      if (e.t !== 'lit') text(NW - NX, CY + 12, (cur - e.cand) + ' bytes back', { 'text-anchor': 'end', 'font-size': 12, class: 'hs-acc hs-bold' });
       text(NX, CY + 102, 'candidate, ' + e.cand, { 'font-size': 12, class: bad });
       for (i = 0; i < shown; i++) {
         var x2 = NX + i * CC, A = s[cur + i], B = s[e.cand + i];
@@ -253,12 +253,12 @@ BookAnim.define('hash', function (ctx) {
         e.t === 'hit' ? 'the first 4 bytes are equal' : e.len + ' bytes equal';
       text(NW - NX, CY + 102, note, { 'text-anchor': 'end', 'font-size': 12, class: bad });
     } else if (cur >= 0 && e.t !== 'emit') {
-      text(NX, CY + 56, 'slot ' + e.h + ' is empty: nothing to compare', { 'font-size': 12, class: 'hs-mut' });
+      text(NX, CY + 56, 'place ' + e.h + ' is empty: nothing to compare', { 'font-size': 12, class: 'hs-mut' });
     }
 
     // the table, 2 rows of 8 slots
     var SW = 41, SX = (NW - 8 * SW) / 2, hotRow = cur >= 0 && (e.t === 'lit' || e.t === 'hit');
-    text(NX, TY, 'hash table, 16 slots', { 'font-size': 12, class: 'hs-mut' });
+    text(NX, TY, 'the table, 16 places', { 'font-size': 12, class: 'hs-mut' });
     if (hotRow) text(NW - NX, TY, 'hash of ' + q(s.substr(cur, HBYTES)) + ' = ' + e.h, { 'text-anchor': 'end', 'font-size': 12, class: 'hs-acc' });
     for (i = 0; i < SLOTS; i++) {
       var sx = SX + (i % 8) * SW, sy = TY + 25 + Math.floor(i / 8) * 50, hot = hotRow && i === e.h;
@@ -269,38 +269,37 @@ BookAnim.define('hash', function (ctx) {
     }
 
     // the sequences so far, one per line
-    text(NX, QY, 'sequences:', { 'font-size': 12, class: 'hs-mut' });
+    text(NX, QY, 'copies:', { 'font-size': 12, class: 'hs-mut' });
     if (!e.seqs.length) text(NX + 86, QY, 'none yet', { 'font-size': 12, class: 'hs-mut' });
     e.seqs.forEach(function (sq, j) {
-      var str = (j + 1) + ': ll ' + sq.ll + (sq.ll ? ' ' + q(sq.lit) : '') + (sq.ml ? ', ml ' + sq.ml + ', offset ' + sq.off : ', no match');
+      var str = (j + 1) + ': ' + sq.ll + ' new' + (sq.ll ? ' ' + q(sq.lit) : '') + (sq.ml ? ', copy ' + sq.ml + ' from ' + sq.off + ' back' : ', no copy');
       text(NX, QY + 20 + j * 18, str, { 'font-size': 12, class: (e.t === 'emit' || e.t === 'end') && j === e.seqs.length - 1 ? 'hs-acc hs-bold' : '' });
     });
   }
 
   function say(e, s) {
     var n = s.length, c = e.cand;
-    if (e.t === 'start') return ctx.say('The text has ' + n + ' bytes and the table 16 empty slots. At each position the matcher hashes the next 5 bytes to a slot, takes the position stored there as a candidate, compares 4 bytes, and stores its own position in the slot.');
-    var at = 'Position ' + e.pos + ': the 5 bytes ' + q(s.substr(e.pos, HBYTES)) + ' hash to slot ' + e.h;
+    if (e.t === 'start') return ctx.say('A text of ' + n + ' bytes, and a table with 16 empty places. At each position the hash of the next 5 bytes says which place to look at. What is there is compared, and the own position is written there.');
+    var at = 'Position ' + e.pos + ': the 5 bytes ' + q(s.substr(e.pos, HBYTES)) + ' have hash ' + e.h;
     if (e.t === 'lit') {
-      if (c === null) return ctx.say(at + ', which is empty. With no candidate, ' + qc(s[e.pos]) + ' is a literal. Slot ' + e.h + ' gets ' + e.pos + ' and the cursor moves on by 1.');
-      return ctx.say(at + ', which holds ' + c + ', the start of ' + q(s.substr(c, HBYTES)) + '. Two strings in one slot: a collision. ' +
-        (e.eq === 0 ? 'The first byte already differs' : 'Byte ' + (e.eq + 1) + ' differs') + ', so ' + qc(s[e.pos]) + ' is a literal, and slot ' + e.h + ' gets ' + e.pos + '.');
+      if (c === null) return ctx.say(at + '. This place is empty, so ' + qc(s[e.pos]) + ' is a new byte. ' + e.pos + ' is written there, and it goes on with the next byte.');
+      return ctx.say(at + '. There is ' + c + ', where ' + q(s.substr(c, HBYTES)) + ' starts. Different bytes with the same hash. ' +
+        (e.eq === 0 ? 'The first byte already differs' : 'Byte ' + (e.eq + 1) + ' differs') + ', so ' + qc(s[e.pos]) + ' is a new byte, and ' + e.pos + ' is written there.');
     }
-    if (e.t === 'hit') return ctx.say(at + ', which holds ' + c + '. The 4 bytes at ' + c + ' are the same as here' + (e.same5 ? '' : ', though the 5 hashed bytes differ') + ': a match, ' + (e.pos - c) + ' bytes back. Slot ' + e.h + ' gets ' + e.pos + '.');
+    if (e.t === 'hit') return ctx.say(at + '. There is ' + c + ', and its first 4 bytes are the same as here' + (e.same5 ? '' : ', though the 5th is different') + ': a copy, from ' + (e.pos - c) + ' bytes back.');
     if (e.t === 'len') {
       var end = e.pos + e.len >= n ? 'the text ends there' : 'byte ' + (e.pos + e.len) + ', ' + qc(s[e.pos + e.len]) + ', differs from byte ' + (c + e.len) + ', ' + qc(s[c + e.len]);
-      return ctx.say('Comparing on from the 5th byte: ' + e.len + ' bytes are equal, and ' + end + '. The match is ' + e.len + ' bytes long.' +
-        (c + e.len > e.pos ? ' It reads bytes of its own copy, as in the section before.' : ''));
+      return ctx.say('Comparing on from the 5th byte: ' + e.len + ' bytes are equal, and ' + end + '. The copy is ' + e.len + ' bytes long.' +
+        (c + e.len > e.pos ? ' It even reads bytes that it has written itself.' : ''));
     }
     if (e.t === 'emit') {
       var sq = e.seqs[e.seqs.length - 1];
-      return ctx.say('Sequence ' + e.seqs.length + ': the ' + sq.ll + ' literal' + (sq.ll === 1 ? '' : 's') + ' since the last match' + (sq.ll ? ', ' + q(sq.lit) : '') + ', then ml ' + sq.ml + ' at offset ' + sq.off +
-        '. The cursor jumps to ' + (e.pos + e.len) + '; the ' + (e.len - 1) + ' positions inside the match are not hashed.');
+      return ctx.say('Written down: ' + sq.ll + ' new byte' + (sq.ll === 1 ? '' : 's') + (sq.ll ? ', ' + q(sq.lit) : '') + ', then a copy of ' + sq.ml + ' bytes from ' + sq.off + ' back' +
+        '. It goes on behind the copy, at ' + (e.pos + e.len) + '.');
     }
-    var lst = e.seqs[e.seqs.length - 1], left = n - e.pos;
-    ctx.say((left === 1 ? '1 byte is left, fewer than the 5 the hash needs: it stays a literal. ' : left ? left + ' bytes are left, fewer than the 5 the hash needs: they stay literals. ' : '') + 'The last sequence is ll ' + lst.ll + ' and no match. ' +
-      n + ' bytes became ' + e.seqs.length + ' sequences, ' + e.lits + ' literals and ' + (n - e.lits) + ' bytes in matches. ' +
-      e.fails + ' of ' + e.tries + ' candidates failed the compare: collisions. Without the compare, each would have been a wrong match.');
+    var left = n - e.pos;
+    ctx.say((left === 1 ? '1 byte is left, too few for the hash. It is new. ' : left ? left + ' bytes are left, too few for the hash. They are new. ' : '') + 'Of ' + n + ' bytes ' + e.lits + ' are new and ' + (n - e.lits) + ' are copied. ' +
+      e.fails + ' of ' + e.tries + ' times the hash was the same and the bytes were not. That is why they are compared.');
   }
 
   return { steps: function () { return ev.length; }, draw: draw, interval: 1100, wide: 880 };

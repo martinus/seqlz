@@ -9,7 +9,7 @@ paths:
 - `.github/workflows/ci.yml` jobs: format; gcc debug+sanitize; clang release; gcc arm64; fuzz 60
   s/target (ASan+UBSan, MSan); `same-bytes`
   (`test/seqlz_endian.c` on x86-64, `-m32`, s390x/qemu, outputs diffed; `tools/swap-cost.py check`); `docs`
-  (`tools/seqlz-ref/check.sh`, `tools/check-links.py`); `book` (`docs/book/build.py --check`,
+  (`tools/seqlz-ref/check.sh`, `tools/check-links.py`); `book` (`docs/book/build.py`,
   `lint.py`; job `pages` publishes it from `main` to https://martin.ankerl.com/seqlz/);
   `kernel-port` (`tools/kernel-port/check.sh` x86-64/arm64/arm/s390, arm64 also with 16/64 KiB pages,
   x86-64 also a tinyconfig kernel for modpost); `kunit` (`kunit.sh` UML x86-64 with KASAN+UBSan and

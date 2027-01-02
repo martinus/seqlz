@@ -1,7 +1,6 @@
-/* the step-through of seqlz_decompress(): wider than the text column where the screen has room */
-.stepper { --stepw: min(74rem, calc(100vw - var(--rail) - 4rem)); width: var(--stepw); margin: 2rem 0 2rem calc(50% - var(--stepw) / 2);
+/* the step-through of seqlz_decompress() */
+.stepper { margin: 2rem 0;
            border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); font-family: var(--display); }
-body.railhidden .stepper { --stepw: min(74rem, calc(100vw - 4rem)); }
 .st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--rule); }
 .st-pages { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .st-pages button { font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid var(--rule);
@@ -71,7 +70,6 @@ body.railhidden .stepper { --stepw: min(74rem, calc(100vw - 4rem)); }
 .m-seqh { font-family: var(--display); font-size: 0.8rem; color: var(--muted); }
 .stepper[data-kind="match"] .st-page canvas { max-width: 232px; }
 @media (max-width: 62rem) {
-  .stepper { --stepw: 100%; margin-left: 0; }
   .st-grid { grid-template-columns: minmax(0, 1fr); }
   .st-code { height: 20rem; }
   .st-code pre.code { padding-block: 6.7rem 13.3rem; }
