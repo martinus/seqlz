@@ -196,7 +196,7 @@ too, but by then the last offset was 16, so it has to say so.
 Class 1 looks odd: one bit to send an offset that is always 2. The bit is not needed. But a class with 0 bits already means "as before", and with 1
 bit the decoder can treat all classes the same. If the bit is 0, the offset would be 0, and the page is invalid.
 
-An offset can often be written in more than one class, e.g. 8 fits classes 2, 3, 4. A decoder accepts them all. The
+An offset can often be written in more than one class, e.g. 8 fits classes 2, 3, 4 and 5. A decoder accepts them all. The
 compressor takes the one with the fewest bits ([how](#ch-header--off-class)).
 
 ::: measured The classes came from counting

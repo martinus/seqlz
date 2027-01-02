@@ -33,7 +33,7 @@ sense given here.
   {{ch17.escape_bits}} bits; {{ch17.tok_own}} of {{const.TOKEN_SYMBOLS}} tokens have one.
   [The escape](#ch-header--escape)
 - **fast path**: the decoder's path for a sequence without a length value and with room at every end:
-  fixed copies, no loop, no checks. [The fast path](#ch-decode--fast)
+  copies of a fixed size, and only the offset is checked. [The fast path](#ch-decode--fast)
 - **greedy, lazy matching**: a greedy matcher takes the first match it finds; lazy matching checks whether
   the next position starts a longer one, the **lazy step**. seqlz is greedy.
   [The matcher](#ch-matcher--plan), [why](#ch-decisions--greedy)
