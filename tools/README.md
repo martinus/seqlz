@@ -35,9 +35,9 @@ their own, scripts are at the top. The commands are in [docs/measuring.md](../do
 | [`plot-swap-fault.py`](plot-swap-fault.py) | the same for the whole page fault, from `zram-vm/run.sh` with `MODE=swap` and from `swap-fault/` |
 | [`phone-cores.sh`](phone-cores.sh) | the codecs on the cores of a phone over `adb`, in userspace and without root: each codec alone in its own process, pinned to one core, in rounds; cleans up the phone after |
 | [`plot-cores.py`](plot-cores.py) | memory against the time to write and to read cold, one panel per core and direction, from the log of `phone-cores.sh` |
-| [`plot-readme.py`](plot-readme.py) | the README's chart: `seqlz` against `lz4`, `lzo-rle` and `zstd` 3 and the hull of them, the mean over several `seqlz-score` outputs of `zram-vm/run.sh` logs |
+| [`plot-readme.py`](plot-readme.py) | memory against time of `seqlz`, `lz4`, `lzo-rle` and `zstd` 3, the mean over several `seqlz-score` outputs of `zram-vm/run.sh` logs: with the hull for why.md, or with `--phone` next to the Mi 9T for the README |
 | [`plot-zstd-levels.py`](plot-zstd-levels.py) | `seqlz` against `zstd` at each level, from `zram-vm/run.sh` logs with `MODE=swap` and `zstd:<level>` codecs |
-| [`plot-short-of-memory.py`](plot-short-of-memory.py) | the README's two charts of the tests short of memory: the app launches and zram's memory from `phone-apps/run.sh`'s results, or the jobs from `zram-build/run.sh`'s logs, the mean as a bar and a dot per run |
+| [`plot-short-of-memory.py`](plot-short-of-memory.py) | the jobs short of memory from `zram-build/run.sh`'s logs, for the README, or the app launches and zram's memory from `phone-apps/run.sh`'s results, for why.md; the mean as a bar and a dot per run |
 | [`plot-phone.py`](plot-phone.py) | `seqlz` against `lz4` and `zstd` 3 on the Mi 9T, one panel per core, from `zram-phone/run.sh` and the sizes of `seqlz-bench-interleaved --no-timing` |
 | [`plot-devices.py`](plot-devices.py) | memory against time on several CPUs, one row per CPU |
 | [`plot-speed.py`](plot-speed.py) | a chart of [docs/why.md](../docs/why.md#3-what-it-buys): cycles in a hot loop, and write, cold read and memory in the kernel VM |

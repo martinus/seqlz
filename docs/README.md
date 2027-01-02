@@ -15,7 +15,7 @@
 The charts in [`plots/`](plots) are made by the scripts in [`tools/`](../tools/README.md) from the logs
 of the measurements.
 
-**Where to start.** To review seqlz for the kernel: [why.md](why.md). For the codec: [the README](../README.md#how-it-works) for the overview, then
+**Where to start.** To review seqlz for the kernel: [why.md](why.md). For the codec:
 [How seqlz works](https://martin.ankerl.com/seqlz/). For the project: [plan.md §1.1](plan.md#11-the-score-memory-against-time-not-bars)
 and [§9](plan.md#9-where-the-project-stands-and-the-next-actions). Before changing anything:
 [swap-cost.md](swap-cost.md), [explored-designs.md](explored-designs.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).

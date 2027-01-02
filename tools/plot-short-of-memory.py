@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""The README's charts of the tests short of memory, a panel per number, a bar per codec for the mean and
-a dot per run: the app launches of a phone, or jobs in a VM.
+"""The charts of the tests short of memory, a panel per number, a bar per codec for the mean and a dot per run: jobs in
+a VM for the README, or the app launches of a phone for docs/why.md.
 
     tools/plot-short-of-memory.py --apps results --apps results-more --note "..." --out docs/plots/apps-phone.svg
     tools/plot-short-of-memory.py --build "browser, 24 tabs, 1 GiB=tabs/log.txt" --build "kernel build, 1280 MiB=kb/log.txt" \\
@@ -34,7 +34,7 @@ LABEL = {"zstd": "zstd 3"}
 
 def name_of(algo):
     """of a phone's module seqlz-<build>, the phone's lzo, and zram's zstd:3"""
-    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "zstd:3": "zstd", "zstd-new": "zstd"}.get(algo, algo)
+    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "lzo-rle-new": "lzo-rle", "zstd:3": "zstd", "zstd-new": "zstd"}.get(algo, algo)
 
 
 def builds(log):
@@ -101,7 +101,9 @@ def main():
     labels = dict(LABEL)
     if args.apps:
         title = args.title or "Phone: Xiaomi Mi 9T, 24 apps launched in turn"
-        labels["lzo-rle"] = "lzo"
+        # the phone's own kernel has lzo only, lzo-rle-new is the module of a current one
+        if any(any(Path(d).glob("*-lzo")) for d in args.apps):
+            labels["lzo-rle"] = "lzo"
         time, memory = launches(args.apps)
         panels = [("average launch", "mean time of all launches, ms", time, {}, 0),
                   ("RAM that the compressed memory takes", "zram's memory at the end, MiB", memory, {}, 0)]
