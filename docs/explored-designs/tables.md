@@ -109,7 +109,7 @@ bits cost every page 3 bytes.
 
 ## The token's table by the offset before it: 3 and 12 bytes per page, not kept
 
-Status: not kept, 2026-09-30. Now: Token tables and offset classes changed since ("The tables trained on phone sessions", "Offset 2 in 1 bit"); contexts not re-measured on them.
+Status: not kept, 2026-09-30. Now: Token tables and offset classes changed since ("The tables trained on phone sessions", "Offset 2 in 1 bit"). Tried again 2 Jan 2027 with one bit per token: 1.0% to 1.2% fewer bytes on PC pages, the phone gains nothing ([two token tables](#two-token-tables-each-token-names-the-table-of-the-next-the-swap-cost-12-to-17-lower-on-the-pcs-pages-about-the-same-on-the-mi-9t-16-kib-more-tables-not-kept)).
 
 *Built on the branch `feat/token-context`, not merged: by the score it pays, but not enough for 3
 token tables, 20 KiB more per device and a slower decoder.* The token got 3 Huffman tables instead
@@ -550,3 +550,57 @@ one multiply).
 * **A delta against the page's own last swap-out**: the dumps have each page once, it needs a trace
   of pages that go out, come in and go out again.
 * **Oodle's Selkie and Mermaid**: closed, not measured.
+
+## Two token tables, each token names the table of the next: the swap cost 1.2% to 1.7% lower on the PC's pages, about the same on the Mi 9T, 16 KiB more tables, not kept
+
+Status: not kept, 2027-01-02. Now: current.
+
+*The deltas cost the PC's pages about 0.6% of the swap cost. Can a second token table get that back? What comes after a token depends on where the sequence ends: data has fields of 8 bytes, so a match that ends at a multiple of 8 is followed by
+other tokens. Two tables of 11 bits store 1.0% to 1.2% less on a PC's pages and 0.5% less on a phone's. In the VM the swap cost is 1.2% and 1.7% lower on two PC sets and 0.3% and 0.6% on two phone sets. On the Mi 9T it is the same within
+the noise, writes take 1% to 2% more. Not kept: nothing for the phone, for 16 KiB more tables and a change of the format.* Code: not in the tree. In `src/` of 259770a: `token[]` in both parts of `struct seqlz_tables` twice, one bit in each entry for
+the next table, which `token_at()` and `encode_seq()` use.
+
+**How it works.** A decode entry has one bit that says which table decodes the next token. It sits at bit 13, so that `tok & 8192` is already the distance in bytes between the tables: one `and`, and no step more on the chain from one token to the next. At
+the start of a block and after an escape it is table 0. Trained like a k-means: count the tokens per table, make new codes, then for every token pick the next table that makes the rest of the page cheapest.
+
+**Contexts, counted offline.** Token bits only, bytes per page, tables of 11 bits trained on p1, p2, p4, phone-mi9t-2026-10-03, zram0-2026-09-28, resident, tabs and search, tested on other pages: phone is the mean of p3, p5 and phone-mi9t-2026-10-04, PC that of
+zram0, zram0-2026-09-24, zram0-2026-10-22 and make.
+
+| the table depends on | tables | phone | PC |
+| --- | ---: | ---: | ---: |
+| nothing, trained on the same pages | 1 | 159.3 | 202.2 |
+| last offset a multiple of 8 | 2 | 155.6 | 193.8 |
+| position a multiple of 8 | 2 | 154.2 | 192.6 |
+| both of them and the offset class, grouped into 2 tables | 2 | 153.7 | 190.2 |
+| the same, 2 tables of 10 bits | 2 | 155.6 | 192.6 |
+| the same, 4 tables of 9 bits | 4 | 155.7 | 192.9 |
+| position modulo 8 and last offset a multiple of 8 | 16 | 148.0 | 186.1 |
+
+The position is a good context, but the decoder has to add it up before it can look up the next token. The bit in the entry learns nearly the same: table 1 is mostly used where the position and the last offset are multiples of 8.
+
+**A rule instead of the trained bits.** Table 1 comes next if `min(ll, 15) + min(ml, 35)` is a multiple of 8 and the offset class is not 2 or 3. It depends on the token alone and needs no trained bits in the format. It is as small on phone pages, and has 0.82% to 0.98% instead of
+1.04% to 1.21% fewer bytes on the PC's.
+
+**In the VM**, `MODE=swap`, Linux 4405c18c95d2, gcc 16, Ryzen 9 7950X at 3.6 GHz, 20 000 pages per set, two runs of 3 boots, the rule in one of them. Bytes of the zsmalloc model per page, against `main`, which was built twice:
+
+| set | trained bits: bytes | read + write | swap cost | rule: bytes | read + write | swap cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| p3 | -0.52% | +0.8% | -0.3% | -0.56% | +1.1% | 0.0% |
+| phone-mi9t-2026-10-04 | -0.56% | +0.5% | -0.6% | -0.57% | +0.8% | -0.4% |
+| zram0 | -1.04% | +0.9% | **-1.2%** | -0.82% | +0.9% | -0.8% |
+| zram0-2026-09-24 | -1.14% | +0.6% | **-1.7%** | -0.92% | +0.6% | -1.2% |
+
+**On the Mi 9T**, zram in its own Linux 4.14, `BUS=1`, 5 rounds, against the mean of two builds of `main`:
+
+| | A55 write | A55 cold read | A76 write | A76 cold read | swap cost, mean of both sets and cores |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| trained bits, two runs, p3 and phone-mi9t-2026-10-04 | +1.5% to +1.9% | -2.1% to +0.4% | +1.0% to +1.6% | -2.1% to +5.2% | -0.1% |
+| the rule, one run, the same sets | +1.4%, +2.0% | +2.3%, +2.7% | +1.4%, +0.7% | +7.3%, -1.9% | +0.8% |
+
+The cold reads are noisy, two builds of `main` are up to 7% apart there. So a gain or a loss below about 1% can't be seen on the phone.
+
+**Codes of 10 bits**, which keep the decoder's table at 8 KiB: a read of a page in the cache takes 5% to 6% more in userspace, as more tokens need the escape (14 instead of 10 per page on p3), and the bytes saved are fewer. In the VM the swap cost is higher on phone pages.
+
+**Size.** The tables grow from 47 840 to 68 324 bytes. With the literals' `enc[]` in 2 bytes per entry instead of 4 it is 64 228, below the limit of 64 KiB, with the same speed in the VM. That alone would save 4 KiB in today's codec, too.
+
+Not measured: clang in the VM; the phone on a PC's pages; the literal tables trained again together with it.
