@@ -1,7 +1,7 @@
 zram: add seqlz compression backend support
 
 CHANGELOG: Martin writes it. Problem, change, measured result; short.
-Facts for it, 1 January 2027:
+Facts for it, 2 January 2027:
 
 - Change: the backend, for 4 KiB pages only. A level or a dictionary is
   refused with -EOPNOTSUPP, as lzo does.
@@ -18,7 +18,7 @@ Facts for it, 1 January 2027:
   without ARCH_HAS_PREFETCH.
 - Work memory per CPU: one kzalloc() of 8 KiB, lz4 has 20 KiB, zstd 3 188
   KiB.
-- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP: has to
-  run again, stress.sh. Before the last change of the format, 6 boots of
-  15 minutes, 34.3 million pages swapped out and 32.5 million in, none
-  different, no report.
+- Swap thrash under KASAN, lockdep, UBSAN and DEBUG_ATOMIC_SLEEP, 2
+  boots, preempt=full and lazy, 45 minutes each: 98.6 million pages
+  swapped out and 98.1 million in, 145 million compared, none different,
+  no report.

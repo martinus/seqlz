@@ -1,7 +1,7 @@
 lib: add the seqlz compression library
 
 CHANGELOG: Martin writes it. Problem, change, measured result; short.
-Facts for it, 1 January 2027:
+Facts for it, 2 January 2027:
 
 - Problem: zram stores single 4 KiB pages. lz4 is fast but keeps 36.5% of
   their size, zstd level 3 keeps 25.3% and takes twice lz4's time.

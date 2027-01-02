@@ -1,7 +1,7 @@
 lib/seqlz: add KUnit tests
 
 CHANGELOG: Martin writes it. Problem, change, measured result; short.
-Facts for it, 1 January 2027:
+Facts for it, 2 January 2027:
 
 - Change: 11 tests. The tables against the SHA-256 of the specification
   and the codes made again from the lengths, the specification's example,
@@ -9,5 +9,5 @@ Facts for it, 1 January 2027:
   each.
 - The test depends on SEQLZ and does not select it, as
   Documentation/dev-tools/kunit/style.rst asks for.
-- Result: they pass in UML with KASAN and UBSAN. On arm64 with 64 KiB
-  pages they did before the last change of the format, run them again.
+- Result: they pass in UML with KASAN and UBSAN, and on arm64 with 64 KiB
+  pages.
