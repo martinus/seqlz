@@ -50,7 +50,8 @@ static void seqlz_test_tables(struct kunit *test)
 		     sizeof(seqlz_default_lengths.token), sha256_tok);
 	check_sha256(test, seqlz_default_lengths.value,
 		     sizeof(seqlz_default_lengths.value), sha256_val);
-	check_sha256(test, seqlz_default_lengths.lit, sizeof(seqlz_default_lengths.lit), sha256_lit);
+	check_sha256(test, seqlz_default_lengths.lit,
+		     sizeof(seqlz_default_lengths.lit), sha256_lit);
 	/* the encoder's bound of 31 bits for a token and its offset */
 	KUNIT_EXPECT_GT(test, seqlz_default_lengths.token[SEQLZ_ESCAPE], 0);
 	KUNIT_EXPECT_LE(test, seqlz_default_lengths.token[SEQLZ_ESCAPE],
@@ -858,7 +859,7 @@ static void seqlz_test_invalid(struct kunit *test)
 {
 	static const unsigned int lls[] = { 2, SEQLZ_LL_CAP + 1 };
 	struct maker *m = get_maker(test);
-	unsigned int len, ll, v, k;
+	unsigned int len, ll, ml, v, k;
 	struct bufs b;
 	struct bits w;
 
@@ -913,8 +914,8 @@ static void seqlz_test_invalid(struct kunit *test)
 	 */
 	for (v = SEQLZ_BLOCK_SIZE; v < 1U << SEQLZ_MAX_BLOCK_BITS;
 	     v = is_power_of_2(v) ? 2 * v - 1 : v + 1) {
-		len = match_then_literals(
-			m, b.c, SEQLZ_MIN_MATCH + SEQLZ_ML_CAP + v, 0, &w);
+		ml = SEQLZ_MIN_MATCH + SEQLZ_ML_CAP + v;
+		len = match_then_literals(m, b.c, ml, 0, &w);
 		expect_invalid(&b, b.c, len);
 		len = literals_only(b.c, 100);
 		w = (struct bits){ .p = b.c + len };

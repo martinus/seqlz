@@ -11,8 +11,8 @@ Facts for it, 1 January 2027:
   tables, picked per block, in 8 streams side by side, where that saves at
   least 1/16 of them and 35 bytes. Where it saves more, their exclusive or
   with an earlier byte of the block is coded instead.
-- The format is the same for blocks of 16 KiB, with the same tables. The code
-  does 4 KiB only.
+- The format is the same for blocks of 16 KiB, with the same tables. The
+  code does 4 KiB only.
 - The tables are generated when the kernel is built, from the code lengths
   in seqlz_lengths.h, which scripts/gen-seqlz-lengths.py writes from the
   counts.
