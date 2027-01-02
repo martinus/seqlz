@@ -8,7 +8,7 @@
  *
  * Writes <out>/<page>-wide.png (1200 px) and <page>-phone.png (390 px) and exits with 1 if a script fails or a
  * page or an animation scrolls sideways at 360, 412, 800 or 1200 px. --step shows each animation at that step
- * instead of its last one.
+ * instead of its first one, counted from 0; a number beyond the end is the last step.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
