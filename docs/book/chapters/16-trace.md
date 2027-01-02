@@ -402,7 +402,7 @@ there, right behind the last stream, and turns it around while doing so. The pag
     <text x="{{ch16.fig.c.m6}}" y="64" text-anchor="middle">s5</text>
     <text x="{{ch16.fig.c.m7}}" y="64" text-anchor="middle">s6</text>
     <text x="{{ch16.fig.c.m8}}" y="64" text-anchor="middle">s7</text>
-    <text x="{{ch16.fig.c.m9}}" y="58" text-anchor="middle" class="on-fill">bitstream of the sequences</text>
+    <text x="{{ch16.fig.c.m9}}" y="58" text-anchor="middle" class="on-fill">the sequences</text>
     <text x="{{ch16.fig.c.m9}}" y="72" text-anchor="middle" class="on-fill">{{ch16.bytes}} bytes, MSB first</text>
     <text x="{{ch16.fig.c.lits_mid}}" y="30" text-anchor="middle">8 literal streams, {{ch16.lt.bytes}} bytes, table {{ch16.lt.set}}</text>
     <text x="20" y="96" text-anchor="middle" class="halo">0</text>
