@@ -24,14 +24,14 @@ paths:
   (`src/.clang-format-ignore`), never clang-format or hand-edit. Written by
   `tools/kernel-port/gen-seqlz-lengths.py` from `bench/seqlz_counts.txt` (command in the
   file's head); `tools/seqlz-ref/check.sh` fails if it differs from its output.
-- The format is for blocks of 4 and 16 KiB since 2 Jan 2027, one table set; `src/` and the clean-room code do 4 KiB, the reference
-  decoders both (`seqlz_ref_init(.., block_bits)`, `seqlz_ref.py --block-bits 14`). `format.md` has an example of each size.
+- The format is for blocks of 4 and 16 KiB since 2 Jan 2027, one table set; `src/` does 4 KiB, the reference decoders
+  (`seqlz_ref_init(.., block_bits)`, `seqlz_ref.py --block-bits 14`) and the clean-room code (argument `p`) both. `format.md` has an example of each size.
 - Retrain: `tools/retrain-tables.py --train <Release build> --corpus <base> --name <name>` (counts,
   lit lines in committed order, `seqlz_lengths.h`, SHA-256 rows of format.md):
-  `~/seqlz-corpus/phone-dump/train-mix`, name `train-mix-1012`, 2 min on 16 threads; then `--counts`. It also writes the clean-room decoders' tables, which
+  `~/seqlz-corpus/phone-dump/train-mix`, name `train-mix-1012`, 2 min on 16 threads; then `--counts`. It also writes the clean-room code's tables, which
   `seqlz_test` and the fuzzers compare with. Then by hand: format.md's two examples (`tools/format-check/claims.py`
-  prints the bytes they have to have), its Status and its pages per literal table, the codes in `claims.py` (C24, C67 to C72, N5), the examples' bytes in `test/seqlz_blocks.h` and the
-  clean-room code's tests (`D/tests/test_decode.c`, `R/tests.c`, `W/cr-check.c`, which nothing runs by itself), the explored-designs entry. Not the book.
+  prints the bytes they have to have), its Status and its pages per literal table, the codes in `claims.py` (C26, C29, C73 to C84), the examples' bytes in `test/seqlz_blocks.h` and the
+  clean-room code's tests (`D/tests/test.c`, `R/tests/test.c`, `W/cr-test.c`, which nothing runs by itself), the explored-designs entry. Not the book.
 - `docs/format.md` is also the kernel's `Documentation/staging/seqlz.rst` via
   `tools/kernel-port/format_rst.py`. HTML comments mark repo-only and kernel-only parts. The converter
   fails on unknown Markdown: block quotes, repo links outside such a mark, `|` or a word ending in `_`

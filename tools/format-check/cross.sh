@@ -29,8 +29,10 @@ name=$1
 shift
 tools/gen-tables/gen-tables.sh "$OUT/tables-$name.c" >/dev/null
 gcc "$@" -std=c11 -O2 -Dcr_decode=cr_decode_d -c tools/format-check/cleanroom/D/src/cr_decode.c -o "$OUT/d-$name.o"
-gcc "$@" -std=c11 -O2 -Dcr_decode=cr_decode_r -c tools/format-check/cleanroom/R/seqlz.c -o "$OUT/r-$name.o"
-gcc "$@" -std=gnu11 -O2 -Isrc -Ifuzz -Itools/seqlz-ref -o "$OUT/all-decoders-$name" tools/format-check/all_decoders.c \
+gcc "$@" -std=c11 -O2 -Dcr_decode=cr_decode_r -c tools/format-check/cleanroom/R/cr_decode.c -o "$OUT/r-$name.o"
+gcc "$@" -std=c11 -O2 -c tools/format-check/cleanroom/W/cr_write.c -o "$OUT/w-$name.o"
+gcc "$@" -std=gnu11 -O2 -Isrc -Ifuzz -Itools/seqlz-ref -Itools/format-check/cleanroom/W -o "$OUT/all-decoders-$name" \
+    tools/format-check/all_decoders.c "$OUT/w-$name.o" \
     tools/seqlz-ref/seqlz_ref.c src/seqlz_*.c "$OUT/tables-$name.c" "$OUT/d-$name.o" "$OUT/r-$name.o"'
 # tests <name> <compiler flags>...: $OUT/tests-<name>, the two test files of seqlz_test that hold the decoders
 # against each other, with what build made; $DOCTEST is doctest's source dir
@@ -49,7 +51,7 @@ doctest=()
 status=0
 echo "== 32-bit x86"
 (cd "$repo" && OUT=$out HOSTCC=gcc bash -c "$build" build m32 -m32)
-(cd "$out" && ./all-decoders-m32 "${pages[@]}") | tail -1 || status=1
+(cd "$out" && ./all-decoders-m32 -w 300 "${pages[@]}") | tail -1 || status=1
 if [[ -n ${DOCTEST_SRC:-} ]]; then
     (cd "$repo" && OUT=$out DOCTEST=$(realpath "$DOCTEST_SRC") bash -c "$tests" tests m32 -m32)
     "$out/tests-m32" | grep -E '^\[doctest\] (test cases|assertions)' || status=1
@@ -58,7 +60,7 @@ echo "== s390x, big endian"
 podman run --rm --platform linux/s390x -v "$repo:/w:ro" -v "$out:/out" -w /w -e OUT=/out -e HOSTCC=gcc \
     docker.io/library/gcc:14 bash -c "$build" build s390x
 podman run --rm --platform linux/s390x -v "$out:/out" -w /out docker.io/library/gcc:14 \
-    ./all-decoders-s390x "${pages[@]}" | tail -1 || status=1
+    ./all-decoders-s390x -w 50 "${pages[@]}" | tail -1 || status=1
 if [[ -n ${DOCTEST_SRC:-} ]]; then
     podman run --rm --platform linux/s390x -v "$repo:/w:ro" -v "$out:/out" "${doctest[@]}" -w /w -e OUT=/out \
         docker.io/library/gcc:14 bash -c "$tests" tests s390x

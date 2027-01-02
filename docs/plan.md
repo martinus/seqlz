@@ -713,7 +713,7 @@ This phase exists because of §2.2: everything Biggers asked for, before the fir
   size (§3.5).
 - **[The format](format.md)**, byte-exact, and two deliberately slow reference decoders written from
   it alone, in `tools/seqlz-ref/`, which the fast decoder is tested against. Two more decoders, written
-  in a clean room from the spec alone, decode 25 billion inputs the same as `src/`
+  in a clean room from the spec alone, decode 4.6 billion inputs the same as `src/`
   ([format-check-results.md](format-check-results.md)).
 - Fuzzing of the decoder on any input, of the roundtrip, and of the decoder against the reference
   decoder, with ASan, UBSan and MSan, in CI and once a day with ClusterFuzzLite since 9th October 2026.

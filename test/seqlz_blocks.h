@@ -23,8 +23,8 @@ extern "C" {
 
 // the clean-room decoders D and R, whose cr_decode() CMake renames
 extern "C" {
-int cr_decode_d(unsigned char const* src, std::size_t len, unsigned char* out);
-int cr_decode_r(unsigned char const* src, std::size_t len, unsigned char* out);
+int cr_decode_d(unsigned char const* src, std::size_t len, unsigned char* out, unsigned int p);
+int cr_decode_r(unsigned char const* src, std::size_t len, unsigned char* out, unsigned int p);
 }
 
 using octets = std::vector<unsigned char>;
@@ -222,31 +222,35 @@ inline octets cut(octets const& c, std::size_t len) {
 
 // Every decoder on c, each from an allocation of exactly its size: seqlz_decompress(), seqlz_ref_decode(), and
 // the clean-room D and R. They must say the same, and for a valid block decode it to the same page. Returns
-// that page, empty if they call c invalid.
+// that page, empty if they call c invalid. With r for blocks of 16 KiB all but seqlz_decompress(), which does
+// 4 KiB only.
 inline octets decode_all(seqlz_ref const& r, octets const& c) {
     auto in = std::make_unique<unsigned char[]>(c.empty() ? 1 : c.size());
     std::copy(c.begin(), c.end(), in.get());
     auto out = std::array<octets, 4>{};
     // other bytes in each before, so that one that no decoder writes shows
     for (std::size_t k = 0; k < out.size(); ++k) {
-        out[k].assign(SEQLZ_BLOCK_SIZE, static_cast<unsigned char>(0x11 * (k + 1)));
+        out[k].assign(std::size_t{1} << r.block_bits, static_cast<unsigned char>(0x11 * (k + 1)));
     }
     auto scratch = octets(SEQLZ_MEM_DECOMPRESS);
     auto const ref = seqlz_ref_decode(&r, in.get(), c.size(), out[1].data());
     CHECK((ref == 0 || ref == -1));
-    auto const said = std::array<bool, 4>{
-        seqlz_decompress(in.get(), static_cast<unsigned int>(c.size()), out[0].data(), scratch.data()) == 0,
-        ref == 0,
-        cr_decode_d(in.get(), c.size(), out[2].data()) == 0,
-        cr_decode_r(in.get(), c.size(), out[3].data()) == 0};
-    for (std::size_t k = 1; k < said.size(); ++k) {
+    auto said = std::array<bool, 4>{};
+    auto const first = r.block_bits == SEQLZ_BLOCK_BITS ? std::size_t{0} : std::size_t{1};
+    if (first == 0) {
+        said[0] = seqlz_decompress(in.get(), static_cast<unsigned int>(c.size()), out[0].data(), scratch.data()) == 0;
+    }
+    said[1] = ref == 0;
+    said[2] = cr_decode_d(in.get(), c.size(), out[2].data(), r.block_bits) == 0;
+    said[3] = cr_decode_r(in.get(), c.size(), out[3].data(), r.block_bits) == 0;
+    for (std::size_t k = first + 1; k < said.size(); ++k) {
         CAPTURE(k);
-        CHECK(said[k] == said[0]);
-        if (said[k] && said[0]) {
-            CHECK(out[k] == out[0]);
+        CHECK(said[k] == said[first]);
+        if (said[k] && said[first]) {
+            CHECK(out[k] == out[first]);
         }
     }
-    return said[0] ? out[0] : octets{};
+    return said[first] ? out[first] : octets{};
 }
 
 // Whether decode_all() calls c valid, and if page is given, that its page is *page.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
-"""writer_items.py <dir>...: step 5 of docs/format-check.md, how often the blocks <k>.z in the dirs, which
-W's cr-gen writes, have each item of step 5's list. Each block is parsed as tools/seqlz-ref/seqlz_ref.py
+"""writer_items.py [--block-bits 14] <dir>...: step 5 of docs/format-check.md, how often the blocks <k>.z in the dirs, which
+W's cr-gen writes for blocks of 4 KiB, or 16 KiB, have each item of step 5's list. Each block is parsed as tools/seqlz-ref/seqlz_ref.py
 parses it, with what an item needs counted on the way. Prints each item with its count and marks those
 below 100; for the tokens, how many of the 3072 were sent with their own code and escaped. Exits 1 if
 an item is below 100 or a token is missing."""
 
+import argparse
 import collections
 import multiprocessing
 import sys
@@ -15,12 +16,18 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
 
 import seqlz_ref
-from seqlz_ref import OFFSET_SCALE, Bits, P, offset_bits
+from seqlz_ref import OFFSET_SCALE, Bits, offset_bits
 
 TABLES = seqlz_ref.load_tables()
-OFFSET_BITS = offset_bits(P)
 TOK_LENGTHS = seqlz_ref.load_lengths()["TOK"]
+ap = argparse.ArgumentParser(description=__doc__)
+ap.add_argument("--block-bits", type=int, choices=(12, 14), default=12)
+ap.add_argument("dirs", nargs="+")
+ARGS = ap.parse_args()
+P = ARGS.block_bits
+OFFSET_BITS = offset_bits(P)
 BLOCK = 1 << P
+W_MAX = (BLOCK * 10 // 64).bit_length()
 # the smallest and largest offset of each class with bits that a block allows: offset 0 is invalid, and
 # a match of 4 bytes needs them after it
 OFFSET_RANGE = {1: (2, 2), 2: (1, 255), 3: (1, BLOCK - 4), 4: (8, 248), 5: (8, 2040)}
@@ -30,7 +37,7 @@ LL_MAX, ML_MAX = BLOCK - 4 - 15, BLOCK - 1 - 35
 
 def edges(largest):
     """the smallest and largest value of each range of a length value, symbol 16 on"""
-    return {v for b in range(4, 12) for v in (1 << b, min((1 << (b + 1)) - 1, largest)) if v <= largest}
+    return {v for b in range(4, 14) for v in (1 << b, min((1 << (b + 1)) - 1, largest)) if v <= largest}
 
 
 def items(block):
@@ -159,7 +166,7 @@ def items(block):
 def main():
     total = collections.Counter()
     tokens = (set(), set())
-    files = sorted(f for d in sys.argv[1:] for f in Path(d).glob("*.z"))
+    files = sorted(f for d in ARGS.dirs for f in Path(d).glob("*.z"))
     with multiprocessing.get_context("fork").Pool() as pool:
         for c, t in pool.imap_unordered(items, (f.read_bytes() for f in files), chunksize=64):
             total.update(c)
@@ -170,7 +177,7 @@ def main():
         + ["layout: raw literals", "layout: coded literals", "layout: e 0", "layout: e 1",
            "layout: streams with no literal"]
         + [f"layout: table {k}" for k in range(8)]
-        + [f"layout: w {w}" for w in range(2, 11)]
+        + [f"layout: w {w}" for w in range(2, W_MAX + 1)]
         + [f"layout: a stream ends at bit {k} of its last byte" for k in range(1, 9)]
         + [f"ll: {v}" for v in (0, 14, 15, 16)]
         + [f"ll: an edge of a range, {15 + v}" for v in sorted(edges(LL_MAX))]

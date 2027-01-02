@@ -31,6 +31,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools" / "seqlz-ref"))
+sys.path.insert(0, str(REPO / "tools" / "kernel-port"))
+import format_rst  # noqa: E402
 from seqlz_ref import parse_lengths  # noqa: E402
 
 GEN = "tools/kernel-port/gen-seqlz-lengths.py"
@@ -88,29 +90,34 @@ def table_hashes():
 
 
 def cleanroom_tables():
-    """the clean-room code's table headers again, each by the generator its agent wrote, which checks the SHA-256"""
+    """the clean-room code's tables again: D's and R's by the generator its agent wrote, which checks the SHA-256
+    against format.md and its kernel copy, W's, which has none, written here as its agent wrote it"""
+    tables = table_bytes()
     with tempfile.TemporaryDirectory() as d:
         room = Path(d)
         (room / "tables").mkdir()
-        for key, v in table_bytes().items():
+        for key, v in tables.items():
             (room / "tables" / f"{key}.bin").write_bytes(v)
-        gens = [CLEANROOM / f for f in ("D/tools/gen_tables.py", "R/gen_tables.py", "W/mktables.c")]
-        for path in gens:
-            text = path.read_text()
-            for key, h in table_hashes().items():
-                text, n = re.subn(rf'("{key}"[^\n]*?")[0-9a-f]{{64}}"', rf'\g<1>{h}"', text)
-                if n != 1:
-                    raise SystemExit(f"{path} has {n} hashes of {key}, 1 expected")
-            path.write_text(text)
 
         def run(*cmd):
             subprocess.run([str(c) for c in cmd], cwd=room, check=True, stdout=subprocess.DEVNULL)
 
-        run(sys.executable, gens[0], "tables", CLEANROOM / "D" / "src" / "cr_tables.h")
-        run(sys.executable, gens[1])
+        src = CLEANROOM / "D" / "src"
+        run(sys.executable, CLEANROOM / "D" / "tools" / "gen_tables.py", REPO / "docs" / "format.md", "tables",
+            src / "decode_tables.h", CLEANROOM / "D" / "tests" / "lengths.h")
+        (room / "seqlz.rst").write_text(format_rst.convert((REPO / "docs" / "format.md").read_text()))
+        (room / "gen_tables.py").write_text((CLEANROOM / "R" / "gen_tables.py").read_text())
+        run(sys.executable, "gen_tables.py")
         (CLEANROOM / "R" / "seqlz_tables.h").write_text((room / "seqlz_tables.h").read_text())
-        run("cc", "-std=c11", "-O2", "-o", "mktables", gens[2])
-        run("./mktables", "tables", CLEANROOM / "W" / "cr_tables.h")
+
+    path = CLEANROOM / "W" / "cr_tables.h"
+    text = path.read_text()
+    for key, v in tables.items():
+        rows = "".join("    " + ",".join(map(str, v[i : i + 32])) + ",\n" for i in range(0, len(v), 32))
+        text, n = re.subn(rf"(CR_{key}\[)\d+(\] = \{{\n)[^}}]*", lambda m: f"{m[1]}{len(v)}{m[2]}{rows}", text)
+        if n != 1:
+            raise SystemExit(f"{path} has {n} tables of {key}, 1 expected")
+    path.write_text(text)
 
 
 def main():

@@ -1,258 +1,235 @@
-/* Decoder of the seqlz format for blocks of 4 KiB, written from format.md alone. */
+/* Decoder for the format in format.md; the names are the ones used there. */
 #include "cr_decode.h"
-#include "cr_tables.h"
 
 #include <stdint.h>
 #include <string.h>
 
-#define P 12
-#define BLOCK CR_BLOCK
-#define LEN_SYMBOLS 26
+#include "decode_tables.h"
+
+#define MAX_BLOCK 16384
 #define ESCAPE 3072
 
-/* ---- prefix codes ------------------------------------------------------------------------- */
-
-/* A decode table for a complete prefix code whose longest code has `maxlen` bits: indexed by the
- * next `maxlen` bits, it gives the symbol whose code they start with and that code's length. */
+/* A bitstream, most significant bit first. Past its end it reads as zeros and pos goes on counting, so
+ * "a bit past the end was needed" is pos > end. Both count bits. */
 typedef struct {
-    uint16_t sym;
-    uint8_t len;
-} entry;
+    const unsigned char *p;
+    size_t size;
+    uint64_t pos, end;
+} bits_t;
 
-/* Builds the canonical code of format.md "Prefix codes" from the lengths and fills `lut`
- * (1 << maxlen entries). The lengths must be complete and at most maxlen. */
-static void build_lut(const unsigned char *lens, unsigned nsym, unsigned maxlen, entry *lut)
+static bits_t bits_init(const unsigned char *p, size_t size)
 {
-    unsigned count[16] = {0}, first[16] = {0};
-    for (unsigned i = 0; i < nsym; i++)
-        count[lens[i]]++;
-    count[0] = 0;
-    first[1] = 0;
-    for (unsigned l = 2; l <= maxlen; l++)
-        first[l] = (first[l - 1] + count[l - 1]) * 2;
-    for (unsigned i = 0; i < nsym; i++) {
-        unsigned l = lens[i];
-        if (!l)
-            continue;
-        unsigned code = first[l]++;
-        unsigned lo = code << (maxlen - l), n = 1u << (maxlen - l);
-        for (unsigned k = 0; k < n; k++) {
-            lut[lo + k].sym = (uint16_t)i;
-            lut[lo + k].len = (uint8_t)l;
-        }
+    bits_t b = {p, size, 0, (uint64_t)size * 8};
+    return b;
+}
+
+/* The bits from pos on, left aligned; at least the top 57 are right. */
+static inline uint64_t peek(const bits_t *b)
+{
+    uint64_t at = b->pos >> 3, v = 0;
+    size_t left = at < b->size ? b->size - (size_t)at : 0;
+
+    if (left >= 8) {
+        unsigned char q[8]; /* one load, where a sanitizer would check 8 */
+        memcpy(q, b->p + at, 8);
+        v = (uint64_t)q[0] << 56 | (uint64_t)q[1] << 48 | (uint64_t)q[2] << 40 | (uint64_t)q[3] << 32 |
+            (uint64_t)q[4] << 24 | (uint64_t)q[5] << 16 | (uint64_t)q[6] << 8 | (uint64_t)q[7];
+    } else {
+        for (size_t i = 0; i < left; i++)
+            v |= (uint64_t)b->p[at + i] << (56 - 8 * i);
     }
+    return v << (b->pos & 7);
 }
 
-#define TOK_BITS 11
-#define VAL_BITS 8
-#define LIT_BITS 10
-
-static entry lut_tok[1 << TOK_BITS];
-static entry lut_val[1 << VAL_BITS];
-static entry lut_lit[8][1 << LIT_BITS];
-static int initialized;
-
-static void init_tables(void)
+/* The top n bits of *v, which are taken off it; n may be 0. */
+static inline uint32_t take(bits_t *b, uint64_t *v, unsigned n)
 {
-    build_lut(cr_len_TOK, 3073, TOK_BITS, lut_tok);
-    build_lut(cr_len_VAL, LEN_SYMBOLS, VAL_BITS, lut_val);
-    for (int i = 0; i < 8; i++)
-        build_lut(cr_len_LIT + 256 * i, 256, LIT_BITS, lut_lit[i]);
-    initialized = 1;
+    uint32_t x = (uint32_t)(*v >> 1 >> (63 - n));
+
+    *v <<= n;
+    b->pos += n;
+    return x;
 }
 
-/* ---- bit reader, most significant bit first, zeros past the end ---------------------------- */
-
-typedef struct {
-    const unsigned char *p; /* first byte */
-    size_t n;               /* bytes that may be read */
-    size_t pos;             /* bits used so far; may go past 8 * n, then the bits used were zeros */
-} bits;
-
-static inline unsigned byte_at(const bits *b, size_t i) { return i < b->n ? b->p[i] : 0; }
-
-/* The next k bits (k <= 16) as a number, without using them. */
-static inline unsigned peek(const bits *b, unsigned k)
+static inline uint32_t symbol(bits_t *b, uint64_t *v, const uint16_t *table, unsigned bits)
 {
-    size_t i = b->pos >> 3;
-    uint32_t v = ((uint32_t)byte_at(b, i) << 16) | ((uint32_t)byte_at(b, i + 1) << 8) |
-                 (uint32_t)byte_at(b, i + 2);
-    v = (v << (b->pos & 7)) & 0xffffffu;
-    return k ? (unsigned)(v >> (24 - k)) : 0;
+    uint16_t entry = table[*v >> (64 - bits)];
+
+    take(b, v, entry & 15);
+    return entry >> 4;
 }
 
-static inline unsigned readbits(bits *b, unsigned k)
+/* value(): at most 8 + 13 bits */
+static uint32_t length_value(bits_t *b)
 {
-    unsigned v = peek(b, k);
-    b->pos += k;
-    return v;
-}
+    uint64_t v = peek(b);
+    uint32_t s = symbol(b, &v, VAL_DEC, VAL_BITS);
 
-static inline unsigned symbol(bits *b, const entry *lut, unsigned maxlen)
-{
-    const entry *e = &lut[peek(b, maxlen)];
-    b->pos += e->len;
-    return e->sym;
-}
-
-static inline unsigned value(bits *b)
-{
-    unsigned s = symbol(b, lut_val, VAL_BITS);
     if (s < 16)
         return s;
-    unsigned k = s - 12;
-    return (1u << k) + readbits(b, k);
+    return (1u << (s - 12)) + take(b, &v, s - 12);
 }
 
-/* After using b->pos bits of a region of b->n bytes: it must end in the region's last byte, and the
- * bits after it in that byte must be 0. Returns 0 if so. */
-static int check_end(const bits *b)
+/* No bit past the end was needed, and fewer than 8 bits are left, all 0. */
+static int ends_right(const bits_t *b)
 {
-    size_t total = 8 * b->n;
-    if (b->pos > total)
-        return -1;
-    size_t rest = total - b->pos;
-    if (rest >= 8)
-        return -1;
-    if (rest && (b->p[b->n - 1] & ((1u << rest) - 1)))
-        return -1;
-    return 0;
+    if (b->pos > b->end || b->end - b->pos >= 8)
+        return 0;
+    return b->pos == b->end || (unsigned char)(b->p[b->size - 1] << (b->pos & 7)) == 0;
 }
 
-/* ---- the block ------------------------------------------------------------------------------ */
-
-/* copy(k) of format.md "Decoding": appends lits[*used .. *used + k) to out at *o, as they are or,
- * with e = 1, as deltas to the byte x before (format.md "Literals as deltas"). */
-static void copy_lits(unsigned char *out, size_t *o, const unsigned char *lits, size_t *used,
-                      size_t k, unsigned e, unsigned last)
+/* Decodes the n coded literals into lits. Returns the offset of B in src, 0 if the block is invalid. */
+static size_t decode_literals(const unsigned char *src, size_t len, size_t n, unsigned char *lits)
 {
-    size_t p = *o;
-    if (!e) {
-        memcpy(out + p, lits + *used, k);
-    } else {
-        size_t q = p, x = last % 8 == 0 ? last : 8;
-        for (size_t i = 0; i < k; i++, p++)
-            out[p] = (unsigned char)(lits[*used + i] ^ (q < 8 && p < q + 16 ? 0 : out[p - x]));
+    size_t m = ((n + 7) / 8 * 10 + 7) / 8, start;
+    unsigned w = 0;
+    const uint16_t *table;
+
+    if (len < 17 || src[2] > 15)
+        return 0;
+    table = LIT_DEC + ((size_t)(src[2] & 7) << LIT_BITS);
+    while (((size_t)1 << w) <= m)
+        w++;
+
+    start = 3 + w; /* at most 15 */
+    for (unsigned j = 0; j < 8; j++) {
+        /* w is at most 12, so s[j] is in at most 3 bytes; they are in the 17 that were checked */
+        unsigned at = j * w;
+        const unsigned char *q = src + 3 + at / 8;
+        uint32_t s = ((q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16) >> (at & 7)) & ((1u << w) - 1);
+        bits_t b;
+        size_t i = j;
+
+        if (s > len - start)
+            return 0;
+        b = bits_init(src + start, s);
+        while (i < n) {
+            uint64_t v = peek(&b);
+            /* 5 codes of at most 10 bits fit the 57 */
+            for (int k = 0; k < 5 && i < n; k++, i += 8)
+                lits[i] = (unsigned char)symbol(&b, &v, table, LIT_BITS);
+        }
+        /* a stream without literals has to be empty, ends_right() accepts only that: 0 bits needed, and
+         * fewer than 8 left */
+        if (!ends_right(&b))
+            return 0;
+        start += s;
     }
-    *o += k;
-    *used += k;
+    return start;
 }
 
-int cr_decode(const unsigned char *src, size_t len, unsigned char *out)
+/* Undoes the deltas of the ll literals that copy() writes at q. */
+static void copy_deltas(unsigned char *out, size_t q, const unsigned char *lits, size_t ll, size_t last)
 {
-    unsigned char lits_coded[BLOCK];
+    size_t x = last % 8 == 0 ? last : 8;
+    size_t i = 0;
+
+    if (q < 8) {
+        i = ll < 16 ? ll : 16;
+        memcpy(out + q, lits, i);
+    }
+    /* here q + i >= x: x is 8, or last, which is at most q */
+    for (; i < ll; i++)
+        out[q + i] = lits[i] ^ out[q + i - x];
+}
+
+/* Appends ml bytes from off back. The source may overlap what is written: what is there repeats with
+ * period off, so each round can copy all that was written since the start of the source. */
+static void copy_match(unsigned char *out, size_t q, size_t off, size_t ml)
+{
+    const unsigned char *from = out + q - off;
+
+    if (ml < 16) { /* most matches, not worth a call */
+        for (size_t i = 0; i < ml; i++)
+            out[q + i] = from[i];
+        return;
+    }
+    while (ml > off) {
+        memcpy(out + q, from, off);
+        q += off;
+        ml -= off;
+        off *= 2;
+    }
+    memcpy(out + q, from, ml);
+}
+
+int cr_decode(const unsigned char *src, size_t len, unsigned char *out, unsigned int p)
+{
+    /* offset bits and the shift from them to the offset, by class; class 3 has p bits */
+    const unsigned char off_bits[6] = {0, 1, 8, (unsigned char)p, 5, 8};
+    static const unsigned char off_shift[6] = {0, 1, 0, 0, 3, 3};
+    unsigned char decoded[MAX_BLOCK];
     const unsigned char *lits;
-    size_t bstart;
-    unsigned e = 0;
+    size_t block, n, start, q = 0, last = 1;
+    int deltas = 0;
+    bits_t b;
 
-    if (!initialized)
-        init_tables();
-
-    if (len < 2)
+    if ((p != 12 && p != 14) || len < 2)
         return -1;
-    unsigned h = (unsigned)src[0] | ((unsigned)src[1] << 8);
-    unsigned n = h & 0x7fff;
-    if (n > BLOCK)
+    block = (size_t)1 << p;
+    n = src[0] | (size_t)(src[1] & 0x7f) << 8;
+    if (n > block)
         return -1;
-
-    if (!(h & 0x8000)) {
-        /* raw literals */
-        if (2 + (size_t)n > len)
+    if (src[1] & 0x80) {
+        start = decode_literals(src, len, n, decoded);
+        if (start == 0)
+            return -1;
+        lits = decoded;
+        deltas = src[2] >> 3;
+    } else {
+        if (n > len - 2)
             return -1;
         lits = src + 2;
-        bstart = 2 + (size_t)n;
-    } else {
-        /* coded literals */
-        if (len < 17)
-            return -1;
-        unsigned t = src[2];
-        if (t > 15)
-            return -1;
-        const entry *lut = lut_lit[t & 7];
-        e = t >> 3;
-        unsigned m = ((n + 7) / 8 * 10 + 7) / 8, w = 0; /* the largest size of a stream, and its bits */
-        while (1u << w <= m)
-            w++;
-
-        /* S: w bytes from 3, little endian; s[j] = (S >> (j * w)) & ((1 << w) - 1) */
-        size_t s[8];
-        for (unsigned j = 0; j < 8; j++) {
-            unsigned v = 0;
-            for (unsigned k = 0; k < w; k++) {
-                unsigned bit = j * w + k;
-                v |= ((src[3 + bit / 8] >> (bit % 8)) & 1u) << k;
-            }
-            s[j] = v;
-        }
-
-        size_t start = 3 + w;
-        size_t total = 0;
-        for (unsigned j = 0; j < 8; j++)
-            total += s[j];
-        if (start + total > len)
-            return -1;
-
-        for (unsigned j = 0; j < 8; j++) {
-            if (j >= n) {           /* a stream without literals */
-                if (s[j])
-                    return -1;
-                continue;
-            }
-            bits b = {src + start, s[j], 0};
-            for (unsigned i = j; i < n; i += 8)
-                lits_coded[i] = (unsigned char)symbol(&b, lut, LIT_BITS);
-            /* 8 * s[j] - 8 < bits <= 8 * s[j], and the bits after the last code are 0 */
-            if (s[j] == 0 || check_end(&b))
-                return -1;
-            start += s[j];
-        }
-        lits = lits_coded;
-        bstart = start;
+        start = 2 + n;
     }
+    b = bits_init(src + start, len - start);
 
-    /* the sequences */
-    bits b = {src + bstart, len - bstart, 0};
-    size_t used = 0, o = 0;
-    unsigned last = 1;
-
+    /* n is the number of literals left from here on, q is |out| */
     for (;;) {
-        if (n - used == BLOCK - o) {    /* the last sequence */
-            copy_lits(out, &o, lits, &used, n - used, e, last);
-            break;
-        }
-        unsigned token = symbol(&b, lut_tok, TOK_BITS);
-        if (token == ESCAPE) {
-            token = readbits(&b, 12);
-            if (token >= ESCAPE)
+        int is_last = n == block - q;
+        uint32_t token = 0;
+        size_t ll = n, ml, off = 0;
+
+        if (!is_last) {
+            /* at most 11 + 12 + 14 bits */
+            uint64_t v = peek(&b);
+            unsigned c;
+
+            token = symbol(&b, &v, TOK_DEC, TOK_BITS);
+            if (token == ESCAPE) {
+                token = take(&b, &v, 12);
+                if (token >= ESCAPE)
+                    return -1;
+            }
+            c = token >> 9;
+            off = take(&b, &v, off_bits[c]);
+            off = c == 0 ? last : off << off_shift[c];
+            ll = token & 15;
+            if (ll == 15)
+                ll += length_value(&b);
+            if (ll > n || ll > block - q)
                 return -1;
         }
-        size_t ll = token & 15;
-        unsigned mlf = (token >> 4) & 31, c = token >> 9;
-        unsigned off;
-        switch (c) {
-        case 0: off = last; break;
-        case 1: off = readbits(&b, 1) * 2; break;
-        case 2: off = readbits(&b, 8); break;
-        case 3: off = readbits(&b, P); break;
-        case 4: off = readbits(&b, 5) * 8; break;
-        default: off = readbits(&b, 8) * 8; break;
-        }
-        if (ll == 15)
-            ll = 15 + value(&b);
-        if (ll > n - used || ll > BLOCK - o)
-            return -1;
-        copy_lits(out, &o, lits, &used, ll, e, last);
-        size_t ml = mlf + 4;
-        if (mlf == 31)
-            ml = 35 + value(&b);
-        last = off;
-        if (off == 0 || off > o || ml > BLOCK - o)
-            return -1;
-        for (size_t k = 0; k < ml; k++, o++)
-            out[o] = out[o - off];
-        if (b.pos > 8 * b.n)
-            return -1;                  /* needed a bit past the end of B */
-    }
 
-    return check_end(&b);
+        if (ll == 0)
+            ; /* nothing to copy, many sequences */
+        else if (deltas)
+            copy_deltas(out, q, lits, ll, last);
+        else
+            memcpy(out + q, lits, ll);
+        lits += ll;
+        n -= ll;
+        q += ll;
+        if (is_last)
+            return ends_right(&b) ? 0 : -1;
+
+        ml = (token >> 4 & 31) + 4;
+        if (ml == 35)
+            ml += length_value(&b);
+        if (off == 0 || off > q || ml > block - q || b.pos > b.end)
+            return -1;
+        copy_match(out, q, off, ml);
+        q += ml;
+        last = off;
+    }
 }

@@ -1,0 +1,24 @@
+  Bash: cat /room/BRIEF.md; ls -la /room
+  Bash: cd /room; head -c 20000 format.md; ls -l tables; sha256sum tables/*; which gcc clang python3
+  Bash: cd /room; tail -c +20001 format.md
+  Bash: cd /room; python3 - <<'E' t=open('tables/TOK.bin','rb').read();v=open('tables/VAL.bin','rb').read();l=open('tables/LIT.bin','rb').read() for n,x in [('T',t),('V',v)]+[('L%d'%k,l[256*k:256*k+256]) for 
+  Bash: cd /room; mkdir -p src tests tools cat > QUESTIONS.md <<'E' # Questions about format.md Each entry is either **choice** (two readings, or the text does not say) or **slow** (right, but it took a secon
+  Bash: cd /room cat > tests/ref.h <<'E' /* The rules of format.md transcribed one by one, bit by bit and slow, sharing nothing with * src/cr_decode.c: codes are built here from the lengths. ref_init() first.
+  Bash: cd /room; sed -i '118s/for (; ml; ml--, k.q++)/for (; ml \&\& k.q < sizeof k.out; ml--, k.q++)/' tests/test.c; time make test 2>&1 | grep -v '^c' | tail -70
+  Bash: cd /room python3 - <<'E' p='tests/test.c'; s=open(p).read() s=s.replace(''' check("random valid block", VALID); ''',''' check("random valid block", k.coded && k.len < 17 ? INVALID : VALID); ''') a=s.i
+  Write: /room/tools/edit_once.py
+  Bash: cat > /room/Makefile <<'E' # make test: builds and runs all tests, without and with the sanitizers (clang). make fuzz: libFuzzer. CLANG = clang CFLAGS = -std=c11 -pedantic -Wall -Wextra -Werror -O2 -g
+  Bash: cat > /room/tools/edit_once.py <<'E' def sub(path, pairs): s = open(path).read() for a, b in pairs: assert s.count(a) == 1, a s = s.replace(a, b) open(path, 'w').write(s) sub('/room/src/cr_decode.c', 
+  Bash: cd /room (perf record -o /tmp/p.data build/test-msan speed >/dev/null 2>&1; perf report -i /tmp/p.data --stdio 2>/dev/null | grep -v '^#' | head -12; objdump -d build/test-msan --disassemble=cr_decode
+  Bash: cd /room mkdir -p /tmp/v/src /tmp/v/tests cp src/* /tmp/v/src/ cp tests/* /tmp/v/tests/ python3 - <<'E' p='/tmp/v/src/cr_decode.c' s=open(p).read() a=''' unsigned char q[8]; /* one load, where a sanit
+! Bash: cat /sys/fs/cgroup/cpu.max /proc/loadavg; ps aux --sort=-%cpu | head -5 cd /room time build/test-msan speed cat > /tmp/v/prof.c <<'E' #include <signal.h> #include <stdio.h> #include <string.h> #includ   <- path of the host: /proc
+  Bash: cd /room sed -i '1i #define _GNU_SOURCE' /tmp/v/prof.c python3 - <<'E' s=open('/tmp/v/prof.c').read() a=s.index(' src[0]=0; src[1]=0xc0'); b=s.index(' clock_t c=clock()') # all literals 0 with table 0
+! Bash: cd /room objdump -d -l --no-show-raw-insn --start-address=0x49fe80 --stop-address=0x4a0180 /tmp/v/prof | grep -vE '^$|^/|^[a-z_]+\(\):' | cut -c1-90 | head -190 | awk '{$1="";print}' | paste -sd';' |    <- path of the host: /proc
+  Bash: cat > /tmp/v/edit2.py <<'E' import re p='/room/tests/test.c'; s=open(p).read() def one(a,b): global s assert s.count(a)==1, a s=s.replace(a,b) # tokens out of lengths() into a group of their own one('
+  Bash: cat > /tmp/v/edit3.py <<'E' def sub(path, pairs): s = open(path).read() for a, b in pairs: assert s.count(a) == 1, a s = s.replace(a, b) open(path, 'w').write(s) sub('/room/tests/test.c', [ ('finish()
+  Bash: cd /room cat >> QUESTIONS.md <<'E' ## 5. choice: are the remaining literals allowed to exceed the remaining bytes? - Section: Decoding - Sentence: "if n - used == BLOCK - |out|: the last sequence" - R
+  Write: /tmp/v/q.md
+  Write: /tmp/v/asan_mut.py
+  Bash: cd /room cat /tmp/v/q.md >> QUESTIONS.md sed -i 's/^JOBS = 8$/JOBS = 14/' Makefile python3 /tmp/v/asan_mut.py & make test > /tmp/v/test.txt 2>&1 echo "test exit $?" wait grep -E 'FAILED|passed|mixed' 
+22 tool calls, 2 marked
+result: 23 turns, 19.2 min, 2.0207066000000005 USD

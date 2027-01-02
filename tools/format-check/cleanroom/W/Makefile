@@ -1,24 +1,17 @@
-CC ?= cc
-CFLAGS ?= -std=c11 -O2 -Wall -Wextra -pedantic
+CFLAGS = -std=c11 -O2 -Wall -Wextra -pedantic
 
-all: cr-gen cr-check
+all: cr-gen cr-test
 
-cr_tables.h: mktables tables/TOK.bin tables/VAL.bin tables/LIT.bin
-	./mktables tables cr_tables.h
+cr-gen: cr-gen.c cr_write.c cr_check.c cr_write.h cr_check.h cr_tables.h
+	$(CC) $(CFLAGS) -o $@ cr-gen.c cr_write.c cr_check.c
 
-mktables: mktables.c
-	$(CC) $(CFLAGS) -o $@ mktables.c
+cr-test: cr-test.c cr_write.c cr_check.c cr_write.h cr_check.h cr_tables.h
+	$(CC) $(CFLAGS) -o $@ cr-test.c cr_write.c cr_check.c
 
-cr.o: cr.c cr.h cr_tables.h
-	$(CC) $(CFLAGS) -c -o $@ cr.c
-
-cr-gen: cr-gen.c cr.o cr.h
-	$(CC) $(CFLAGS) -o $@ cr-gen.c cr.o
-
-cr-check: cr-check.c cr_tables.h
-	$(CC) $(CFLAGS) -o $@ cr-check.c
+test: cr-test
+	./cr-test
 
 clean:
-	rm -f mktables cr_tables.h cr.o cr-gen cr-check
+	rm -f cr-gen cr-test
 
-.PHONY: all clean
+.PHONY: all test clean

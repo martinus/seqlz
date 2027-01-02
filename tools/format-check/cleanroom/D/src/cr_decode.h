@@ -3,14 +3,9 @@
 
 #include <stddef.h>
 
-#define CR_BLOCK 4096
-
-/* Decodes one seqlz block of 4 KiB (format.md).
- * Returns 0 if src[0..len) is a valid compressed block; out then holds the CR_BLOCK bytes.
- * Returns -1 otherwise; out is then undefined.
- * Never reads outside src[0..len) nor writes outside out[0..CR_BLOCK).
- * Builds its fixed decode tables on the first call (not thread-safe on that first call;
- * call it once before using it from several threads). */
-int cr_decode(const unsigned char *src, size_t len, unsigned char *out);
+/* Decodes the compressed block src[0..len) into the 2^p bytes at out, p is 12 or 14.
+ * Returns 0 if the block is valid, else -1, and out is undefined then. Any other p gives -1.
+ * Reads only src[0..len), writes only out[0..2^p), for any input. Has no state, so it is thread safe. */
+int cr_decode(const unsigned char *src, size_t len, unsigned char *out, unsigned int p);
 
 #endif
