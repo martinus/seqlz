@@ -6,16 +6,13 @@ argument-hint: "[optional: a research question, e.g. \"how much of a page is poi
 
 # Research
 
-Engineering asks "is X better than Y". Research asks "where is the rest, and what explains it". On
-17 to 19 Oct 2026 a session asked for ideas and got variations of `docs/explored-designs.md`: every
-idea came from memory, none from the data. This skill is the order that avoids that.
+Engineering asks "is X better than Y". Research asks "where is the rest, and what explains it". Without
+this order the ideas come from memory and are variations of `docs/explored-designs.md`.
 
-**The result is knowledge, not a merged design**: bounds, explained gaps, surprises, falsified
-hypotheses, and directions ranked by evidence. A design only comes at the end, and only for a gap
-that a measurement showed.
+The result is knowledge, not a merged design: bounds, explained gaps, surprises, falsified hypotheses,
+and directions ranked by evidence. A design comes last, and only for a gap that a measurement showed.
 
-CLAUDE.md stays the rule book (corpus never committed or pasted, no benchmark while another runs,
-Martin's voice for public text). This file changes only the order of the work and what counts as
+CLAUDE.md and its rules stay in force. This file changes only the order of the work and what counts as
 done.
 
 ## Rules that differ from engineering
@@ -26,24 +23,17 @@ done.
   result outside the predicted range is a surprise (step 6), whatever it means for the codec.
 - **Generate before reading the past.** Step 3 runs before `docs/explored-designs.md` is read, so
   that the old designs do not set the search space. Step 4 then checks every idea against it; nothing
-  is proposed to Martin before that check (CLAUDE.md, Measuring).
+  is proposed to Martin before that check.
 - **Constraints off, then on.** Steps 2 and 3 ignore the kernel's rules (pure C, work memory, one
   format, upstream review, no zram change). Step 7 puts them back and says what survives and at
   what cost. Without this the search stays next to what exists.
 - **Sizes and ideal code lengths first, time last.** A size or a bit count is exact and costs
   seconds; a timing needs a quiet machine and a phone. Time a candidate only when its size result
   survived.
-- **Time a decoder the way zram calls it.** A userspace loop over a sample streams megabytes of
-  compressed pages; prefetch each page's compressed bytes first, as zram's glue does
-  (`bench_prefetch_page()`), and use the kernel's compile flags. On 19 Oct a loop without the
-  prefetch had seqlz's level 1 at 11.5 µs per page on the A55 instead of 7.35, and two rounds of research
-  chased a read gap that zram does not have.
-- **The swap cost decides** (`docs/swap-cost.md`): `bytes² × (read + write)`, 1% of the bytes = 2% of the time. The hull
-  below only shows where a new point lies between `lz4`, seqlz and `zstd`.
-- **Compare against the hull, not a neighbour.** A new point is judged against the line between
-  its two neighbours on the current hull (`seqlz-score`), not against one design. On 19 Oct a
-  per-page step choice was estimated 25 bytes per page below the line from step 4 to step 1, and
-  measured 6 to 44 bytes above the line from step 4 to step 2.
+- **Time a decoder the way zram calls it.** Prefetch each page's compressed bytes first, as zram's glue
+  does (`bench_prefetch_page()`), and use the kernel's compile flags. A loop without it showed a read
+  gap of 4 µs on the A55 that zram does not have.
+- **The swap cost decides** (`docs/swap-cost.md`): 1% of the bytes = 2% of the time.
 - **Kill fast.** An estimate that cannot reach a quarter of the gap it aims at ends the idea; write
   one line why and move on.
 
@@ -63,7 +53,7 @@ commands. Never page contents, only counts and sizes.
 
 Read `known-bounds.md` in this skill's directory first: what earlier sessions measured, with dates.
 
-On a sample (the ten 20 000-page samples of CLAUDE.md, Measuring; for file data
+On a sample (the ten samples of `.claude/rules/measuring.md`; for file data
 `~/seqlz-corpus/erofs-exp/`), per page:
 
 1. **Where the stored bytes go**: header, token codes, offset bits, length values, literals (coded and
@@ -96,22 +86,20 @@ survey): memory compression in hardware (BDI, FPC, BPC and newer), pointer and h
 entropy decoding on in-order cores without SIMD, structured-data LZ, recent zram/zswap work. Then
 the Catalog of `docs/explored-designs.md` (`grep -n -i` on the terms and the old names). Mark each
 hypothesis: **new**, **known elsewhere** (with the link), **tried here** (with the entry and why it
-failed: a reason can expire, e.g. a choice made at r = 0.34 before the phone's 0.73).
+failed: a reason can expire, e.g. one from before the swap cost).
 
 ### 5. Cheap tests
 
 The five hypotheses with the largest gap times plausibility, each an offline estimate of at most an
 hour: an ideal-cost model, an oracle (the best choice per page, known in hindsight), an upper bound.
 Prediction first. A tool goes into the scratchpad, reads pages, writes only numbers. Python with
-`-I` on corpus data. Long jobs per CLAUDE.md (setsid, kill by process group).
+`-I` on corpus data. Long jobs: CLAUDE.md, "Writing and git".
 
 ### 6. Surprises first
 
 Every result outside its prediction gets a line in the log and one follow-up question. A surprise
-outranks the next planned test. Examples of surprises that were worth a question: on 19 Oct a hash
-slot of an earlier page treated as empty compressed page 0 better than a cleared one; file blocks had
-three times the literals of swap pages; references chosen in one boot still saved half of their gain
-in the next; 32% of the pages of 4 Oct were copies of a page of 3 Oct.
+outranks the next planned test. Examples: a hash slot of an earlier page treated as empty compressed page
+0 better than a cleared one; file blocks had three times the literals of swap pages.
 
 ### 7. Constraints back on
 
@@ -125,7 +113,7 @@ To Martin, in this order: the gap table; what explains the largest gaps; surpris
 their evidence, estimated gain, cost and what decides them next; killed ideas with one line each.
 Numbers with what, on which data and hardware. State the log's path.
 
-Designs that were measured go into `docs/explored-designs/` per CLAUDE.md, in a docs commit on a
+Designs that were measured go into `docs/explored-designs/` in a docs commit on a
 branch when Martin asks for it; the log itself stays outside the repository.
 
 ## Starting questions

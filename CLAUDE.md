@@ -1,179 +1,120 @@
 # seqlz: agent instructions
 
-Read by agents only. Edits stay terse: the rule, plus one short reason where it is not obvious.
+Compression codec for Linux zram pages, target: upstream Linux. One format, one level. The name is
+`seqlz` everywhere: codec, repository (`martinus/seqlz`), binaries `seqlz-*`, options `SEQLZ_*`; the
+harness's C names are `bench_*`, because they wrap `lz4` and `zstd` too. Old entries say `quetschn`
+(the name until Oct 2026) and `seqlz-1` to `-3` or "level N" (levels until Jan 2027, tag
+`three-levels`; `seqlz-2` is what was kept).
 
-Where rules live: this file loads in every session. `.claude/rules/*.md` load when a file matching
-their `paths:` is read or edited: `kernel-copy.md` (`src/`, `tools/kernel-port/`),
-`format-and-tables.md`, `docs.md`, `book.md` (`src/`, `docs/book/`), `ci.md`. Task skills in
-`.claude/skills/`: `issues` ("do the issues"), `research` (bounds, gaps and surprises before
-designs), `kernel-patches` (the upstream series).
-A new rule goes into the narrowest of these that still loads when it is needed.
+## Read before you start
 
-Compression codec for Linux zram pages. Codec `seqlz`: one format, one level (three until 1 Jan 2027, tag `three-levels`: entries of
-explored-designs name them `seqlz-1` to `-3`, `seqlz-2` is what was kept). Target: upstream Linux. One name for everything: `seqlz`, the codec, the repository
-(`martinus/seqlz`), binaries `seqlz-*`, options `SEQLZ_*`; the harness's own C names, which wrap `lz4`
-and `zstd` too, `bench_*`. It was `quetschn` until 23 Oct 2026.
+The rules below do not load reliably by themselves: not in a worktree outside this checkout, not for
+`cd ... && sed`. Read the file once per context, before the first change or run of that kind:
+
+| Before | Read |
+| --- | --- |
+| changing `src/` or `tools/kernel-port/` | `.claude/rules/kernel-copy.md` |
+| changing the format, the trained tables or `docs/format.md` | `.claude/rules/format-and-tables.md` |
+| running a benchmark, the VM or a phone; recording a measured design | `.claude/rules/measuring.md` |
+| changing any other Markdown or a chart | `.claude/rules/docs.md` |
+| changing `docs/book/` | `.claude/rules/book.md` |
+| changing a CI workflow | `.claude/rules/ci.md` |
+| the first push or PR | `.claude/skills/issues/pr-loop.md` |
+| proposing a design | `docs/explored-designs.md` up to the Catalog, search the Catalog, then the entries it names |
+
+Skills: `issues` ("do the issues"), `research` (bounds and gaps before designs), `kernel-patches`
+(the upstream series). A new rule goes into the narrowest of these files, not here.
 
 ## Goal and design rules
 
-Goal: near `lz4` speed and `zstd` level 3 (zram's default level for it) ratio. Judge a design by how
-much closer it gets, not by whether it arrives.
+Near `lz4`'s speed at `zstd` level 3's ratio. Judge a design by how much closer it gets.
 
-- Target: the swap cost, `bytes² × (read + write)`, lower is better, 4 KiB pages: `docs/swap-cost.md` (meaning,
-  rules, limits), `tools/swap-cost.py check|quick|final`. `final` decides, and only a verdict `better` is an improvement.
-  A new rule or check: every trick of the entry in `score.md` still has to be refused.
-- Score of the charts, before 31 Dec 2026 also of designs (`docs/plan.md` §1.1): memory per stored page vs mean time per page
-  written, `write + r * read + b * recompression`, r = 0.73 (a phone in daily use, the default; a desktop 0.34).
-  Memory = zsmalloc bytes + work memory per CPU (what `kmalloc()`/`vmalloc()` hand out) × CPUs / pages
-  in zram, for a named machine (default 8 and 32 CPUs, 64 MiB and 1 GiB). Lower left wins.
-  `seqlz-score` computes the hull.
-- Kinds of limit (`docs/plan.md` §1, §1.1): hard limit = C6 only, decoder safe and bounded for any
-  input. Cost in the score = C5 work memory per CPU (at most 8192 bytes to compress and 8192 to decompress since 31 Dec, `swap-cost.py` refuses more; 16 416 bytes is `lz4`'s, a
-  cover-letter number), recompression (`b`). Guard + reported = C2/C3. Reported = C1, C4, global tables.
-- C2/C3 (p99 read/write vs `lz4`) are guards, not gates: never drop or keep a design on p99. p99
-  clearly worse: find the pages that cause it.
-- Recompression: no rule, priced by `b`; measured, not on the hull (explored-designs "Recompression,
-  measured, not pursued"). New recompression design: show the hull with `b` stated.
-- Codec is pure C. No inline assembly, even for large gains (arm64 asm matcher, -9% cycles on A55,
-  rejected, commit `0288b1e`). Empty `__asm__("")` barriers: ask first.
-- Format not frozen: format and table changes are allowed (what each one updates:
-  `.claude/rules/format-and-tables.md`).
-- A new format path or level costs decoder attack surface and upstream review: state its code and
-  format cost next to the measured gain; it goes in only with Martin's yes. One level is his decision (1 Jan 2027).
+- The number: swap cost = `bytes² × (read + write)`, lower is better, 4 KiB pages
+  (`docs/swap-cost.md`). `tools/swap-cost.py final` decides, and only its verdict `better` is an
+  improvement. A new rule or check there still has to refuse every trick of the entry in
+  `docs/explored-designs/score.md`. The charts use an older score (`docs/plan.md` §1.1).
+- Hard limits: the decoder is safe and bounded for any input (C6); at most 8192 bytes of work memory
+  to compress and 8192 to decompress.
+- p99 against `lz4` (C2, C3) is a guard: clearly worse means find the pages that cause it, never drop
+  or keep a design on it.
+- Pure C. No inline assembly, whatever it gains. Empty `__asm__("")` barriers: ask first.
+- Ask Martin before a change of the format or the trained tables, a new format path or a level. State
+  its code and format cost next to the measured gain.
 
-## Layout
+## Code map, only what the names do not say
 
-```text
-src/            codec, freestanding C11, kernel rules: seqlz_compress.c + seqlz_encoder.h (encoder)
-                + seqlz_match.h (matcher), seqlz_harness.c (seqlz_find(), seqlz_encode(): not kernel),
-                seqlz_compress_literals.c, seqlz_decompress.c, seqlz_decompress_literals.c,
-                seqlz_codes.c (builds the tables; tools/gen-tables/ prints them as C at build time),
-                headers seqlz_format.h (format), seqlz_tables.h (tables' layout), seqlz_internal.h
-                (what the codec's files share), seqlz.h (userspace API: harness, tests, tools),
-                seqlz_lengths.h (trained tables = format, generated),
-                zram_seqlz.c (zram call shape, harness); linux/seqlz.h = the kernel's interface,
-                linux/*.h the rest = kernel headers outside the kernel (u8, get_unaligned_le64(), ...)
-bench/          C++20 harness, zsmalloc cost model, table training (seqlz_train*.cpp; counts in
-                seqlz_counts.txt); kernel_codecs/ = zram lz4/lzo/zstd glue built from a kernel tree
-test/           doctest, binary seqlz_test; seqlz_endian.c = CI same-bytes check
-fuzz/           libFuzzer/AFL++ targets, smoke.sh (CI), afl.sh (long runs); .clusterfuzzlite/ builds them
-tools/          see tools/README.md. seqlz-ref/ = reference decoders, kernel-port/ (port.py, KUnit,
-                check.sh), zram-vm/ = kernel VM, zram-phone/ = zram in Mi 9T kernel, android-emu/
-                (emulator corpus, 4/16 KiB pages), samecode/ (kernel copy's machine code, old vs new)
-docs/           plan.md, format.md (spec), why.md (the case for and against), measuring.md (all commands),
-                explored-designs.md (catalog of every measured design; the entries, by area, in
-                explored-designs/), plots/*.svg; book/ = "How seqlz works", 8 short pages and
-                the code with notes, at the commit in docs/book/book.json
-cmake/          kernel_codecs.cmake (kernel flags), check_prefetch.cmake (ctest)
-.claude/        rules/ (path-scoped rules), skills/ (issues, research, kernel-patches)
-```
+- `src/` is freestanding C11 under kernel rules, except `seqlz_harness.c`, `seqlz.h` (userspace API)
+  and `zram_seqlz.c`, which the kernel never gets. `src/linux/seqlz.h` is the kernel's interface, the
+  other `src/linux/*.h` stand in for kernel headers.
+- `src/seqlz_lengths.h` is generated (trained tables). The decode and encode tables come from
+  `tools/gen-tables/` at build time; a build of `src/` outside CMake needs them too.
+- `tools/README.md` lists the tools, `docs/measuring.md` has all measuring commands.
 
-## Build, test, format
+## Build and check
 
-- Kernel tree: `/home/martinus/gra/linux/moonnova`.
-- Build in a fresh dir (scratchpad); worktree `build*/` dirs may point at other paths/`_deps`.
-- `/tmp` has a per-user quota (24 GB of all sessions' scratchpads hit it on 24 Oct): tools that unpack a
-  kernel tree into `mktemp -d` (`check.sh`, `kunit.sh`, `series.sh`, `samecode.sh`) get `TMPDIR=~/.cache/seqlz-tmp`.
-- Offline doctest: `-DFETCHCONTENT_SOURCE_DIR_DOCTEST=<some build>/_deps/doctest-src`.
-- No `CMAKE_BUILD_TYPE` = Release (`CMakeLists.txt`). Trainer and benchmarks need it: an unoptimized
-  trainer took 8x as long. `seqlz-bench-interleaved` (quick-bench, hot loop) only builds with
-  `SEQLZ_KERNEL_TREE`.
+Build in a fresh directory in the scratchpad (`$B`); `build*/` directories in worktrees may point
+at other paths.
 
 ```sh
-cmake -S . -B $B -G Ninja -DSEQLZ_WERROR=ON -DSEQLZ_KERNEL_TREE=/home/martinus/gra/linux/moonnova
-cmake --build $B && $B/seqlz_test && ctest --test-dir $B      # ctest 2/2 with kernel tree
-clang-format --dry-run --Werror $(git ls-files '*.cpp' '*.h' '*.c')   # must be 21.1.8 (~/.local/bin)
-fuzz/smoke.sh 10 $S/build-fuzz -DFETCHCONTENT_SOURCE_DIR_DOCTEST=...  # clang, ASan+UBSan
-fuzz/smoke.sh 10 $S/build-msan -DSEQLZ_SANITIZE=OFF -DSEQLZ_MSAN=ON  # MSan, fuzz targets only
-tools/gen-tables/gen-tables.sh $S/t.c   # the tables, which every build of src/ outside CMake needs too
-gcc -O2 -Isrc -o le test/seqlz_endian.c $S/t.c src/seqlz_*.c
-python3 tools/seqlz-ref/seqlz_ref.py <compressed page>...           # spec decoder, checks table hashes
-tools/seqlz-ref/check.sh && tools/check-links.py                    # before pushing docs or tables
-K=/home/martinus/gra/linux/moonnova   # src/ or tools/kernel-port/ changed:
-tools/kernel-port/check.sh $K && tools/kernel-port/check.sh $K ARCH=arm64 LLVM=1 && tools/kernel-port/kunit.sh $K
+K=/home/martinus/gra/linux/moonnova      # kernel tree, read only
+cmake -S . -B $B -G Ninja -DSEQLZ_WERROR=ON -DSEQLZ_KERNEL_TREE=$K  # offline: -DFETCHCONTENT_SOURCE_DIR_DOCTEST=<build>/_deps/doctest-src
+cmake --build $B && $B/seqlz_test && ctest --test-dir $B             # read the assertion count: zero tests run also exits 0
+tools/gen-tables/gen-tables.sh $S/t.c && gcc -O2 -Isrc -o $S/le test/seqlz_endian.c $S/t.c src/seqlz_*.c && $S/le
+~/.local/bin/clang-format --dry-run --Werror $(git ls-files '*.cpp' '*.h' '*.c')   # 21.1.8
+tools/seqlz-ref/check.sh && tools/check-links.py                     # docs or tables
+export TMPDIR=~/.cache/seqlz-tmp                                     # /tmp has a quota; for the kernel scripts
+tools/kernel-port/check.sh $K                                        # also: ARCH=arm64 LLVM=1
+tools/kernel-port/kunit.sh $K
+fuzz/smoke.sh 10 $S/build-fuzz                                       # ASan, UBSan; MSan: -DSEQLZ_SANITIZE=OFF -DSEQLZ_MSAN=ON
 ```
 
-- How much to run: while iterating, the build, `seqlz_test` and `seqlz_endian.c` (its hash stays as on
-  main unless the format or the parse changes), `port.py` too if `src/` or `tools/kernel-port/` changed. Before a
-  push, clang-format, and `check.sh` on x86-64 if the kernel copy changed. CI runs the rest on every
-  push (arm64, arm, s390, KUnit, fuzzers): do not repeat it locally. Instruction counts or timing only
-  for changes on a hot path; a change of the matcher or encoder needs the VM and the phone (3% fewer
-  instructions wrote 5% slower in the VM, #388).
-- CI: `.github/workflows/ci.yml`; `ci-ok` is the only required check. Doctest: read the assertion
-  count, not the exit code (zero tests run also exits 0).
-- Format: `src/` = `src/.clang-format` (kernel style), rest = root `.clang-format`; the check covers
-  every tracked `.c`, also those of `docs/book/`. Python: no formatter in CI; never
-  `ruff format` a whole existing file (it rewrites every line), keep its style.
-- Tool usage: `usage()` in source or `--help`. Exception: `seqlz-swap-bursts` ignores `--help` and
-  starts sampling `/proc/vmstat`; never run it for usage.
-- Long parallel jobs (Python `multiprocessing`): start with `setsid nohup ... &`, stop with
-  `kill -- -<pgid>`. Killing only the parent leaves its workers running (14 Oct: 30 orphans took half
-  the CPUs for 7 h). `pgrep -f`/`pkill -f`/`kill $(pgrep -f X)` also match the own shell's command
-  line: write the pattern as `[x]yz`.
+- While iterating: the build, `seqlz_test` and `seqlz_endian.c` (its hash stays as on `main` unless
+  the format or the parse changes).
+- Before a push: clang-format; `check.sh` on x86-64 if the kernel copy changed; the docs line if docs
+  or tables changed. CI runs the rest on every push, do not repeat it locally. `ci-ok` is the
+  required check.
+- A change on a hot path needs instruction counts or timing; one of the matcher or encoder needs the
+  VM and the phone, because counts misled there.
+- `src/` has its own `.clang-format` (kernel style). Python has no formatter: keep the file's style,
+  never reformat a whole file.
+- `seqlz-swap-bursts` has no `--help`: it starts sampling at once. Never run it for its usage.
 
-## Measuring
+## Keep the context small
 
-Commands: `docs/measuring.md`.
+Every later call pays again for what is printed now.
 
-- IMPORTANT: no build, test, fuzz or test program while a benchmark runs, not even a few seconds
-  pinned to another core (it happened in two sessions and spoiled the numbers). Check first:
-  `pgrep -af '[q]uetschn|[q]emu|[r]un.sh'`.
-- Corpus (`corpus/`, `*.pages`) holds keys/passwords: never commit, publish or paste contents; delete
-  copies on phones after use.
-- Quick bench first: `tools/quick-bench.sh <build> <corpus> <out> lz4,<candidates>` (~90 s, exact
-  sizes, latency of 20 000 pages in 5 processes). Full `seqlz-bench-interleaved` or kernel VM only
-  to confirm a number for a doc.
-- Benchmark header must show min == max frequency and `boost: 0`. Else ask Martin; never change it.
-- Compare codecs within one run/boot. Cold-latency difference real only if quick-bench min/max range
-  excludes 0. One VM boot can be off by 18%.
-- Judges between codecs: kernel VM and the phone's kernel. Userspace = trying out.
-- A/B of a branch in the VM: from the branch's worktree, `VARIANTS="main=<worktree of main> same=."
-  ALGOS=lz4,seqlz,main,same BOOTS=3 MODE=swap tools/zram-vm/run.sh`, then
-  `tools/zram-vm/variants.py <log>`; `same` = control copy, a difference inside its spread is noise. A variant has to
-  have the interface of after 1 Jan 2027.
-- Against other codecs in the VM: `ALGOS=lz4,zstd,seqlz BOOTS=3 MODE=swap
-  tools/zram-vm/run.sh /home/martinus/gra/linux/moonnova <base>`, then `seqlz-score <log>` (hull,
-  bytes per µs). About 4 min per dump. At most 8 codecs per boot.
-- Samples, 20 000 pages each, `~/seqlz-corpus/<name>-sample20000.pages`: `phone-dump/p1` to `p5`
-  (p1, p2, p4 are in `train-mix`), `zram0` (desktop, "23rd September"), `zram0-2026-09-24`,
-  `zram0-2026-09-28`, `phone-mi9t-2026-10-03`, `phone-mi9t-2026-10-04`. Size counts: all ten, mean
-  per row. VM set: p3, p5, `zram0`, `zram0-2026-09-24`.
-- Two sizes: summed compressed bytes per page (a page stored raw = 4096) are not zsmalloc memory;
-  zsmalloc memory = mean of column `cost` of quick-bench's `<out>/sizes/<codec>.tsv`. Offline layout
-  prices (`tools/seqlz-bound/offsets.py`, `space.py`) count token and offset bits only, about 300 B
-  per page: 1 B there was about 0.1% of the compressed bytes per page.
-- Dev machine (64 GB) never swaps: no live swap sampling there.
-- Every measured design: entry in its area's file in `docs/explored-designs/` in the same PR as the code
-  (what, numbers, code location, kept or not and why), its `Status:` line, its line in the Catalog of
-  `docs/explored-designs.md`; older entries it revisits get their `Status:`/Catalog `Now:` updated
-  (format: that file's "Adding or changing an entry"). Before proposing a design: read that file up to
-  the Catalog, search the Catalog, then read the entries it names. Never read an area's file whole.
+- Print the lines you need (`grep -n`, `sed -n`, `tail`), not whole files or logs. Send long output
+  to a file and read the part that answers the question. Never read an area's file of
+  `docs/explored-designs/` whole.
+- Run anything longer than a few minutes in the background and get woken when it ends; no `sleep`
+  loops.
+- One subject per session. When one is merged and Martin turns to an unrelated one, suggest a fresh
+  session with a handoff.
+
+## Never
+
+- Commit, publish or paste corpus contents (`corpus/`, `*.pages`, `~/seqlz-corpus/`): they hold keys
+  and passwords. Counts and sizes are fine.
+- Build, test or fuzz while a benchmark runs on the same machine.
+- Put a Claude attribution, `Co-Authored-By` or session link into the repository or on GitHub.
+- Merge without Martin's word. "Merge when green" and "do the issues" are his word.
 
 ## Writing and git
 
-- Public text (commits, PR title/body, GitHub comments, code comments, docs): Martin's voice, read
-  `~/gra/martin-voice.md` fresh each time, without being asked. Register from its section 3 (a PR body
-  is closest to the work update: numbers and links first, known flaw last), then its section 12
-  self-check. No em dashes; `e.g.`, never "for example"; numbers with axis and hardware, state the
-  loss, caveat last. Chat replies to Martin stay in the normal register.
-- Never add Claude attribution, footer, `Co-Authored-By` or session link in the repo or on GitHub.
-- Commits: `area: what changed` (`seqlz:`, `docs:`, `tools:`, `test:`); body why/how/measured;
+- Public text (commits, PRs, comments, docs) is in Martin's voice: read `~/gra/voice-profile-en.md`
+  once per context before writing it. Result first, limitation last, numbers with hardware, no em
+  dashes, `e.g.` instead of "for example". Chat replies stay in the normal register.
+- Commits: `area: what changed` (`seqlz:`, `docs:`, `tools:`, `test:`), body why, how, measured;
   always `git commit -s`.
-- `gh` works on this machine. Martin merges PRs while you work: `gh pr view <n> --json state` right
-  before pushing to or editing a PR; if merged, new branch from `origin/main`.
-- Repo and worktrees via `gra` (global instructions). `gra -y done <name>` allowed for finished,
-  merged, clean worktrees, never the session's own: first `git status` clean and the branch an ancestor
-  of `origin/main`. A build whose `FETCHCONTENT_SOURCE_DIR_*` pointed into it needs `cmake --fresh`.
-- Merge only when Martin says so; "merge when green" = `gh pr checks <n> --watch` in the background,
-  then `gh pr merge <n> --merge` once every check of the head passes (`pages` skips on PRs).
-- Subagents editing one worktree: one at a time (shared git index). Big doc rewrites: one commit and
-  push per chapter, so a stopped run resumes from `git log`.
+- Martin merges while you work: check the PR's state before pushing to it. If it is merged, take a new
+  branch from `origin/main`.
+- Subagents that edit one worktree: one at a time (shared git index).
+- Worktrees: `gra -y done <name>` only for finished, merged, clean ones, never the session's own.
+- Stop a parallel job by its process group (`setsid nohup ... &`, `kill -- -<pgid>`): killing only the
+  parent leaves the workers running. `pgrep -f X` matches its own shell: write `[x]yz`.
 
-## Hardware
+## Compact instructions
 
-- Xiaomi Mi 9T (A76 + A55, kernel 4.14, MIUI 12.1.1 EEA) = test phone. Bootloader unlocked and rooted with
-  Magisk on 3 Oct 2026; stock and patched `boot.img` in `~/Downloads/mi9t/`. `su` works in `adb shell`;
-  MIUI refuses `adb install` (push the APK, install it with the file manager).
-- Pixel 9a: static binary over `adb` in `/data/local/tmp` only, never root/flash/unlock, clean up
-  after; its cycle counter does not run, the harness uses `steady_clock`; `tools/phone-cores.sh` runs
-  the codecs per core.
+Keep: the open request in Martin's words, his decisions, running jobs with their ids, uncommitted
+work, what is left to clean up. Drop: finished and merged work, numbers that are in a doc, the list of
+older messages, how an error was fixed.

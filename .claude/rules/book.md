@@ -1,13 +1,10 @@
 ---
 paths:
-  - "src/**"
   - "docs/book/**"
 ---
 
 # The book ("How seqlz works", https://martin.ankerl.com/seqlz/)
 
-- Before changing or simplifying `src/` code: grep `docs/book/code` and `docs/book/topics` for the
-  function. They say why code is as it is; tell review subagents the same.
 - The book describes the code of one commit, `"src"` in `docs/book/book.json`, and builds from it, not
   from the checkout. A `src/` change does not touch the book: no remap, no prose, CI `book` stays
   green. Update the book only when Martin asks for it, in a PR of its own (one pass for many changes

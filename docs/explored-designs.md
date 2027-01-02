@@ -22,7 +22,7 @@ whole. It was one file until 28 Dec 2026, too large for GitHub to show.
   updated. The catalog and `Status:` lines use today's names.
 - A byte count from before a format or table change ([dates](#format-tables-and-code-by-date)) is stale
   for the bytes; a time is stale after a change on the hot path. Compare codecs only within one run, one
-  boot can be off by 18% (CLAUDE.md, Measuring).
+  boot can be off by 18% ([.claude/rules/measuring.md](../.claude/rules/measuring.md)).
 - Current truth is elsewhere: format = `docs/format.md` (Status), code = `src/`, current numbers =
   [Current state](#current-state) and the newest catalog lines.
 - Removed code is named by its old path (`explore/bytelz.c`, `spike/`): in git before `57fb8fb`, the

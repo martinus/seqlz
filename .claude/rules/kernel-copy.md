@@ -7,8 +7,10 @@ paths:
 # The kernel copy
 
 Reviewers read the copy `tools/kernel-port/port.py` writes into a kernel tree, not `src/`. New code
-follows these rules; open gaps in existing code: issues #151 to #157 (review of 10 Oct 2026).
+follows these rules.
 
+- Before changing or simplifying `src/` code: grep `docs/book/code` and `docs/book/topics` for the
+  function. They say why code is as it is; tell review subagents the same.
 - Generated, never edited: fix `src/` or `tools/kernel-port/`. To read it: `git archive` the kernel
   tree's `drivers/block/zram lib/Kconfig lib/Kconfig.debug lib/Makefile MAINTAINERS
   Documentation/admin-guide/blockdev/zram.rst Documentation/staging/index.rst

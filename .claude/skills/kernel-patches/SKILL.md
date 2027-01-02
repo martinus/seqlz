@@ -37,9 +37,10 @@ Copy and check off:
 
 ## Sending
 
+- Never send a mail or a patch yourself: prepare drafts, Martin sends.
 - Test send to self: a separate `git format-patch` without `--to`/`--cc`. `git send-email --to=me`
-  adds to the file's own To: header and `--suppress-cc=all` leaves To: alone (3 Nov 2026: a "test"
-  of the x86 patch went to the x86 maintainers).
+  adds to the file's own To: header and `--suppress-cc=all` leaves To: alone (a "test" went to
+  the x86 maintainers that way).
 
 ## After sending
 
