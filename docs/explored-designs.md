@@ -51,6 +51,7 @@ whole. It was one file until 28 Dec 2026, too large for GitHub to show.
 
 As of 2 Jan 2027.
 
+- The format and the trained tables are frozen since 2 Jan 2027 ([status](format.md#status)): a new design has to write blocks that today's decoder reads.
 - One level since 1 Jan 2027, `seqlz`, the former `seqlz-2` ([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)); the commit before is the tag
   `three-levels`. One of 8 fixed literal tables per page, picked from every 7th literal; the literals' XOR with an earlier byte of the page instead
   where that saves 12 bytes ([deltas](explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)); literals coded where the sample says

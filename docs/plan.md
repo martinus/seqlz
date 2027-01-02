@@ -855,7 +855,7 @@ kept in the repository. What is where today: the [README](../README.md#what-is-w
 
 ## 9. Where the project stands, and the next actions
 
-As of 1st January 2027: Phases 0 to 5 are done, Phase 6 is half done (the Mi 9T, 4 KiB pages; not a
+As of 2nd January 2027: The format is frozen, Phases 0 to 5 are done, Phase 6 is half done (the Mi 9T, 4 KiB pages; not a
 current phone, not 16 KiB pages), and Phase 7 has the maintainers' answer: a codec in `lib/` zram can
 use (R3, R11). What the codec gives and costs, measured, is in [why.md](why.md); the history of every
 design in [explored-designs.md](explored-designs.md).

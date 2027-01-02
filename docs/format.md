@@ -26,10 +26,10 @@ bytes, so that a decoder can be written from it alone, and it says which compres
 ## Status
 
 > [!IMPORTANT]
-> This is the format of 2nd January 2027 for pages of 4 and of 16 KiB, and nobody uses it yet. Until seqlz has users
-> it may still change, the tables included, and such a change updates this file: its rules, the hashes
-> of the tables and the examples. Once seqlz is in a kernel, zram's pages still live only as long as the
-> kernel that wrote them, so a change needs no new name in zram, see
+> The format is frozen since 2nd January 2027, for pages of 4 and of 16 KiB, the tables included. Only a bug in it or
+> the review of the kernel series can still change it, and such a change updates this file: its rules, the hashes
+> of the tables and the examples. It is for memory, not for files: zram's pages live only as long as the
+> kernel that wrote them, and a block does not say which format it has, see
 > [No version in the block](#no-version-in-the-block).
 
 `src/` does blocks of 4 KiB only, with any page size, and the zram backend is for 4 KiB pages only. Blocks of

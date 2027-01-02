@@ -80,8 +80,8 @@ The tools and the harness are C++20 and have none of these limits.
 
 ## Changing the format
 
-Nobody uses seqlz yet, so the format may still change, the tables included. A change that does needs,
-in the same pull request:
+The format is frozen since 2nd January 2027, the tables included. Only a bug in it or the review of the kernel
+series can still change it. Such a change needs, in the same pull request:
 
 1. [docs/format.md](docs/format.md) updated: the rules, the SHA-256 of the tables, the worked example,
    the status.

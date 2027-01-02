@@ -13,6 +13,8 @@ paths:
 
 # Format and trained tables
 
+Frozen since 2 Jan 2027 (`CLAUDE.md`, "Goal and design rules"). The rest is for a change that Martin decided.
+
 - A format or table change updates `docs/format.md` (rules, SHA-256 table, worked example, Status)
   and both reference decoders, `tools/seqlz-ref/seqlz_ref.py` and `tools/seqlz-ref/seqlz_ref.c`.
   Status = the format as it is now, never a change log (history goes to `docs/explored-designs.md`).
