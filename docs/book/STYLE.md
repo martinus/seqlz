@@ -11,8 +11,8 @@ of numbers. These rules come before all others here:
 - **The reason is a mechanism, not a measurement.** "The table then doesn't fit into the cache" explains
   something, "0.27 µs slower" does not. A number stays only when its size is the point. Everything
   else is behind the link to `explored-designs.md`.
-- **One set of results in the whole book**: the one of [why.md](../why.md) section 3, in chapters 1
-  and 6. No other table of results.
+- **One set of results in the whole book**: the one of [why.md](../why.md) section 3, in the preface and
+  chapters 1 and 7. No other table of results.
 - **No history**, except where a mistake or an earlier version explains why the code is like it is.
 - **Short notes.** One to three short paragraphs next to a block, because the column is narrow. Nothing
   to say about a block: one sentence. What goes deeper is a `@more` panel, and its title is a question
@@ -56,8 +56,8 @@ library, what a compiler inlines and how a struct is laid out. The reader does n
 `kmalloc()`, per-CPU data, KUnit, `EXPORT_SYMBOL` or `__init` are; what LZ77, Huffman, canonical codes,
 prefix codes, entropy are; what a cache line, a branch misprediction, an in-order core, a dependency
 chain, SWAR, a prefetch are. Explain each the first time your chapter needs it, briefly, in a `:::
-kernel` or `::: cpu` box when it is more than two sentences. Part I explains the basics once; Part II
-chapters may link back to them instead of repeating, e.g. `[canonical codes](#ch-compression--canonical-codes)`,
+kernel` or `::: cpu` box when it is more than two sentences. Part I explains the basics once; the notes of Part II
+may link back to them instead of repeating, e.g. `[canonical codes](#ch-compression--canonical-codes)`,
 but a one-sentence reminder is fine.
 
 Length: as short as the code allows.
@@ -132,12 +132,12 @@ before and after:
 - `## Section {#ch-id--short}`: give each h2 an explicit id starting with your chapter id and `--`.
   h3 get ids automatically (`ch-id--slug-of-heading`).
 - Link to other chapters by their ids: `#preface`, `#ch-zram`, `#ch-compression`, `#ch-cpu`,
-  `#ch-format`, `#ch-compat`, `#ch-header`, `#ch-internal`, `#ch-codes`, `#ch-matcher`, `#ch-encoder`,
+  `#ch-format`, `#ch-format2`, `#map`, `#ch-linux`, `#ch-header`, `#ch-internal`, `#ch-codes`, `#ch-matcher`, `#ch-encoder`,
   `#ch-literals-enc`, `#ch-dec-basics`, `#ch-literals-dec`, `#ch-decode`, `#ch-zram-glue`,
   `#ch-trace`, `#ch-decisions`, `#glossary`. Links to h2 sections of other chapters only if you know
   the id; else link the chapter.
 - Link to listings of other chapters by function name in prose ("`seqlz_br_refill()` in
-  [chapter 12](#ch-dec-basics)"); the ids of listings are not stable.
+  [the copies](#ch-dec-basics)"); the ids of listings are not stable.
 - Repository files and docs: link to GitHub,
   `https://github.com/martinus/seqlz/blob/main/docs/explored-designs/<area>.md#<anchor>`. The anchor is
   GitHub's slug of the heading: lowercase, every character that is not a letter, digit, space,
@@ -174,7 +174,7 @@ Martin's voice, blog-post register. These rules are hard:
 - Use the terms of the book's glossary, `chapters/18-glossary.md`, consistently: page, literal, match,
   offset, repeat offset, `ll`, `ml`, sequence, token, offset class, offset bits, length value, escape,
   symbol, code, code length, prefix code, Huffman code, complete, table, literal table, bitstream,
-  header, coded literals, stream, stored size, work memory, size class, matcher, encoder, decoder.
+  header, coded literals, delta, stream, stored size, swap cost, work memory, size class, matcher, encoder, decoder.
 
 ## Facts and secrets
 
