@@ -250,7 +250,7 @@ static void ch13(void) {
         total += sz[k];
     }
     for (k = 0; k < 8; k++) {
-        unsigned int at = k * width / 8U, sh = k * width % 8U, le = get_unaligned_le32(h + at);
+        unsigned int at = k * width / 8U, sh = k * width % 8U, le = get_unaligned_le32(src + SEQLZ_LIT_HEADER(at));
 
         fact_num(key("ch13.sz.%u.bit", k), k * width);
         fact_num(key("ch13.sz.%u.byte", k), at);
@@ -258,7 +258,7 @@ static void ch13(void) {
         kstr(key("ch13.sz.%u.le", k), "0x%08x", le);
         kstr(key("ch13.sz.%u.le_short", k), "0x%x", le);
         fact_num(key("ch13.sz.%u.size", k), sz[k]);
-        /* whether a load reaches past the size bytes, into stream 0: the decoder masks those bits, h has zeros */
+        /* whether a load reaches past the size bytes, into stream 0: the decoder masks those bits */
         fact_num(key("ch13.sz.%u.past", k), at + 4 > width);
         starts[k] = (unsigned int)(start[k] - src);
     }
