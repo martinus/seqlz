@@ -12,145 +12,18 @@
 #include <array>
 #include <bit>
 #include <cstddef>
-#include <functional>
-#include <memory>
 #include <vector>
-
-extern "C" {
-int cr_decode_d(unsigned char const* src, std::size_t len, unsigned char* out);
-int cr_decode_r(unsigned char const* src, std::size_t len, unsigned char* out);
-}
 
 namespace {
 
-using bytes = std::vector<unsigned char>;
-
-// docs/format.md's example, ab 2048 times
-bytes const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
-
-bytes example_page() {
-    auto page = bytes(SEQLZ_BLOCK_SIZE);
-    for (unsigned int k = 0; k < SEQLZ_BLOCK_SIZE; ++k) {
-        page[k] = k % 2 ? 'b' : 'a';
-    }
-    return page;
-}
-
-// Every decoder on c, each from an allocation of exactly its size: they must say the same, and decode a
-// valid block to the same page, page if it is given. Returns whether they call it valid.
-bool valid(seqlz_ref const& r, bytes const& c, bytes const* page = nullptr) {
-    auto in = std::make_unique<unsigned char[]>(c.empty() ? 1 : c.size());
-    std::copy(c.begin(), c.end(), in.get());
-    auto out = std::array<bytes, 4>{};
-    for (auto& o : out) {
-        o.resize(SEQLZ_BLOCK_SIZE);
-    }
-    auto scratch = bytes(SEQLZ_MEM_DECOMPRESS);
-    auto const said = std::array<bool, 4>{
-        seqlz_decompress(in.get(), static_cast<unsigned int>(c.size()), out[0].data(), scratch.data()) == 0,
-        seqlz_ref_decode(&r, in.get(), c.size(), out[1].data()) == 0,
-        cr_decode_d(in.get(), c.size(), out[2].data()) == 0,
-        cr_decode_r(in.get(), c.size(), out[3].data()) == 0};
-    for (std::size_t k = 1; k < said.size(); ++k) {
-        CAPTURE(k);
-        CHECK(said[k] == said[0]);
-        if (said[k] && said[0]) {
-            CHECK(out[k] == out[0]);
-        }
-    }
-    if (said[0] && page) {
-        CHECK(out[0] == *page);
-    }
-    return said[0];
-}
-
-// The rest of the block after n literals: all n literals with a match from 1 back, class 0 with the offset 1
-// a block starts with, then only matches, also from 1 back: pieces of 4 bytes, then one of the rest. None
-// for n = BLOCK.
-bytes rest_of_block(seqlz_ref const& r, unsigned int n, unsigned int pieces = 0) {
-    auto w = bit_writer{};
-    auto sequence = [&](unsigned int ll, unsigned int ml) {
-        auto const llf = std::min(ll, 15U);
-        auto const mlf = std::min(ml - 4U, 31U);
-        w.token(r.tok, llf + 16U * mlf);
-        if (llf == 15) {
-            w.value(r.val, ll - 15U);
-        }
-        if (mlf == 31) {
-            w.value(r.val, ml - 35U);
-        }
-    };
-    if (n == SEQLZ_BLOCK_SIZE) {
-        return {};
-    }
-    auto ll = n;
-    for (unsigned int k = 0; k < pieces; ++k) {
-        sequence(ll, 4);
-        ll = 0;
-    }
-    sequence(ll, SEQLZ_BLOCK_SIZE - n - 4U * pieces);
-    return w.bytes;
-}
-
 // The page of rest_of_block(): the literals, then the last one again
-bytes repeat_last(bytes const& literals) {
+octets repeat_last(octets const& literals) {
     auto page = literals;
     page.resize(SEQLZ_BLOCK_SIZE, literals.back());
     return page;
 }
 
-bytes raw_block(bytes const& literals, bytes const& b) {
-    auto c = bytes{static_cast<unsigned char>(literals.size()), static_cast<unsigned char>(literals.size() >> 8)};
-    c.insert(c.end(), literals.begin(), literals.end());
-    c.insert(c.end(), b.begin(), b.end());
-    return c;
-}
-
-// A block with coded literals as docs/format.md lays it out: the n stored literals in 8 streams, coded with
-// literal table 0; deltas is the header's e, whether the literals are deltas. edit may change the streams
-// before they go in. b is the sequences' bitstream, by default rest_of_block().
-bytes coded_block(seqlz_ref const& r,
-                  bytes const& stored,
-                  bool deltas = false,
-                  std::function<void(std::array<bytes, 8>&)> const& edit = {},
-                  bytes const* b = nullptr) {
-    auto const n = static_cast<unsigned int>(stored.size());
-    auto writers = std::array<bit_writer, 8>{};
-    for (unsigned int k = 0; k < n; ++k) {
-        writers[k % 8].symbol(r.lit[0], stored[k]);
-    }
-    auto streams = std::array<bytes, 8>{};
-    for (unsigned int j = 0; j < 8; ++j) {
-        streams[j] = writers[j].bytes;
-    }
-    if (edit) {
-        edit(streams);
-    }
-    auto const w = size_width(n);
-    auto c = bytes{
-        static_cast<unsigned char>(n), static_cast<unsigned char>(0x80 | n >> 8), static_cast<unsigned char>(deltas ? 8 : 0)};
-    // the sizes, one little endian number of 8 * w bits, s[0] in its lowest bits
-    auto S = bytes(w);
-    for (unsigned int j = 0; j < 8; ++j) {
-        for (unsigned int i = 0; i < w; ++i) {
-            auto const q = j * w + i;
-            S[q / 8] = static_cast<unsigned char>(S[q / 8] | ((streams[j].size() >> i) & 1U) << (q % 8));
-        }
-    }
-    c.insert(c.end(), S.begin(), S.end());
-    for (auto const& s : streams) {
-        c.insert(c.end(), s.begin(), s.end());
-    }
-    auto const sequences = b ? *b : rest_of_block(r, n);
-    c.insert(c.end(), sequences.begin(), sequences.end());
-    return c;
-}
-
-bytes cut(bytes const& c, std::size_t len) {
-    return {c.begin(), c.begin() + static_cast<std::ptrdiff_t>(len)};
-}
-
-bytes with(bytes c, std::size_t at, unsigned char v) {
+octets with(octets c, std::size_t at, unsigned char v) {
     c[at] = v;
     return c;
 }
@@ -221,11 +94,11 @@ TEST_CASE("format rules: I1, n from 1 to BLOCK - 4, or BLOCK") {
     auto const r = make_ref();
     for (unsigned int n : {1U, 2U, 4091U, 4092U}) {
         CAPTURE(n);
-        auto const literals = bytes(n, 'x');
+        auto const literals = octets(n, 'x');
         auto const page = repeat_last(literals);
         CHECK(valid(*r, raw_block(literals, rest_of_block(*r, n)), &page));
     }
-    auto const all = bytes(SEQLZ_BLOCK_SIZE, 'x');
+    auto const all = octets(SEQLZ_BLOCK_SIZE, 'x');
     CHECK(valid(*r, raw_block(all, {}), &all));
     // n = 0: the first match has no byte to copy; n = 4093 to 4095: no match fits, as it is at least 4
     CHECK_FALSE(valid(*r, raw_block({}, {})));
@@ -235,7 +108,7 @@ TEST_CASE("format rules: I1, n from 1 to BLOCK - 4, or BLOCK") {
         auto w = bit_writer{};
         w.token(r->tok, 15 + 16 * 0);
         w.value(r->val, n - 15U);
-        CHECK_FALSE(valid(*r, raw_block(bytes(n, 'x'), w.bytes)));
+        CHECK_FALSE(valid(*r, raw_block(octets(n, 'x'), w.bytes)));
     }
 }
 
@@ -249,7 +122,7 @@ TEST_CASE("format rules: V15 and R15, an offset of |out| and one more") {
         w.value(r->val, SEQLZ_BLOCK_SIZE - 4U - 35U);
         auto const c = raw_block({1, 2, 3, 4}, w.bytes);
         if (off == 4) {
-            auto page = bytes(SEQLZ_BLOCK_SIZE);
+            auto page = octets(SEQLZ_BLOCK_SIZE);
             for (unsigned int k = 0; k < SEQLZ_BLOCK_SIZE; ++k) {
                 page[k] = static_cast<unsigned char>(1 + k % 4);
             }
@@ -260,7 +133,7 @@ TEST_CASE("format rules: V15 and R15, an offset of |out| and one more") {
     }
     // the largest offset a block has: 4092 literals, then a match of 4 from 4092 back, class 3, which
     // random blocks of the clean-room writer W hardly ever reach; from 4093 back is past the start
-    auto literals = bytes(SEQLZ_BLOCK_SIZE - 4U);
+    auto literals = octets(SEQLZ_BLOCK_SIZE - 4U);
     for (unsigned int k = 0; k < literals.size(); ++k) {
         literals[k] = static_cast<unsigned char>(k * 7);
     }
@@ -295,7 +168,7 @@ TEST_CASE("format rules: V1, a token escaped although it has a code") {
 
 TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V14") {
     auto const r = make_ref();
-    auto const literals = bytes(100, 'a');
+    auto const literals = octets(100, 'a');
     auto const page = repeat_last(literals);
     auto const good = coded_block(*r, literals);
     REQUIRE(valid(*r, good, &page));
@@ -307,7 +180,7 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
         // blocks that are right but for their length
         for (unsigned int n = 1; n < 16; ++n) {
             CAPTURE(n);
-            auto const lits = bytes(n, 'a');
+            auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
             auto const c = coded_block(*r, lits);
             CHECK(valid(*r, c, &p) == (c.size() >= 16));
@@ -329,19 +202,19 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
         // m = ((n + 7) div 8 * 10 + 7) div 8 is 15 and 17, 30 and 32, 510 and 512 bytes
         for (unsigned int n : {96U, 97U, 192U, 200U, 201U, 3264U, 3265U, 3272U, 3273U}) {
             CAPTURE(n);
-            auto const lits = bytes(n, 'a');
+            auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
             CHECK(valid(*r, coded_block(*r, lits), &p));
         }
     }
     SUBCASE("R9 the streams past len, and V13 a block of coded literals only") {
-        auto const all = bytes(SEQLZ_BLOCK_SIZE, 'a');
+        auto const all = octets(SEQLZ_BLOCK_SIZE, 'a');
         auto const only = coded_block(*r, all);
         CHECK(valid(*r, only, &all));
         CHECK_FALSE(valid(*r, cut(only, only.size() - 1)));
     }
     SUBCASE("R19 a stream one byte longer than its codes") {
-        CHECK_FALSE(valid(*r, coded_block(*r, literals, false, [](std::array<bytes, 8>& s) {
+        CHECK_FALSE(valid(*r, coded_block(*r, literals, false, [](std::array<octets, 8>& s) {
             s[0].push_back(0);
         })));
     }
@@ -356,10 +229,10 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
             }
             ++tried;
             CAPTURE(n);
-            auto const lits = bytes(n, 'a');
+            auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
             CHECK(valid(*r, coded_block(*r, lits), &p));
-            CHECK_FALSE(valid(*r, coded_block(*r, lits, false, [](std::array<bytes, 8>& s) {
+            CHECK_FALSE(valid(*r, coded_block(*r, lits, false, [](std::array<octets, 8>& s) {
                 s[0].back() = static_cast<unsigned char>(s[0].back() | 1U);
             })));
         }
@@ -368,7 +241,7 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
     SUBCASE("R21 a stream without literals with a size, and V14 coded literals with n < 8") {
         for (unsigned int n : {1U, 7U}) {
             CAPTURE(n);
-            auto const lits = bytes(n, 'a');
+            auto const lits = octets(n, 'a');
             auto const p = repeat_last(lits);
             // enough matches that the block has 16 bytes
             auto const b = rest_of_block(*r, n, 20);
@@ -378,7 +251,7 @@ TEST_CASE("format rules: coded literals, R4, R5, R7, R9, R19 to R21, and V13, V1
                                   *r,
                                   lits,
                                   false,
-                                  [](std::array<bytes, 8>& s) {
+                                  [](std::array<octets, 8>& s) {
                                       s[7].push_back(0);
                                   },
                                   &b)));
@@ -391,7 +264,7 @@ TEST_CASE("seqlz: a block that takes more literals than it has gets none of an e
     // them. zram can decode into a page that its owner reads also after an error, so nothing of the work
     // memory's old bytes may get into it.
     auto const r = make_ref();
-    auto const literals = bytes(100, 'e');
+    auto const literals = octets(100, 'e');
     for (bool deltas : {false, true}) {
         CAPTURE(deltas);
         auto const good = coded_block(*r, literals, deltas);
@@ -404,8 +277,8 @@ TEST_CASE("seqlz: a block that takes more literals than it has gets none of an e
         }
         c.insert(c.end(), seq.bytes.begin(), seq.bytes.end());
         auto decode = [&](unsigned char before) {
-            auto out = bytes(SEQLZ_BLOCK_SIZE, 0xa5);
-            auto scratch = bytes(SEQLZ_MEM_DECOMPRESS, before);
+            auto out = octets(SEQLZ_BLOCK_SIZE, 0xa5);
+            auto scratch = octets(SEQLZ_MEM_DECOMPRESS, before);
             CHECK(seqlz_decompress(c.data(), static_cast<unsigned int>(c.size()), out.data(), scratch.data()) == -EINVAL);
             return out;
         };

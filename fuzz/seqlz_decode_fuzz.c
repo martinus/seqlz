@@ -41,10 +41,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     memcpy(src, data, size);
     /* the same bytes before every input, so that a decoder that reads what it did not write behaves
      * the same when the input is run again */
-    memset(out, 0xa5, SEQLZ_BLOCK_SIZE);
-    memset(scratch, 0x3c, SEQLZ_MEM_DECOMPRESS);
-    unwritten(out, SEQLZ_BLOCK_SIZE);
-    unwritten(scratch, SEQLZ_MEM_DECOMPRESS);
+    fill_unwritten(out, SEQLZ_BLOCK_SIZE, 0xa5);
+    fill_unwritten(scratch, SEQLZ_MEM_DECOMPRESS, 0x3c);
 
     ret = seqlz_decompress(src, (unsigned int)size, out, scratch);
     if (ret != 0 && ret != -EINVAL)

@@ -4,6 +4,7 @@ extern "C" {
 #include "seqlz.h"
 }
 
+#include "seqlz_blocks.h"
 #include "seqlz_train.h"
 
 #include <doctest/doctest.h>
@@ -18,7 +19,7 @@ extern "C" {
 #include <memory>
 #include <random>
 #include <set>
-#include <string_view>
+#include <span>
 #include <vector>
 
 #include <sys/mman.h>
@@ -49,31 +50,8 @@ bool lit_deltas(std::vector<unsigned char> const& c) {
     return lits_coded(c) && (c[2] & SEQLZ_LIT_DELTA) != 0;
 }
 
-unsigned size_width(std::vector<unsigned char> const& c) {
-    return static_cast<unsigned>(std::bit_width(((lits_count(c) + 7) / 8 * 10 + 7) / 8));
-}
-
 std::size_t lit_header(std::vector<unsigned char> const& c) {
-    return 3 + size_width(c);
-}
-
-// the size of literal stream st: size_width() bits from bit st * size_width() of the bytes from byte 3 on
-unsigned stream_size(std::vector<unsigned char> const& c, unsigned st) {
-    auto v = 0U;
-    for (unsigned i = 0; i < size_width(c); ++i) {
-        auto const bit = st * size_width(c) + i;
-        v |= ((c[3 + bit / 8] >> (bit % 8)) & 1U) << i;
-    }
-    return v;
-}
-
-void set_stream_size(std::vector<unsigned char>& c, unsigned st, unsigned size) {
-    for (unsigned i = 0; i < size_width(c); ++i) {
-        auto const bit = st * size_width(c) + i;
-        auto const mask = static_cast<unsigned char>(1U << (bit % 8));
-        auto& b = c[3 + bit / 8];
-        b = static_cast<unsigned char>((size >> i) & 1U ? b | mask : b & ~mask);
-    }
+    return 3 + size_width(lits_count(c));
 }
 
 // the bytes of a page's literals, and of its sequences behind them
@@ -163,6 +141,13 @@ seqlz_page random_seqlz_page(std::mt19937_64& rng, int kind) {
     }
 }
 
+// every byte of bytes from rng
+void fill_random(std::mt19937_64& rng, std::span<unsigned char> bytes) {
+    for (auto& b : bytes) {
+        b = static_cast<unsigned char>(rng());
+    }
+}
+
 // page compressed
 std::vector<unsigned char> compress(seqlz_state& st, std::vector<unsigned char> const& page) {
     // exactly as large as it has to be, so that ASan sees any write past it
@@ -219,7 +204,7 @@ int build(seqlz_lengths const& lengths) {
 
 } // namespace
 
-TEST_CASE("seqlz: pages from random sequences come back, with every kind of copy") {
+TEST_CASE("seqlz: pages from random sequences come back, encoded and compressed, with every kind of copy") {
     auto st = std::make_unique<seqlz_state>();
     auto rng = std::mt19937_64(31);
     for (int round = 0; round < 800; ++round) {
@@ -229,6 +214,9 @@ TEST_CASE("seqlz: pages from random sequences come back, with every kind of copy
         auto c = encode(*st, p.sequences, p.bytes);
         REQUIRE(!c.empty());
         expect_page(c, p.bytes);
+        // and the compressor's. One state for all pages, as zram has one per CPU: nothing of one page may
+        // change the next.
+        expect_page(compress(*st, p.bytes), p.bytes);
         // and a byte less is not a valid page
         c.pop_back();
         auto out = std::vector<unsigned char>();
@@ -382,9 +370,7 @@ TEST_CASE("seqlz: any input is safe for the decoder") {
         if (round % 2 == 0) {
             // random bytes with a plausible header, every other time of coded literals
             c.resize(8 + rng() % 3000);
-            for (auto& b : c) {
-                b = static_cast<unsigned char>(rng());
-            }
+            fill_random(rng, c);
             auto const n_lit = rng() % (c.size() - 1); // up to all bytes behind the header
             c[0] = static_cast<unsigned char>(n_lit);
             c[1] = static_cast<unsigned char>(n_lit >> 8 | (round % 4 == 0 ? SEQLZ_LIT_CODED >> 8 : 0U));
@@ -419,17 +405,6 @@ std::vector<unsigned char> literals_of(std::vector<unsigned char> const& bytes, 
 
 } // namespace
 
-TEST_CASE("seqlz: the compressor's pages come back, with a state shared over many pages") {
-    // One state for all pages, as zram has one per CPU: nothing of one page may change the next.
-    auto st = std::make_unique<seqlz_state>();
-    auto rng = std::mt19937_64(43);
-    for (int round = 0; round < 800; ++round) {
-        CAPTURE(round);
-        auto const p = random_seqlz_page(rng, round % 4);
-        expect_page(compress(*st, p.bytes), p.bytes);
-    }
-}
-
 TEST_CASE("seqlz: the compressor writes what seqlz_encode writes for seqlz_find's sequences") {
     // two states with the same history, one for each side
     auto a = std::make_unique<seqlz_state>();
@@ -446,23 +421,20 @@ TEST_CASE("seqlz: the matcher finds a repeat with its whole length") {
     // Random bytes, and bytes 1 to 1 + len again at 62, with other bytes around both copies. The matcher
     // looks at every position of the page. It hashes 5 bytes, so a repeat of 4 is not found.
     auto state = std::make_unique<seqlz_state>();
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
     auto rng = std::mt19937_64(67);
     for (unsigned len = 4; len <= 56; ++len) {
         CAPTURE(len);
         auto bytes = std::vector<unsigned char>(page_size);
-        for (auto& b : bytes) {
-            b = static_cast<unsigned char>(rng());
-        }
+        fill_random(rng, bytes);
         std::copy_n(bytes.begin() + 1, len, bytes.begin() + 62);
         bytes[61] = static_cast<unsigned char>(bytes[0] + 1);
         bytes[62 + len] = static_cast<unsigned char>(bytes[1 + len] + 1);
-        auto const n = seqlz_find(state.get(), bytes.data(), seq.data());
+        auto const seq = find(*state, bytes);
         if (len == 4) {
-            CHECK(n == 1);
+            CHECK(seq.size() == 1);
             continue;
         }
-        REQUIRE(n == 2);
+        REQUIRE(seq.size() == 2);
         CHECK(seq[0].literals == 62);
         CHECK(seq[0].match == len);
         CHECK(seq[0].offset == 61);
@@ -486,8 +458,8 @@ std::vector<unsigned char> late_match_page() {
 }
 
 // The sequence whose match covers byte at of the page, as {where the match starts, its length, its offset}.
-std::array<unsigned, 3> match_at(std::vector<seqlz_sequence> const& seq, unsigned n, unsigned at) {
-    for (unsigned k = 0, pos = 0; k + 1 < n; ++k) {
+std::array<unsigned, 3> match_at(std::vector<seqlz_sequence> const& seq, unsigned at) {
+    for (unsigned k = 0, pos = 0; k + 1 < seq.size(); ++k) {
         pos += seq[k].literals;
         if (pos <= at && at < pos + seq[k].match) {
             return {pos, seq[k].match, seq[k].offset};
@@ -504,9 +476,8 @@ TEST_CASE("seqlz: the matcher does not step back into the literals") {
     // match starts there: 398 and 399 stay literals, although they repeat 124 and 125.
     auto const page = late_match_page();
     auto state = std::make_unique<seqlz_state>();
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    auto const n = seqlz_find(state.get(), page.data(), seq.data());
-    CHECK(match_at(seq, n, 400) == std::array<unsigned, 3>{400, 12, 400 - 126});
+    auto const seq = find(*state, page);
+    CHECK(match_at(seq, 400) == std::array<unsigned, 3>{400, 12, 400 - 126});
 }
 
 TEST_CASE("seqlz: a match is taken as it is found, not a longer one at the next position") {
@@ -514,40 +485,34 @@ TEST_CASE("seqlz: a match is taken as it is found, not a longer one at the next 
     // byte that differs after it and before it.
     auto rng = std::mt19937_64(97);
     auto page = std::vector<unsigned char>(page_size);
-    for (auto& b : page) {
-        b = static_cast<unsigned char>(rng());
-    }
+    fill_random(rng, page);
     std::copy_n(page.begin() + 1900, 30, page.begin() + 2001);
     page[2031] = static_cast<unsigned char>(page[1930] ^ 1U);
     page[1899] = static_cast<unsigned char>(page[2000] ^ 1U);
     std::copy_n(page.begin() + 2000, 5, page.begin() + 1950);
     page[1955] = static_cast<unsigned char>(page[2005] ^ 1U);
     auto state = std::make_unique<seqlz_state>();
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
-    auto const n = seqlz_find(state.get(), page.data(), seq.data());
-    CHECK(match_at(seq, n, 2000) == std::array<unsigned, 3>{2000, 5, 50});
+    auto const seq = find(*state, page);
+    CHECK(match_at(seq, 2000) == std::array<unsigned, 3>{2000, 5, 50});
 }
 
 TEST_CASE("seqlz: the matcher never takes a position of an earlier page") {
     // The state is shared over the pages, as zram has one per CPU. Page b repeats nothing of its own,
     // only 8 bytes of page a, so it has no match.
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
     auto rng = std::mt19937_64(73);
     auto random_page = [&] {
         auto bytes = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
-        for (auto& b : bytes) {
-            b = static_cast<unsigned char>(rng());
-        }
+        fill_random(rng, bytes);
         return bytes;
     };
     auto state = std::make_unique<seqlz_state>();
     for (int round = 0; round < 20; ++round) {
         CAPTURE(round);
         auto const a = random_page();
-        REQUIRE(seqlz_find(state.get(), a.data(), seq.data()) == 1);
+        REQUIRE(find(*state, a).size() == 1);
         auto b = random_page();
         std::copy_n(a.begin() + 500, 8, b.begin() + 1000);
-        CHECK(seqlz_find(state.get(), b.data(), seq.data()) == 1);
+        CHECK(find(*state, b).size() == 1);
     }
 }
 
@@ -567,9 +532,7 @@ TEST_CASE("seqlz: the matcher reads nothing behind the page") {
     auto c = std::vector<unsigned char>(2 * SEQLZ_BLOCK_SIZE);
     auto rng = std::mt19937_64(79);
     for (int round = 0; round < 20; ++round) {
-        for (unsigned k = 0; k < SEQLZ_BLOCK_SIZE; ++k) {
-            page[k] = static_cast<unsigned char>(rng());
-        }
+        fill_random(rng, {page, SEQLZ_BLOCK_SIZE});
         CHECK(seqlz_find(st.get(), page, seq.data()) == 1);
         CHECK(seqlz_compress(page, c.data(), st.get()) > 0);
     }
@@ -582,22 +545,19 @@ TEST_CASE("seqlz: the matcher looks at every position, also far behind the last 
     // the last offset finds 4 bytes, and only at p: one position later 3 are left. lz4's step, which
     // grows with the literals since the last match, jumps over most of these positions.
     auto state = std::make_unique<seqlz_state>();
-    auto seq = std::vector<seqlz_sequence>(SEQLZ_MAX_SEQUENCES);
     auto rng = std::mt19937_64(71);
     for (unsigned p = 600; p < 616; ++p) {
         CAPTURE(p);
         auto bytes = std::vector<unsigned char>(page_size);
-        for (auto& b : bytes) {
-            b = static_cast<unsigned char>(rng());
-        }
+        fill_random(rng, bytes);
         std::copy_n(bytes.begin() + 4, 8, bytes.begin() + 24);
         bytes[23] = static_cast<unsigned char>(bytes[3] + 1);
         bytes[32] = static_cast<unsigned char>(bytes[12] + 1);
         std::copy_n(bytes.begin() + p - 20, 4, bytes.begin() + p);
         bytes[p - 1] = static_cast<unsigned char>(bytes[p - 21] + 1);
         bytes[p + 4] = static_cast<unsigned char>(bytes[p - 16] + 1);
-        auto const n = seqlz_find(state.get(), bytes.data(), seq.data());
-        REQUIRE(n == 3);
+        auto const seq = find(*state, bytes);
+        REQUIRE(seq.size() == 3);
         CHECK(seq[0].literals == 24);
         CHECK(seq[0].match == 8);
         CHECK(seq[0].offset == 20);
@@ -693,32 +653,34 @@ TEST_CASE("seqlz: the tables need a code for every symbol the compressor may wri
 
 namespace {
 
+// The canonical Huffman code of each symbol, the first code of each length after the codes of all shorter
+// lengths, most significant bit first.
+std::vector<unsigned> canonical_codes(unsigned char const* len, unsigned n) {
+    auto count = std::array<unsigned, 17>{};
+    for (unsigned s = 0; s < n; ++s) {
+        ++count[len[s]];
+    }
+    count[0] = 0;
+    auto next = std::array<unsigned, 17>{};
+    auto code = 0U;
+    for (unsigned l = 1; l <= 16; ++l) {
+        code = (code + count[l - 1]) << 1;
+        next[l] = code;
+    }
+    auto out = std::vector<unsigned>(n);
+    for (unsigned s = 0; s < n; ++s) {
+        out[s] = next[len[s]]++;
+    }
+    return out;
+}
+
 // seqlz written from docs/format.md alone, with raw literals, to pin the format: encoder and decoder share
 // code, so a change to that code would still roundtrip and only change the format. last_token
 // writes a token for the last sequence, ll, ml - 4 = 0 and class 0, which the format does not have.
 std::vector<unsigned char>
 reference_encode(std::vector<seqlz_sequence> const& seq, std::vector<unsigned char> const& literals, bool last_token = false) {
-    // canonical Huffman codes, the first code of each length after the codes of all shorter lengths
-    auto codes = [](unsigned char const* len, unsigned n) {
-        auto count = std::array<unsigned, 17>{};
-        for (unsigned s = 0; s < n; ++s) {
-            ++count[len[s]];
-        }
-        count[0] = 0;
-        auto next = std::array<unsigned, 17>{};
-        auto code = 0U;
-        for (unsigned l = 1; l <= 16; ++l) {
-            code = (code + count[l - 1]) << 1;
-            next[l] = code;
-        }
-        auto out = std::vector<unsigned>(n);
-        for (unsigned s = 0; s < n; ++s) {
-            out[s] = next[len[s]]++;
-        }
-        return out;
-    };
-    auto const token = codes(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
-    auto const len_codes = codes(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS);
+    auto const token = canonical_codes(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
+    auto const len_codes = canonical_codes(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS);
 
     // the bitstream most significant bit first: of each code and number, and of each byte
     auto bits = std::vector<bool>();
@@ -1089,7 +1051,7 @@ TEST_CASE("seqlz: the literals are coded where that saves enough bytes, whatever
             ++raw;
             continue;
         }
-        widths.insert(size_width(c));
+        widths.insert(size_width(lits_count(c)));
         // the sample that decides has every 7th literal, so the real saving is near the least one
         auto const n = lits_count(c);
         CHECK(literal_bytes(c) < n - n / 32);
@@ -1135,31 +1097,15 @@ TEST_CASE("seqlz: a literal stream without its last byte is rejected") {
             set_stream_size(shorter, j, size - 1);
             shorter.erase(shorter.begin() + static_cast<std::ptrdiff_t>(end - 1));
             CHECK(decompress(shorter, out) == -EINVAL);
+            // found before the decoder writes anything into the page
+            CHECK(std::all_of(out.begin(), out.end(), [](unsigned char b) {
+                return b == 0xa5;
+            }));
             ++checked;
         }
     }
     CHECK(checked > 500);
 }
-
-namespace {
-
-// The canonical code of a literal table, most significant bit first: codes of the same length in the
-// order of the bytes, shorter ones first. Returns code -> byte per length.
-std::vector<std::vector<std::pair<unsigned, unsigned char>>> canonical_codes(unsigned char const* lengths) {
-    auto by_length = std::vector<std::vector<std::pair<unsigned, unsigned char>>>(SEQLZ_LIT_BITS + 1);
-    auto code = 0U;
-    for (unsigned l = 1; l <= SEQLZ_LIT_BITS; ++l) {
-        for (unsigned b = 0; b < 256; ++b) {
-            if (lengths[b] == l) {
-                by_length[l].emplace_back(code++, static_cast<unsigned char>(b));
-            }
-        }
-        code <<= 1;
-    }
-    return by_length;
-}
-
-} // namespace
 
 namespace {
 
@@ -1171,9 +1117,7 @@ enum class delta_kind { fields, records };
 // them that differ from the byte 16 before in one bit.
 std::vector<unsigned char> delta_page(std::mt19937_64& rng, delta_kind kind) {
     auto page = std::vector<unsigned char>(page_size);
-    for (auto& b : page) {
-        b = static_cast<unsigned char>(rng());
-    }
+    fill_random(rng, page);
     if (kind == delta_kind::fields) {
         for (unsigned k = 8; k < page_size; k += 8) {
             std::copy_n(page.begin() + 5, 3, page.begin() + k + 5);
@@ -1212,7 +1156,8 @@ TEST_CASE("seqlz: coded literals are 8 streams of canonical codes, most signific
             continue;
         }
         ++(lit_deltas(c) ? deltas : plain);
-        auto const codes = canonical_codes(seqlz_default_lengths.lit[lit_set(c)]);
+        auto const& lens = seqlz_default_lengths.lit[lit_set(c)];
+        auto const codes = canonical_codes(lens, 256);
         auto pos = lit_header(c);
         auto stored = std::vector<unsigned char>(n_lit);
         for (unsigned st = 0; st < 8; ++st) {
@@ -1230,9 +1175,9 @@ TEST_CASE("seqlz: coded literals are 8 streams of canonical codes, most signific
                 auto found = false;
                 for (unsigned l = 1; l <= SEQLZ_LIT_BITS && !found; ++l) {
                     code = code << 1 | next();
-                    for (auto const& [cd, b] : codes[l]) {
-                        if (cd == code) {
-                            stored[k] = b;
+                    for (unsigned b = 0; b < 256; ++b) {
+                        if (lens[b] == l && codes[b] == code) {
+                            stored[k] = static_cast<unsigned char>(b);
                             found = true;
                         }
                     }
@@ -1260,9 +1205,7 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
         if (round % 2 == 0) {
             // a coded header and random streams
             c.resize(1 + rng() % 5000);
-            for (auto& b : c) {
-                b = static_cast<unsigned char>(rng());
-            }
+            fill_random(rng, c);
             if (c.size() >= 16) {
                 auto const n_lit = static_cast<unsigned>(rng() % (page_size + 1));
                 c[0] = static_cast<unsigned char>(n_lit);
@@ -1276,9 +1219,7 @@ TEST_CASE("seqlz: any page with coded literals is safe for the decoder") {
         } else {
             // a page with coded literals, some bytes replaced and maybe cut short
             auto few = std::vector<unsigned char>(3 + rng() % 30);
-            for (auto& b : few) {
-                b = static_cast<unsigned char>(rng());
-            }
+            fill_random(rng, few);
             c = compress(*st, page_with_literals_from(rng, round % 4, few).bytes);
             for (auto f = 1 + rng() % 8; f > 0; --f) {
                 c[rng() % c.size()] = static_cast<unsigned char>(rng());
@@ -1401,13 +1342,6 @@ TEST_CASE("seqlz: the literals' decoder writes nothing into the page, and zeros 
         CHECK(std::all_of(behind, behind + 16, [](unsigned char b) {
             return b == 0;
         }));
-        // another size for the last stream: found once all literals are decoded, before the first
-        // byte of the page
-        set_stream_size(c, 7, stream_size(c, 7) - 1);
-        CHECK(decompress(c, out) == -EINVAL);
-        CHECK(std::all_of(out.begin(), out.end(), [](unsigned char b) {
-            return b == 0xa5;
-        }));
     }
 }
 
@@ -1424,9 +1358,7 @@ TEST_CASE("seqlz: a page without matches but with literals that code well gets t
         expect_page(c, bytes);
         // random bytes do not code: the page stays raw, and whole
         auto random = std::vector<unsigned char>(page_size);
-        for (auto& b : random) {
-            b = static_cast<unsigned char>(rng());
-        }
+        fill_random(rng, random);
         auto const r = compress(*st, random);
         CHECK(!lits_coded(r));
         expect_page(r, random);
@@ -1512,9 +1444,7 @@ TEST_CASE("seqlz: the bytes the deltas are to stay below the bitstream, also wit
             CAPTURE(ml);
             CAPTURE(ll);
             auto page = std::vector<unsigned char>(page_size);
-            for (auto& b : page) {
-                b = static_cast<unsigned char>(rng());
-            }
+            fill_random(rng, page);
             auto seq = std::vector<seqlz_sequence>();
             auto at = 0U;
             for (auto lits = 64U; at + lits + ml + 1 < page_size; lits = ll) {

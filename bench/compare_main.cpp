@@ -3,8 +3,8 @@
 // Paired comparison of two seqlz-bench-* --out files from the same corpus, see docs/plan.md §5.2.
 
 #include "compare.h"
+#include "parse.h"
 
-#include <charconv>
 #include <cstdio>
 #include <exception>
 #include <fstream>
@@ -23,12 +23,6 @@ void usage() {
                  "Both files come from seqlz-bench-* --out on the same corpus. Confidence intervals are 95%%,\n"
                  "from a bootstrap that resamples pages, the same pages for both runs. --resamples default 1000.\n"
                  "--threads default one per CPU, each needs 48 bytes per page.\n");
-}
-
-template <typename T>
-bool parse(std::string_view s, T& out) {
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc{} && ptr == s.data() + s.size();
 }
 
 std::vector<bench::page_result> read(std::string const& path) {
@@ -56,9 +50,9 @@ int main(int argc, char** argv) {
             baseline_path = argv[++i];
         } else if (arg == "--candidate" && has_value) {
             candidate_path = argv[++i];
-        } else if (arg == "--resamples" && has_value && parse(argv[++i], opts.resamples) && opts.resamples > 0) {
-        } else if (arg == "--seed" && has_value && parse(argv[++i], opts.seed)) {
-        } else if (arg == "--threads" && has_value && parse(argv[++i], opts.threads)) {
+        } else if (arg == "--resamples" && has_value && bench::parse(argv[++i], opts.resamples) && opts.resamples > 0) {
+        } else if (arg == "--seed" && has_value && bench::parse(argv[++i], opts.seed)) {
+        } else if (arg == "--threads" && has_value && bench::parse(argv[++i], opts.threads)) {
         } else {
             usage();
             return 2;

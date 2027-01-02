@@ -5,6 +5,7 @@
 
 #include "compare.h"
 #include "harness.h"
+#include "parse.h"
 #include "zsmalloc_cost.h"
 
 #include <sched.h>
@@ -12,10 +13,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
-#if defined(__x86_64__)
-#    include <x86intrin.h>
-#endif
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -80,12 +77,6 @@ void usage() {
                  program);
 }
 
-template <typename T>
-bool parse(std::string_view s, T& out) {
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc{} && ptr == s.data() + s.size();
-}
-
 std::string first_line(std::string const& path) {
     auto in = std::ifstream(path);
     auto line = std::string();
@@ -137,21 +128,6 @@ std::string cpu_model() {
 
 void print_latency(char const* what, bench::latency_summary const& l) {
     std::printf("%-22s %9.0f %9.0f %9.0f %9.0f %9.0f %9.0f\n", what, l.p50, l.p90, l.p99, l.p999, l.max, l.mean);
-}
-
-// the lines of [p, p + n) out of all caches, like the harness's cold measurement
-void flush_lines(void const* p, std::size_t n) {
-#if defined(__x86_64__)
-    auto const* b = static_cast<char const*>(p);
-    for (std::size_t off = 0; off < n; off += 64) {
-        _mm_clflush(b + off);
-    }
-    _mm_clflush(b + n - 1);
-    _mm_mfence();
-#else
-    (void)p;
-    (void)n;
-#endif
 }
 
 // For perf: times one step, compression or decompression, for every page in every loop and nothing
@@ -221,8 +197,8 @@ int decode_loop(bench::corpus const& c,
                     for (std::size_t k = 0; k < other.size(); k += 64) {
                         sum += other[k];
                     }
-                    flush_lines(p.data(), p.size());
-                    flush_lines(out.data(), out.size());
+                    bench::flush(p.data(), p.size());
+                    bench::flush(out.data(), out.size());
                 }
                 len = static_cast<unsigned int>(out.size());
                 auto const t0 = std::chrono::steady_clock::now();
@@ -306,7 +282,7 @@ int main(int argc, char** argv) {
                 // name or name:level
                 auto const name = spec.substr(0, spec.find(':'));
                 auto level = BENCH_LEVEL_DEFAULT;
-                if (name.size() < spec.size() && !parse(spec.substr(name.size() + 1), level)) {
+                if (name.size() < spec.size() && !bench::parse(spec.substr(name.size() + 1), level)) {
                     usage();
                     return 2;
                 }
@@ -327,7 +303,7 @@ int main(int argc, char** argv) {
             base = argv[++i];
         } else if (arg == "--out" && has_value) {
             out_path = argv[++i];
-        } else if (arg == "--decode-loop" && has_value && parse(argv[++i], decode_loops) && decode_loops > 0) {
+        } else if (arg == "--decode-loop" && has_value && bench::parse(argv[++i], decode_loops) && decode_loops > 0) {
         } else if (arg == "--cold") {
             decode_cold = true;
         } else if (arg == "--flush") {
@@ -337,9 +313,9 @@ int main(int argc, char** argv) {
             loop_compress = true;
         } else if (arg == "--no-timing") {
             opts.measure_time = false;
-        } else if (arg == "--repetitions" && has_value && parse(argv[++i], opts.repetitions) && opts.repetitions > 0) {
-        } else if (arg == "--cpu" && has_value && parse(argv[++i], cpu)) {
-        } else if (arg == "--level" && has_value && parse(argv[++i], opts.level)) {
+        } else if (arg == "--repetitions" && has_value && bench::parse(argv[++i], opts.repetitions) && opts.repetitions > 0) {
+        } else if (arg == "--cpu" && has_value && bench::parse(argv[++i], cpu)) {
+        } else if (arg == "--level" && has_value && bench::parse(argv[++i], opts.level)) {
         } else if (arg == "--dict" && has_value) {
             dict_path = argv[++i];
         } else {
@@ -441,7 +417,7 @@ int main(int argc, char** argv) {
             std::printf("stored uncompressed    %zu pages (comp_len >= %zu)\n", s.huge, model.huge_class_size());
             std::printf("memory per CPU         %zu bytes as kmalloc() and vmalloc() hand them out: compression %zu, "
                         "decompression %zu%s\n",
-                        r.stream_bytes,
+                        r.cctx_bytes + r.dctx_bytes,
                         r.cctx_bytes,
                         r.dctx_bytes,
                         codec->create_dctx != nullptr ? "" : " (no decompression context of its own)");

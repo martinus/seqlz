@@ -82,8 +82,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         abort();
     if (len == 0)
         return 0;
-    memset(out, 0xa5, SEQLZ_BLOCK_SIZE);
-    unwritten(out, SEQLZ_BLOCK_SIZE);
+    fill_unwritten(out, SEQLZ_BLOCK_SIZE, 0xa5);
     if (seqlz_decompress(dst, len, out, scratch) != 0 || memcmp(out, page, SEQLZ_BLOCK_SIZE) != 0)
         abort();
     return 0;

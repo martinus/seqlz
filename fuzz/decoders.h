@@ -49,30 +49,26 @@ static void decoders_init(void) {
 static int decoders_agree(const unsigned char* data, size_t len, const unsigned char* want) {
     unsigned char* src = malloc(len ? len : 1);
     int valid[DECODERS], agree = 1, k;
+    const unsigned char* page;
 
     if (!src)
         abort();
     memcpy(src, data, len);
-    for (k = 0; k < DECODERS; k++) {
-        memset(decoders_out[k], 0x11 * (k + 1), SEQLZ_BLOCK_SIZE);
-        unwritten(decoders_out[k], SEQLZ_BLOCK_SIZE);
-    }
+    for (k = 0; k < DECODERS; k++)
+        fill_unwritten(decoders_out[k], SEQLZ_BLOCK_SIZE, 0x11 * (k + 1));
     unwritten(decoders_scratch, SEQLZ_MEM_DECOMPRESS);
     valid[0] = seqlz_decompress(src, (unsigned int)len, decoders_out[0], decoders_scratch) == 0;
     valid[1] = seqlz_ref_decode(&decoders_ref, src, len, decoders_out[1]) == 0;
     valid[2] = cr_decode_d(src, len, decoders_out[2]) == 0;
     valid[3] = cr_decode_r(src, len, decoders_out[3]) == 0;
     free(src);
+    /* the page the writer made, else what seqlz_decompress() made */
+    page = want ? want : valid[0] ? decoders_out[0] : NULL;
     for (k = 0; k < DECODERS; k++) {
-        const unsigned char* same = want ? want : decoders_out[0];
-
-        if (valid[k] != (want ? 1 : valid[0]) || (valid[k] && memcmp(decoders_out[k], same, SEQLZ_BLOCK_SIZE) != 0))
+        if (valid[k] != (want ? 1 : valid[0]) || (valid[k] && memcmp(decoders_out[k], page, SEQLZ_BLOCK_SIZE) != 0))
             agree = 0;
     }
     if (!agree) {
-        /* "another block" against the page the writer made, else against seqlz_decompress()'s */
-        const unsigned char* page = want ? want : valid[0] ? decoders_out[0] : NULL;
-
         fprintf(stderr, "decoders differ on %zu bytes%s:", len, want ? " that the writer made valid" : "");
         for (k = 0; k < DECODERS; k++) {
             const char* said = "invalid";

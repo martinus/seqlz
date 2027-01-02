@@ -24,8 +24,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size);
 
 /* decodes into out, which holds other bytes before, so that a byte the decoder skips shows */
 static int decodes_to(const unsigned char* page, unsigned int len) {
-    memset(out, 0xa5, SEQLZ_BLOCK_SIZE);
-    unwritten(out, SEQLZ_BLOCK_SIZE);
+    fill_unwritten(out, SEQLZ_BLOCK_SIZE, 0xa5);
     unwritten(scratch, SEQLZ_MEM_DECOMPRESS);
     return seqlz_decompress(dst, len, out, scratch) == 0 && memcmp(out, page, SEQLZ_BLOCK_SIZE) == 0;
 }

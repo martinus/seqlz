@@ -92,7 +92,9 @@ std::vector<unsigned char> seqlz_token_lengths(std::vector<double> const& counts
     auto best_bits = 0.0;
     // at most 1 << SEQLZ_TOKEN_BITS codes fit, the escape is one of them
     auto const most = std::min(counts.size(), (std::size_t{1} << SEQLZ_TOKEN_BITS) - 1);
-    for (auto k = std::size_t{64}; k <= most; k = k + 64 <= most || k == most ? k + 64 : most) {
+    // k is 64, 128, ... and most
+    for (auto step = std::size_t{64}; step < most + 64; step += 64) {
+        auto const k = std::min(step, most);
         auto kept = std::vector<double>();
         auto escaped = 1.0;
         for (std::size_t i = 0; i < order.size(); ++i) {

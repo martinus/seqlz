@@ -310,12 +310,12 @@ TEST_CASE("harness: level and dictionary reach the codec, and its memory is repo
 
     auto const def = run_codec(c, trim_codec, model, untimed());
     CHECK(def.level == 5);
-    CHECK(def.stream_bytes == 600);
+    CHECK((def.cctx_bytes + def.dctx_bytes) == 600);
     CHECK(def.params_bytes == 0);
 
     auto const l2 = run_codec(c, trim_codec, model, untimed(2, std::vector<std::byte>(1000)));
     CHECK(l2.level == 2);
-    CHECK(l2.stream_bytes == 300);
+    CHECK((l2.cctx_bytes + l2.dctx_bytes) == 300);
     CHECK(l2.params_bytes == 1000);
     CHECK(l2.pages.size() == 1);
 
@@ -335,13 +335,13 @@ TEST_CASE("harness: compress gets the compression context, decompress its own on
     CHECK(shared.pages.size() == 2);
     CHECK(shared.cctx_bytes == 600);
     CHECK(shared.dctx_bytes == 0);
-    CHECK(shared.stream_bytes == 600);
+    CHECK((shared.cctx_bytes + shared.dctx_bytes) == 600);
 
     auto const split = run_codec(c, split_codec, model, untimed());
     CHECK(split.pages.size() == 2);
     CHECK(split.cctx_bytes == 600);
     CHECK(split.dctx_bytes == 7);
-    CHECK(split.stream_bytes == 607);
+    CHECK((split.cctx_bytes + split.dctx_bytes) == 607);
     auto const codecs = std::array<bench_codec const*, 2>{&split_codec, &trim_codec};
     auto const both = bench::run_interleaved(c, codecs, model, untimed());
     CHECK(both[0].dctx_bytes == 7);
@@ -428,8 +428,8 @@ TEST_CASE("harness: interleaved, each codec can have its own level") {
     auto const r = bench::run_interleaved(c, codecs, model, opts);
     CHECK(r[0].level == 2);
     CHECK(r[1].level == 7);
-    CHECK(r[0].stream_bytes == 300);
-    CHECK(r[1].stream_bytes == 800);
+    CHECK(r[0].cctx_bytes + r[0].dctx_bytes == 300);
+    CHECK(r[1].cctx_bytes + r[1].dctx_bytes == 800);
 
     opts.levels = {};
     auto const same = bench::run_interleaved(c, codecs, model, opts);

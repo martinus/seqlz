@@ -78,26 +78,6 @@ std::vector<unsigned char> compress(std::vector<unsigned char> const& page) {
     return c;
 }
 
-// Both decoders on the same input: the same verdict, and for a valid page the same bytes. Returns the
-// page, empty for an invalid input.
-std::vector<unsigned char> check_same(seqlz_ref const* r, std::vector<unsigned char> const& c) {
-    auto fast = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE, 0xa5);
-    auto slow = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE, 0x5a);
-    auto scratch = std::vector<unsigned char>(SEQLZ_MEM_DECOMPRESS);
-    // exactly sized copies, so that ASan sees a read past the end
-    auto const in = std::make_unique<unsigned char[]>(c.size() + (c.empty() ? 1 : 0));
-    std::copy(c.begin(), c.end(), in.get());
-    auto const r_fast = seqlz_decompress(in.get(), static_cast<unsigned>(c.size()), fast.data(), scratch.data());
-    auto const r_ref = seqlz_ref_decode(r, in.get(), c.size(), slow.data());
-    REQUIRE((r_ref == 0 || r_ref == -1));
-    REQUIRE((r_fast == 0) == (r_ref == 0));
-    if (r_ref != 0) {
-        return {};
-    }
-    REQUIRE(fast == slow);
-    return slow;
-}
-
 // A page of PAGE raw literals with a token that takes them all, with class c and the offset bits of
 // class 1 if c is 1: the last sequence as it was before it lost its token. Invalid.
 std::vector<unsigned char> one_sequence(seqlz_ref const& r, unsigned int c) {
@@ -137,18 +117,18 @@ std::vector<unsigned char> one_match(seqlz_ref const& r, unsigned int* padding) 
 
 TEST_CASE("seqlz_ref: the example of docs/format.md is ab 2048 times") {
     auto const r = make_ref();
-    auto const c = std::array<unsigned char, 9>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
     auto out = std::vector<unsigned char>(SEQLZ_BLOCK_SIZE);
-    REQUIRE(seqlz_ref_decode(r.get(), c.data(), c.size(), out.data()) == 0);
+    REQUIRE(seqlz_ref_decode(r.get(), example.data(), example.size(), out.data()) == 0);
     for (std::size_t k = 0; k < out.size(); ++k) {
         REQUIRE(out[k] == (k % 2 ? 'b' : 'a'));
     }
     // without the last byte the match is cut, and the last sequence has no token: token 0 after the
     // match, as the page had before, is invalid
-    auto const shorter = std::array<unsigned char, 8>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb};
+    auto const shorter = cut(example, 8);
     CHECK(seqlz_ref_decode(r.get(), shorter.data(), shorter.size(), out.data()) == -1);
     // token 0 has no code: the escape and the 12 bits of 0
-    auto const with_token = std::array<unsigned char, 11>{0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x64, 0x00, 0x00};
+    auto with_token = shorter;
+    with_token.insert(with_token.end(), {0x64, 0x00, 0x00});
     CHECK(seqlz_ref_decode(r.get(), with_token.data(), with_token.size(), out.data()) == -1);
 }
 
@@ -161,7 +141,7 @@ TEST_CASE("seqlz_ref: the compressor's pages decode the same with both decoders,
         auto const page = make_page(rng, round);
         auto const c = compress(page);
         coded += (c[1] & 0x80) != 0;
-        REQUIRE(check_same(r.get(), c) == page);
+        REQUIRE(decode_all(*r, c) == page);
     }
     // the pages have to exercise both layouts
     CHECK(coded > 30);
@@ -213,14 +193,14 @@ TEST_CASE("seqlz_ref: literals as deltas decode the same with both decoders, and
         CAPTURE(round);
         auto const page = delta_page(rng, round);
         auto const c = compress(page);
-        REQUIRE(check_same(r.get(), c) == page);
+        REQUIRE(decode_all(*r, c) == page);
         if ((c[1] & 0x80) == 0 || (c[2] & SEQLZ_LIT_DELTA) == 0) {
             continue;
         }
         ++deltas[static_cast<std::size_t>(round % 3)];
         for (auto q = 0U; q < 8U; ++q) {
-            check_same(r.get(), with_bit_flipped(c, 2, q));
-            check_same(r.get(), with_bit_flipped(c, 3, q));
+            decode_all(*r, with_bit_flipped(c, 2, q));
+            decode_all(*r, with_bit_flipped(c, 3, q));
         }
     }
     CHECK(deltas[0] == 20);
@@ -254,7 +234,7 @@ TEST_CASE("seqlz_ref: deltas of literals that start around the block's byte 8") 
             REQUIRE(c.size() > 3);
             REQUIRE((c[1] & 0x80) != 0);
             REQUIRE((c[2] & SEQLZ_LIT_DELTA) != 0);
-            CHECK(check_same(r.get(), c) == page);
+            CHECK(decode_all(*r, c) == page);
         }
     }
 }
@@ -270,19 +250,19 @@ TEST_CASE("seqlz_ref: damaged pages are valid or invalid for both decoders alike
         for (int f = 0; f < 1 + round % 3; ++f) { // bits flipped
             c[rng() % c.size()] ^= static_cast<unsigned char>(1U << (rng() % 8));
         }
-        check_same(r.get(), c);
+        decode_all(*r, c);
         c = page; // cut short
         c.resize(rng() % c.size());
-        check_same(r.get(), c);
+        decode_all(*r, c);
         c = page; // bytes appended, which a valid page ignores
         for (int k = 0; k < 1 + round % 9; ++k) {
             c.push_back(static_cast<unsigned char>(rng()));
         }
-        check_same(r.get(), c);
+        decode_all(*r, c);
         c = page; // a byte replaced, often in the headers
         c[rng() % std::min<std::size_t>(c.size(), 1U + static_cast<unsigned>(round) % 24U)] =
             static_cast<unsigned char>(rng());
-        check_same(r.get(), c);
+        decode_all(*r, c);
     }
 }
 
@@ -308,10 +288,10 @@ TEST_CASE("seqlz_ref: a page of literals only has no bits, and as many literals 
     auto const good = literals_only(SEQLZ_BLOCK_SIZE);
     REQUIRE(seqlz_ref_decode(r.get(), good.data(), good.size(), out.data()) == 0);
     CHECK(out[7] == 49);
-    check_same(r.get(), good);
+    decode_all(*r, good);
     for (auto const& bad : {literals_only(SEQLZ_BLOCK_SIZE - 1), one_sequence(*r, 0), one_sequence(*r, 1)}) {
         CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-        check_same(r.get(), bad);
+        decode_all(*r, bad);
     }
 }
 
@@ -325,30 +305,30 @@ TEST_CASE("seqlz_ref: a page ends where its bits end, the rest of the last byte 
     auto longer = good;
     longer.push_back(0);
     CHECK(seqlz_ref_decode(r.get(), longer.data(), longer.size(), out.data()) == -1);
-    check_same(r.get(), longer);
+    decode_all(*r, longer);
     // a bit set after the page's bits
     REQUIRE(padding > 0);
     auto set_bit = good;
     set_bit.back() = static_cast<unsigned char>(set_bit.back() | 1U);
     CHECK(seqlz_ref_decode(r.get(), set_bit.data(), set_bit.size(), out.data()) == -1);
-    check_same(r.get(), set_bit);
+    decode_all(*r, set_bit);
 
     // the compressor's pages, raw and coded, with one byte more, of either value
     auto rng = std::mt19937_64(126);
     for (int round = 0; round < 20; ++round) {
         auto const c = compress(make_page(rng, round % 6));
-        REQUIRE(!check_same(r.get(), c).empty());
+        REQUIRE(!decode_all(*r, c).empty());
         for (unsigned char const extra : {static_cast<unsigned char>(0x00), static_cast<unsigned char>(0xff)}) {
             auto bad = c;
             bad.push_back(extra);
             CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-            check_same(r.get(), bad);
+            decode_all(*r, bad);
         }
         // the lowest bit of the last byte set: where that is a bit after the last code, the page is
         // invalid, and both decoders must say the same
         auto flipped = c;
         flipped.back() = static_cast<unsigned char>(flipped.back() ^ 1U);
-        check_same(r.get(), flipped);
+        decode_all(*r, flipped);
     }
 
     // a literal stream one byte longer than its codes: stream 0's size one more, a 0 byte after it
@@ -356,32 +336,22 @@ TEST_CASE("seqlz_ref: a page ends where its bits end, the rest of the last byte 
     for (int round = 0; tried < 10; ++round) {
         CAPTURE(round);
         auto const c = compress(make_page(rng, 5));
-        auto const w = size_width(c[0] | (c[1] & 0x7fU) << 8);
-        auto S = std::vector<unsigned int>(8);
-        for (unsigned int j = 0; j < 8; ++j) {
-            for (unsigned int i = 0; i < w; ++i) {
-                auto const q = j * w + i;
-                S[j] |= ((c[3 + q / 8] >> (q % 8)) & 1U) << i;
-            }
-        }
-        if (S[0] + 1 >= 1U << w) {
+        auto const w = size_width(header_count(c));
+        auto const size = stream_size(c, 0);
+        if (size + 1 >= 1U << w) {
             continue;
         }
         ++tried;
-        ++S[0];
         auto bad = c;
-        for (unsigned int q = 0; q < 8 * w; ++q) {
-            auto const bitv = (S[q / w] >> (q % w)) & 1U;
-            bad[3 + q / 8] = static_cast<unsigned char>((bad[3 + q / 8] & ~(1U << (q % 8))) | bitv << (q % 8));
-        }
-        bad.insert(bad.begin() + 3 + w + S[0] - 1, 0);
+        set_stream_size(bad, 0, size + 1);
+        bad.insert(bad.begin() + 3 + w + size, 0);
         CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-        check_same(r.get(), bad);
+        decode_all(*r, bad);
         // the lowest bit of stream 0's last byte set: where that is a bit after its last code, the
         // page is invalid, and both decoders must say the same
         auto flipped = c;
-        flipped[3 + w + S[0] - 2] = static_cast<unsigned char>(flipped[3 + w + S[0] - 2] ^ 1U);
-        check_same(r.get(), flipped);
+        flipped[3 + w + size - 1] = static_cast<unsigned char>(flipped[3 + w + size - 1] ^ 1U);
+        decode_all(*r, flipped);
     }
 }
 
@@ -395,16 +365,18 @@ TEST_CASE("seqlz_ref: literal streams that end at every place of a byte, their p
         CAPTURE(seed);
         for (unsigned int n = 300; n < 600; ++n) {
             CAPTURE(n);
-            check_same(r.get(), coded_literals(*r, n, [seed](unsigned int k) {
-                           return ((k + 1) * 2654435761U + seed * 40503U) >> 31 ? 0xffU : 0x71U;
-                       }));
+            auto stored = octets(n);
+            for (unsigned int k = 0; k < n; ++k) {
+                stored[k] = ((k + 1) * 2654435761U + seed * 40503U) >> 31 ? 0xff : 0x71;
+            }
+            decode_all(*r, coded_block(*r, stored));
         }
     }
     for (unsigned int b : {0x65U, 0x71U, 0x00U, 0xffU}) {
         CAPTURE(b);
         for (unsigned int n = 16; n + 40 <= SEQLZ_BLOCK_SIZE && n < 1200; ++n) {
             CAPTURE(n);
-            auto const page = check_same(r.get(), coded_run(*r, n, b));
+            auto const page = decode_all(*r, coded_block(*r, octets(n, static_cast<unsigned char>(b))));
             REQUIRE(page.size() == SEQLZ_BLOCK_SIZE);
             CHECK(std::all_of(page.begin(), page.end(), [&](unsigned char x) {
                 return x == b;
@@ -427,29 +399,19 @@ TEST_CASE("seqlz_ref: coded literals need a byte 2 up to 15 and every code insid
             auto bad = c;
             bad[2] = static_cast<unsigned char>(b2);
             CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-            check_same(r.get(), bad);
+            decode_all(*r, bad);
         }
         // one byte of stream 0 given to stream 1: the same bytes, but stream 0's last code is outside
-        auto const w = size_width(c[0] | (c[1] & 0x7fU) << 8);
-        auto S = std::vector<unsigned int>(8);
-        for (unsigned int j = 0; j < 8; ++j) {
-            for (unsigned int i = 0; i < w; ++i) {
-                auto const q = j * w + i;
-                S[j] |= ((c[3 + q / 8] >> (q % 8)) & 1U) << i;
-            }
-        }
-        if (S[0] == 0 || S[1] + 1 >= 1U << w) {
+        auto const s0 = stream_size(c, 0);
+        auto const s1 = stream_size(c, 1);
+        if (s0 == 0 || s1 + 1 >= 1U << size_width(header_count(c))) {
             continue;
         }
         ++tried;
-        --S[0];
-        ++S[1];
         auto bad = c;
-        for (unsigned int q = 0; q < 8 * w; ++q) {
-            auto const bitv = (S[q / w] >> (q % w)) & 1U;
-            bad[3 + q / 8] = static_cast<unsigned char>((bad[3 + q / 8] & ~(1U << (q % 8))) | bitv << (q % 8));
-        }
+        set_stream_size(bad, 0, s0 - 1);
+        set_stream_size(bad, 1, s1 + 1);
         CHECK(seqlz_ref_decode(r.get(), bad.data(), bad.size(), out.data()) == -1);
-        check_same(r.get(), bad);
+        decode_all(*r, bad);
     }
 }

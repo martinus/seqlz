@@ -47,14 +47,6 @@ std::uint64_t ticks() {
     return t;
 }
 
-void flush(void const* p, std::size_t size) {
-    auto const* b = static_cast<char const*>(p);
-    for (std::size_t off = 0; off < size; off += cache_line) {
-        _mm_clflush(b + off);
-    }
-    _mm_mfence();
-}
-
 #elif defined(__aarch64__)
 
 // The PMU's cycle counter, through perf_event_open. cntvct_el0, which steady_clock reads, runs at only 19
@@ -111,23 +103,10 @@ std::uint64_t ticks() {
     return read_cycle_counter();
 }
 
-void flush(void const* p, std::size_t size) {
-    auto const* b = static_cast<char const*>(p);
-    for (std::size_t off = 0; off < size; off += cache_line) {
-        asm volatile("dc civac, %0" ::"r"(b + off) : "memory");
-    }
-    asm volatile("dsb ish" ::: "memory");
-}
-
 #else
 
 std::uint64_t ticks() {
     return static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-}
-
-void flush(void const* p, std::size_t size) {
-    (void)p;
-    (void)size;
 }
 
 #endif
@@ -166,6 +145,24 @@ double ns_per_tick() {
 }
 
 } // namespace
+
+void flush(void const* p, std::size_t size) {
+    auto const* const end = static_cast<char const*>(p) + size;
+    // from the start of its line, so that the last line is one of them
+    for (auto const* b = static_cast<char const*>(p) - reinterpret_cast<std::uintptr_t>(p) % cache_line; b < end;
+         b += cache_line) {
+#if defined(__x86_64__)
+        _mm_clflush(b);
+#elif defined(__aarch64__)
+        asm volatile("dc civac, %0" ::"r"(b) : "memory");
+#endif
+    }
+#if defined(__x86_64__)
+    _mm_mfence();
+#elif defined(__aarch64__)
+    asm volatile("dsb ish" ::: "memory");
+#endif
+}
 
 double timer_step_ns() {
     // Loops of n and n + 1 iterations differ by about a cycle. The shortest of several runs per n leaves
@@ -532,7 +529,6 @@ std::vector<run_result> run_interleaved(corpus const& c,
     for (std::size_t k = 0; k < n; ++k) {
         results[k].cctx_bytes = instances[k]->contexts().compression_bytes();
         results[k].dctx_bytes = instances[k]->contexts().decompression_bytes();
-        results[k].stream_bytes = results[k].cctx_bytes + results[k].dctx_bytes;
         results[k].params_bytes = instances[k]->params_bytes();
     }
     return results;

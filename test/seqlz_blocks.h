@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
-// Blocks made by hand, as docs/format.md writes them, for test/seqlz_ref_test.cpp and
-// test/seqlz_rules_test.cpp: a writer of the bits, coded literals. inline,
-// so that each test file takes what it needs.
+// Blocks made by hand, as docs/format.md writes them, for test/seqlz_test.cpp, test/seqlz_ref_test.cpp and
+// test/seqlz_rules_test.cpp: a writer of the bits, the header and the streams of coded literals, raw blocks,
+// and every decoder on a block. inline, so that each test file takes what it needs.
 #ifndef SEQLZ_TEST_SEQLZ_BLOCKS_H
 #define SEQLZ_TEST_SEQLZ_BLOCKS_H
 
@@ -14,9 +14,31 @@ extern "C" {
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <vector>
+
+// the clean-room decoders D and R, whose cr_decode() CMake renames
+extern "C" {
+int cr_decode_d(unsigned char const* src, std::size_t len, unsigned char* out);
+int cr_decode_r(unsigned char const* src, std::size_t len, unsigned char* out);
+}
+
+using octets = std::vector<unsigned char>;
+
+// docs/format.md's example, ab 2048 times
+inline octets const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+
+inline octets example_page() {
+    auto page = octets(SEQLZ_BLOCK_SIZE);
+    for (unsigned int k = 0; k < SEQLZ_BLOCK_SIZE; ++k) {
+        page[k] = k % 2 ? 'b' : 'a';
+    }
+    return page;
+}
 
 inline seqlz_ref_tables format_tables() {
     return {seqlz_default_lengths.token, seqlz_default_lengths.value, seqlz_default_lengths.lit};
@@ -36,7 +58,7 @@ inline std::unique_ptr<seqlz_ref> make_ref() {
 
 // Bits most significant first, as docs/format.md writes the bitstream, for pages made by hand.
 struct bit_writer {
-    std::vector<unsigned char> bytes;
+    octets bytes;
     unsigned int n = 0;
 
     void put(unsigned int v, unsigned int bits) {
@@ -84,50 +106,152 @@ struct bit_writer {
     }
 };
 
-// literals raw literals, k * 7 for literal k, and no bits: valid only with PAGE of them.
-inline std::vector<unsigned char> literals_only(unsigned int literals) {
-    auto c_page = std::vector<unsigned char>{static_cast<unsigned char>(literals), static_cast<unsigned char>(literals >> 8)};
-    for (unsigned int k = 0; k < literals; ++k) {
-        c_page.push_back(static_cast<unsigned char>(k * 7));
-    }
-    return c_page;
+// The literal count in the header: a u16 without the coded flag.
+inline unsigned int header_count(octets const& c) {
+    return (c[0] | static_cast<unsigned int>(c[1]) << 8) & ~SEQLZ_LIT_CODED;
 }
 
-// A page of n literals literal_of(k), coded with literal table 0, then a match from 1 back to the end of the page; valid if
-// the last literal repeats as the match needs, as for literals all the same.
-template <typename F>
-std::vector<unsigned char> coded_literals(seqlz_ref const& r, unsigned int n, F literal_of) {
-    auto streams = std::vector<bit_writer>(8);
-    for (unsigned int k = 0; k < n; ++k) {
-        streams[k % 8].symbol(r.lit[0], literal_of(k));
+// The 8 stream sizes of coded literals, size_width() bits each: stream st's at bit st * width, counted from
+// byte 3, the end of the header.
+inline unsigned int stream_size(octets const& c, unsigned int st) {
+    auto const w = size_width(header_count(c));
+    auto v = 0U;
+    for (unsigned int i = 0; i < w; ++i) {
+        auto const bit = st * w + i;
+        v |= ((c[3 + bit / 8] >> (bit % 8)) & 1U) << i;
     }
-    auto const w = size_width(n);
-    auto c = std::vector<unsigned char>{static_cast<unsigned char>(n), static_cast<unsigned char>(0x80 | n >> 8), 0};
-    auto sizes = bit_writer{};
-    for (int j = 7; j >= 0; --j) {
-        sizes.put(static_cast<unsigned int>(streams[static_cast<std::size_t>(j)].bytes.size()), w);
+    return v;
+}
+
+inline void set_stream_size(octets& c, unsigned int st, unsigned int size) {
+    auto const w = size_width(header_count(c));
+    for (unsigned int i = 0; i < w; ++i) {
+        auto const bit = st * w + i;
+        auto const mask = static_cast<unsigned char>(1U << (bit % 8));
+        auto& b = c[3 + bit / 8];
+        b = static_cast<unsigned char>((size >> i) & 1U ? b | mask : b & ~mask);
     }
-    // the sizes are one little endian number, s[0] in the lowest bits: the bytes of the big endian
-    // writer the other way round
-    c.insert(c.end(), sizes.bytes.rbegin(), sizes.bytes.rend());
-    for (auto const& s : streams) {
-        c.insert(c.end(), s.bytes.begin(), s.bytes.end());
-    }
-    auto seq = bit_writer{};
-    // ll and ml - 4 at their caps, class 0 with the offset 1 a page starts with
-    seq.token(r.tok, 15 + 16 * 31);
-    seq.value(r.val, n - 15);
-    seq.value(r.val, SEQLZ_BLOCK_SIZE - n - 35);
-    c.insert(c.end(), seq.bytes.begin(), seq.bytes.end());
+}
+
+// A block of raw literals, then the sequences' bitstream b.
+inline octets raw_block(octets const& literals, octets const& b) {
+    auto c = octets{static_cast<unsigned char>(literals.size()), static_cast<unsigned char>(literals.size() >> 8)};
+    c.insert(c.end(), literals.begin(), literals.end());
+    c.insert(c.end(), b.begin(), b.end());
     return c;
 }
 
-// n literals b: stream j has the codes of the literals j, j + 8, ..., all of the same length, so as n
-// grows each stream's bits end at every place of a byte.
-inline std::vector<unsigned char> coded_run(seqlz_ref const& r, unsigned int n, unsigned int b) {
-    return coded_literals(r, n, [b](unsigned int) {
-        return b;
-    });
+// literals raw literals, k * 7 for literal k, and no bits: valid only with BLOCK of them.
+inline octets literals_only(unsigned int literals) {
+    auto lits = octets(literals);
+    for (unsigned int k = 0; k < literals; ++k) {
+        lits[k] = static_cast<unsigned char>(k * 7);
+    }
+    return raw_block(lits, {});
+}
+
+// The rest of the block after n literals: all n literals with a match from 1 back, class 0 with the offset 1
+// a block starts with, then only matches, also from 1 back: pieces of 4 bytes, then one of the rest. None
+// for n = BLOCK.
+inline octets rest_of_block(seqlz_ref const& r, unsigned int n, unsigned int pieces = 0) {
+    auto w = bit_writer{};
+    auto sequence = [&](unsigned int ll, unsigned int ml) {
+        auto const llf = std::min(ll, 15U);
+        auto const mlf = std::min(ml - 4U, 31U);
+        w.token(r.tok, llf + 16U * mlf);
+        if (llf == 15) {
+            w.value(r.val, ll - 15U);
+        }
+        if (mlf == 31) {
+            w.value(r.val, ml - 35U);
+        }
+    };
+    if (n == SEQLZ_BLOCK_SIZE) {
+        return {};
+    }
+    auto ll = n;
+    for (unsigned int k = 0; k < pieces; ++k) {
+        sequence(ll, 4);
+        ll = 0;
+    }
+    sequence(ll, SEQLZ_BLOCK_SIZE - n - 4U * pieces);
+    return w.bytes;
+}
+
+// A block with coded literals as docs/format.md lays it out: the stored literals in 8 streams, coded with
+// literal table 0; deltas is the header's e, whether the literals are deltas. edit may change the streams
+// before they go in. b is the sequences' bitstream, by default rest_of_block().
+inline octets coded_block(seqlz_ref const& r,
+                          octets const& stored,
+                          bool deltas = false,
+                          std::function<void(std::array<octets, 8>&)> const& edit = {},
+                          octets const* b = nullptr) {
+    auto const n = static_cast<unsigned int>(stored.size());
+    auto writers = std::array<bit_writer, 8>{};
+    for (unsigned int k = 0; k < n; ++k) {
+        writers[k % 8].symbol(r.lit[0], stored[k]);
+    }
+    auto streams = std::array<octets, 8>{};
+    for (unsigned int j = 0; j < 8; ++j) {
+        streams[j] = writers[j].bytes;
+    }
+    if (edit) {
+        edit(streams);
+    }
+    auto c = octets{
+        static_cast<unsigned char>(n), static_cast<unsigned char>(0x80 | n >> 8), static_cast<unsigned char>(deltas ? 8 : 0)};
+    c.resize(3 + size_width(n), 0);
+    for (unsigned int j = 0; j < 8; ++j) {
+        set_stream_size(c, j, static_cast<unsigned int>(streams[j].size()));
+    }
+    for (auto const& s : streams) {
+        c.insert(c.end(), s.begin(), s.end());
+    }
+    auto const sequences = b ? *b : rest_of_block(r, n);
+    c.insert(c.end(), sequences.begin(), sequences.end());
+    return c;
+}
+
+inline octets cut(octets const& c, std::size_t len) {
+    return {c.begin(), c.begin() + static_cast<std::ptrdiff_t>(len)};
+}
+
+// Every decoder on c, each from an allocation of exactly its size: seqlz_decompress(), seqlz_ref_decode(), and
+// the clean-room D and R. They must say the same, and for a valid block decode it to the same page. Returns
+// that page, empty if they call c invalid.
+inline octets decode_all(seqlz_ref const& r, octets const& c) {
+    auto in = std::make_unique<unsigned char[]>(c.empty() ? 1 : c.size());
+    std::copy(c.begin(), c.end(), in.get());
+    auto out = std::array<octets, 4>{};
+    // other bytes in each before, so that one that no decoder writes shows
+    for (std::size_t k = 0; k < out.size(); ++k) {
+        out[k].assign(SEQLZ_BLOCK_SIZE, static_cast<unsigned char>(0x11 * (k + 1)));
+    }
+    auto scratch = octets(SEQLZ_MEM_DECOMPRESS);
+    auto const ref = seqlz_ref_decode(&r, in.get(), c.size(), out[1].data());
+    CHECK((ref == 0 || ref == -1));
+    auto const said = std::array<bool, 4>{
+        seqlz_decompress(in.get(), static_cast<unsigned int>(c.size()), out[0].data(), scratch.data()) == 0,
+        ref == 0,
+        cr_decode_d(in.get(), c.size(), out[2].data()) == 0,
+        cr_decode_r(in.get(), c.size(), out[3].data()) == 0};
+    for (std::size_t k = 1; k < said.size(); ++k) {
+        CAPTURE(k);
+        CHECK(said[k] == said[0]);
+        if (said[k] && said[0]) {
+            CHECK(out[k] == out[0]);
+        }
+    }
+    return said[0] ? out[0] : octets{};
+}
+
+// Whether decode_all() calls c valid, and if page is given, that its page is *page.
+inline bool valid(seqlz_ref const& r, octets const& c, octets const* page = nullptr) {
+    auto const out = decode_all(r, c);
+    if (page && !out.empty()) {
+        CHECK(out == *page);
+    }
+    return !out.empty();
 }
 
 #endif

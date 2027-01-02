@@ -14,6 +14,7 @@
 #include "kernel_codecs/zram_codec.h"
 #include "lz_analysis.h"
 #include "page_stats.h"
+#include "parse.h"
 // seqlz.h is C, written for the kernel
 extern "C" {
 #include "seqlz.h"
@@ -22,7 +23,6 @@ extern "C" {
 
 #include <array>
 #include <bit>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -387,8 +387,7 @@ int main(int argc, char** argv) {
             }
         } else if (arg == "--level" && i + 1 < argc) {
             auto const v = std::string_view(argv[++i]);
-            auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), level);
-            if (ec != std::errc{} || ptr != v.data() + v.size()) {
+            if (!bench::parse(v, level)) {
                 usage();
                 return 2;
             }

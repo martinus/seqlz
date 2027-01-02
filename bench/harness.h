@@ -102,8 +102,7 @@ private:
 
 struct run_result {
     int level = 0;                // after the codec applied its default
-    std::size_t stream_bytes = 0; // what the codec holds per CPU at the end of the run, both contexts
-    std::size_t cctx_bytes = 0;   // of it the compression context
+    std::size_t cctx_bytes = 0;   // what the codec holds per CPU at the end of the run: the compression context
     std::size_t dctx_bytes = 0;   // and the decompression context, 0 if it uses the compression context
     std::size_t params_bytes = 0; // what it holds per zram device, e.g. a prepared dictionary
     std::size_t same_filled = 0;  // skipped: zram stores these without a codec
@@ -128,6 +127,10 @@ run_codec(corpus const& c, bench_codec const& codec, zsmalloc_model const& model
 // The smallest step of the clock that run_codec and run_interleaved time with, in ns. Above a few ns the
 // clock is too coarse to tell codecs apart on a single page.
 [[nodiscard]] double timer_step_ns();
+
+// Evicts the lines of [p, p + size) from all caches, for the cold measurements. Does nothing where there is no
+// such instruction.
+void flush(void const* p, std::size_t size);
 
 // Nearest-rank percentile, p in [0, 100]. values must not be empty.
 [[nodiscard]] double percentile(std::vector<double> values, double p);

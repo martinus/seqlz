@@ -125,7 +125,9 @@ if(SEQLZ_FUZZ)
     target_include_directories(seqlz_fuzz PUBLIC src)
     # afl-clang-lto instruments every file anyway, and with this flag it would need libFuzzer's runtime
     if(NOT CMAKE_C_COMPILER MATCHES "afl-")
-        target_compile_options(seqlz_fuzz PRIVATE -fsanitize=fuzzer-no-link)
+        foreach(lib seqlz_fuzz seqlz_cleanroom_d seqlz_cleanroom_r seqlz_cleanroom_w)
+            target_compile_options(${lib} PRIVATE -fsanitize=fuzzer-no-link)
+        endforeach()
     endif()
     target_link_libraries(seqlz_fuzz PRIVATE seqlz_warnings)
     foreach(target seqlz_decode_fuzz seqlz_roundtrip_fuzz seqlz_diff_fuzz seqlz_encode_fuzz seqlz_gen_fuzz)
@@ -136,11 +138,6 @@ if(SEQLZ_FUZZ)
     endforeach()
     # the decoders written from docs/format.md, instrumented like the target: seqlz_ref.c, and the
     # clean-room agents' D and R
-    if(NOT CMAKE_C_COMPILER MATCHES "afl-")
-        foreach(lib seqlz_cleanroom_d seqlz_cleanroom_r seqlz_cleanroom_w)
-            target_compile_options(${lib} PRIVATE -fsanitize=fuzzer-no-link)
-        endforeach()
-    endif()
     foreach(target seqlz_diff_fuzz seqlz_gen_fuzz)
         target_sources(${target} PRIVATE tools/seqlz-ref/seqlz_ref.c)
         target_include_directories(${target} PRIVATE tools/seqlz-ref)
@@ -172,12 +169,9 @@ include(cmake/kernel_codecs.cmake)
 
 # The search for slow pages on the kernel's codecs as zram calls them, all with kernel flags, see
 # tools/seqlz-worst/cost_fuzz.c
-if(SEQLZ_FUZZ AND SEQLZ_HAVE_KERNEL_CODECS)
+if(SEQLZ_FUZZ AND TARGET seqlz_kernel_seqlz)
     foreach(codec lz4 lzo_rle zstd seqlz)
-        set(lib seqlz_kernel_${codec})
-        if(codec STREQUAL "lzo_rle")
-            set(lib seqlz_kernel_lzo)
-        endif()
+        seqlz_kernel_lib_of(${codec} lib)
         add_executable(${codec}_cost_fuzz tools/seqlz-worst/cost_fuzz.c)
         target_compile_definitions(${codec}_cost_fuzz PRIVATE COST_CODEC=bench_codec_${codec})
         target_compile_options(${codec}_cost_fuzz PRIVATE -fsanitize=fuzzer)
@@ -206,11 +200,10 @@ if(BUILD_TESTING)
     # where the test finds bench/seqlz_counts.txt
     target_compile_definitions(seqlz_test PRIVATE SEQLZ_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_include_directories(seqlz_test PRIVATE tools/seqlz-ref)
-    if(SEQLZ_HAVE_KERNEL_CODECS)
+    if(TARGET seqlz_kernel_seqlz)
         target_sources(seqlz_test PRIVATE test/kernel_codecs_test.cpp test/lz_analysis_test.cpp bench/lz_analysis.cpp)
         target_link_libraries(seqlz_test PRIVATE seqlz_kernel_lz4 seqlz_kernel_lzo seqlz_kernel_zstd
                                                     seqlz_kernel_seqlz)
-        target_compile_definitions(seqlz_test PRIVATE SEQLZ_HAVE_KERNEL_CODECS)
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
             add_test(NAME kernel_seqlz_prefetch
                      COMMAND ${CMAKE_COMMAND} -DOBJDUMP=${CMAKE_OBJDUMP}
