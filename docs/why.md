@@ -48,7 +48,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
   ends in bounded time. It is fuzzed in CI and continuously (ClusterFuzzLite), with ASan, UBSan and MSan;
   two decoders written in a clean room from [format.md](format.md) alone decode 25 billion inputs the
   same as `seqlz_decompress()` ([format-check-results.md](format-check-results.md)). KUnit tests, and a
-  swap thrash of 34.3 million pages, with the three levels of December, under KASAN, lockdep and UBSan without a report
+  swap thrash of 73.3 million pages under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
   496 bytes on x86-64 and 368 on arm64, `seqlz_decode_literals()`; `tools/kernel-port/check.sh` fails at 1024.
 - **A frozen format.** The tables are part of the format, 5 145 bytes of code lengths. zram's pages do

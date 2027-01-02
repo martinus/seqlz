@@ -210,6 +210,7 @@ static inline unsigned int seqlz_size_bits(unsigned int n_lit)
 	return 32U -
 	       (unsigned int)__builtin_clz(SEQLZ_LIT_STREAM_MAX(n_lit) | 1U);
 }
+
 /* set in byte 2 if the literals were coded as deltas */
 #define SEQLZ_LIT_DELTA 8U
 static_assert(SEQLZ_LIT_SETS <= SEQLZ_LIT_DELTA,

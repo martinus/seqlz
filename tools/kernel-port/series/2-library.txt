@@ -1,7 +1,7 @@
 lib: add the seqlz compression library
 
 CHANGELOG: Martin writes it. Problem, change, measured result; short.
-Facts for it, 1 January 2027:
+Facts for it, 2 January 2027:
 
 - Problem: zram stores single 4 KiB pages. lz4 is fast but keeps 36.5% of
   their size, zstd level 3 keeps 25.3% and takes twice lz4's time.
@@ -11,16 +11,15 @@ Facts for it, 1 January 2027:
   tables, picked per block, in 8 streams side by side, where that saves at
   least 1/16 of them and 35 bytes. Where it saves more, their exclusive or
   with an earlier byte of the block is coded instead.
-- The format is the same for blocks of 16 KiB, with the same tables. The code
-  does 4 KiB only.
+- The format is the same for blocks of 16 KiB, with the same tables. The
+  code does 4 KiB only.
 - The tables are generated when the kernel is built, from the code lengths
   in seqlz_lengths.h, which scripts/gen-seqlz-lengths.py writes from the
   counts.
 - Result, zram as swap in a VM, Ryzen 9 7950X at 4.5 GHz, mean of four
   dumps of 20 000 pages, memory as % of the page and us per page written
-  (write + 0.73 x read): lz4 36.5% and 9.52, seqlz 25.5% and 10.19, zstd
-  level 3 25.3% and 20.22. Measured before the last change of the format,
-  measure it again.
+  (write + 0.73 x read): lz4 36.5% and 8.66, seqlz 25.5% and 9.31, zstd
+  level 3 25.3% and 19.08, 2 January 2027.
 - Work memory: 8 KiB to compress, 4112 bytes to decompress.
 - The decoder writes 16 zero bytes behind the decoded literals. Its
   16-byte copies read up to 16 bytes there, which would be an earlier
