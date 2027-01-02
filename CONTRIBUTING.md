@@ -24,6 +24,18 @@ The p99 of reads and writes against `lz4` (C2 and C3) are guards, not gates. A d
 because its p99 misses the bar, and none is kept just because it meets it. A p99 that gets clearly
 worse is a reason to find out which pages cause it.
 
+## What is where
+
+| directory | what it holds |
+| --- | --- |
+| [`src/`](src) | the codec, freestanding C: encoder, decoder, matcher, and the trained tables |
+| [`bench/`](bench) | the benchmark harness: per-page timing, zsmalloc's cost model, table training, zram's codecs built in userspace |
+| [`test/`](test) | the doctest unit tests, `seqlz_test` |
+| [`fuzz/`](fuzz) | libFuzzer and AFL++ targets: the decoder, the roundtrip, the decoder against the reference decoder |
+| [`tools/`](tools) | page collectors, reference decoders, the kernel VM, the phone tests, plots, see [`tools/README.md`](tools/README.md) |
+| [`docs/`](docs) | how seqlz works, the format, the plan, how to measure, and every design measured, see [`docs/README.md`](docs/README.md) |
+| [`cmake/`](cmake) | builds zram's `lz4`, `lzo` and `zstd` from a kernel tree with the kernel's flags |
+
 ## Build
 
 ```sh

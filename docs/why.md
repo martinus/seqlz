@@ -119,6 +119,10 @@ The Mi 9T in its own kernel:
 
 ![seqlz against lz4 and zstd 3 on the Mi 9T, memory against time](plots/codecs-phone.svg)
 
+The app launches on it, with the seqlz of 29th December:
+
+![Mean app launch and zram's memory on the Mi 9T for lz4, seqlz and zstd 3](plots/apps-phone.svg)
+
 **How the VM times.** [`tools/zram-vm/run.sh`](../tools/zram-vm/run.sh) boots a kernel with every
 codec as a zram backend, one CPU of the Ryzen 9 7950X fixed at 4.5 GHz, 3 boots per dump with the
 codecs in turns. With `MODE=swap`, the numbers above, a program in the VM swaps each page out and

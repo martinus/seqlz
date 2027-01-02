@@ -1266,7 +1266,7 @@ Status: measurement, 2027-01-02. Now: current.
 *The numbers for the README and for upstream, of the code that is meant to stay: one level, the [format for 4 and 16 KiB](16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept) and the
 [smaller tables](tables.md#the-encoders-literal-tables-with-2-bytes-per-entry-4-kib-less-tables-no-measurable-change-of-the-speed-kept). In the kernel VM `seqlz` stores 25.5% of a page in 9.31 µs per page written, `lz4` 36.5% in 8.66: 30% less memory for 8% more time. That is 0.8% more than
 `zstd` 3 in 49% of its time. On the Mi 9T it stores 2.6% less than `zstd` 3, and takes 15% more time than `lz4` on the A76 and 28% more on the A55. In three jobs short of memory every run of `seqlz` is faster than every run of
-`lz4`, `lzo-rle` and `zstd` 3.* Code: #392, `9596db4`; the VM and the jobs had the commit before the review of that PR, whose constants are the same. Charts: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `seqlz-speed.svg` and `jobs-pc.svg`.
+`lz4`, `lzo-rle` and `zstd` 3.* Code: #392, `9596db4`; the VM and the jobs had the commit before the review of that PR, whose constants are the same. Charts: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `memory-time.svg`, `seqlz-speed.svg` and `jobs-pc.svg`.
 
 **Kernel VM.** Kernel `4405c18c95d2`, gcc 16.2.1, Ryzen 9 7950X at 4.5 GHz with its boost off, `MODE=swap`, 3 boots, 20 000 pages per dump. Bytes per page and µs per page written at `r = 0.73`:
 

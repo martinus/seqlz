@@ -811,7 +811,7 @@ phase does not start from zero.
 The plan had the codec in `src/` and the kernel files in `kernel/`. The codec grew up in `explore/`,
 next to the designs it beat; those were removed on 7th October 2026, their code is in git history
 before `57fb8fb`, and `explore/` became `src/`. The kernel copy is written by `tools/kernel-port/`, not
-kept in the repository. What is where today: the [README](../README.md#what-is-where) and
+kept in the repository. What is where today: the [CONTRIBUTING.md](../CONTRIBUTING.md#what-is-where) and
 [tools/README.md](../tools/README.md).
 
 ---

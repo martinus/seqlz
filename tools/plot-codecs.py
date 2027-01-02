@@ -31,9 +31,8 @@ from matplotlib.lines import Line2D
 
 def phone_name(algo):
     """the name of a codec of the phone: a module registers seqlz-<build>, the phone's 4.14 has lzo where newer
-    kernels have lzo-rle, and zstd-new is zram-phone/zstd-page/build-new.sh's module, the zstd of a current
-    kernel"""
-    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "zstd-new": "zstd"}.get(algo, algo)
+    kernels have lzo-rle, and zstd-new and lzo-rle-new are modules with the zstd and lzo-rle of a current kernel"""
+    return "seqlz" if algo.startswith("seqlz-") else {"lzo": "lzo-rle", "lzo-rle-new": "lzo-rle", "zstd-new": "zstd"}.get(algo, algo)
 
 
 STYLE = {

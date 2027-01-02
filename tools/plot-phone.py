@@ -38,10 +38,8 @@ CODECS = {
 CORES = [(7, "A76", 2208), (2, "A55", 1805)]
 
 
-def main():
-    if len(sys.argv) < 4:
-        sys.exit(__doc__)
-    run, sizes, outs = sys.argv[1], sys.argv[2], sys.argv[3:]
+def measured(run, sizes):
+    """codec: memory in % of 4 KiB, and (cpu, codec): (write, warm read, cold read) in µs"""
     size, codec = {}, None
     for line in open(sizes):
         m = re.match(r"codec +(\S+?),", line)
@@ -59,6 +57,14 @@ def main():
         m = re.match(r"(\S+)\s+([\d.]+) \([^)]*\)\s+([\d.]+) \([^)]*\)\s+([\d.]+) \(", line)
         if m and cpu is not None:
             times[(cpu, plot_codecs.phone_name(m[1]))] = (float(m[2]), float(m[3]), float(m[4]))
+    return size, times
+
+
+def main():
+    if len(sys.argv) < 4:
+        sys.exit(__doc__)
+    run, sizes, outs = sys.argv[1], sys.argv[2], sys.argv[3:]
+    size, times = measured(run, sizes)
 
     plt.rcParams["font.family"] = ["Noto Sans", "DejaVu Sans"]
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.6))
