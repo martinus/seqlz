@@ -327,6 +327,10 @@ The phone stays in flight mode after it, `adb shell su -c 'cmd connectivity airp
   ([steadier test](explored-designs/measuring.md#the-app-test-steadier-the-mean-launch-moves-by-34-to-55-between-runs-of-a-codec-instead-of-89-kept)).
   `analyze.py` prints at the end how much each number spreads between runs against between codecs.
 - **6 runs per codec** and the codecs in turns. That tells 11% apart in every repetition, 3% it does not.
+- **A change of the decoder's prefetches, tables or code size** in turns within one run: `ALGOS=tm-variants TM=1
+  VARIANTS=seqlz-base,seqlz-same,seqlz-a tools/phone-apps/run.sh`, then `tools/zram-phone/timer/variants.py`. 3 runs, 66 minutes,
+  tell about 3% per swap-in apart. The benchmarks throw more or less out of the caches than real use does, and had the sign
+  wrong for one of them ([in turns](explored-designs/decoder.md#the-decoders-prefetches-in-turns-inside-the-app-test-on-the-mi-9t-the-one-of-its-tables-saves-5-to-7-of-a-swap-in-one-of-its-code-costs-5-not-kept)).
 - **Lock enough RAM, `HOG`.** 2304 MiB on the Mi 9T. With less the codecs get closer to each other.
 - **On a slower phone** the codec matters more. `LITTLE=1` switches the Mi 9T's two big cores off, and every run logs the cores
   that were on. `POWER=1` pauses charging and logs the battery's power, a run takes about 5% of the battery.
