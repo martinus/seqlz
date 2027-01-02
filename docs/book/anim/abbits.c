@@ -36,18 +36,19 @@ static const char* code_of(const u8* len, unsigned int n, unsigned int s) {
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static u8 page[SEQLZ_BLOCK_SIZE], dst[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
+    static u64 wrkmem[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
     static struct seqlz_state st;
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    unsigned int len, n, raw, cls, tok, extra, sym, v, k, n_lit;
+    unsigned int len, n, cls, tok, extra, sym, v, k, n_lit;
 
     ab_page(page);
-    len = seqlz_compress_block(&st, page, dst, sizeof dst, 1);
-    if (!len || seqlz_decompress(dst, len, out, NULL) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
+    len = seqlz_compress(page, dst, &st);
+    if (seqlz_decompress(dst, len, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
         return 1;
-    n = seqlz_find(&st, page, seq, 2);
+    n = seqlz_find(&st, page, seq);
     n_lit = get_unaligned_le16(dst);
-    cls = seqlz_off_class(seq[0].offset, 1, &raw);
+    cls = seqlz_off_class(seq[0].offset, 1);
     tok = seqlz_token(seq[0].literals, seq[0].match, cls);
     v = seq[0].match - 4 - SEQLZ_ML_CAP;
     sym = seqlz_len_symbol(v, &extra);
@@ -75,13 +76,13 @@ int main(void) {
            seq[0].literals,
            SEQLZ_ML_CAP,
            cls,
-           raw,
+           SEQLZ_RAW_BITS(cls),
            seq[0].offset >> SEQLZ_OFF_SHIFT(cls),
            SEQLZ_OFF_SHIFT(cls),
            seq[0].offset);
     printf("\"mlSym\":%u,\"mlCode\":\"%s\",\"extra\":%u,\"extraVal\":%u,\"value\":%u,\"ml\":%u}\n",
            sym,
-           code_of(seqlz_default_lengths.ml, SEQLZ_LEN_SYMBOLS, sym),
+           code_of(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS, sym),
            extra,
            v - (1U << extra),
            v,

@@ -1,27 +1,25 @@
 /*
- * The score of chapter 1, bytes + lambda x time, for the six codecs of the kernel VM's run of 22nd
- * December 2026 (docs/why.md, section 3): zsmalloc memory per page in % of 4 KiB, as rounded there, and
+ * The score of chapter 1, bytes + lambda x time, for the four codecs of the kernel VM's run of 1st
+ * January 2027 (docs/why.md, section 3): zsmalloc memory per page in % of 4 KiB, as rounded there, and
  * the time per page written, swap-out + 0.73 x swap-in, in µs. These are measured numbers, typed. One
- * step per exchange rate lambda, on a log scale from 1 to 2000 bytes per µs: the chart with the line of
+ * step per exchange rate lambda, on a log scale from 0.5 to 2000 bytes per µs: the chart with the line of
  * equal score through the codec with the lowest score, and each codec's score as a bar, bytes and
  * lambda x time.
  *
- * The sentences quote the exchange rates of docs/why.md, 1030, 200 and 49, from the unrounded means. From
- * the rounded ones they come out at 1045, 201 and 48, and no step lies between the two, so both give the
- * same codec at every step.
+ * The sentences quote the exchange rates of that run, 670 and 0.8, from the unrounded means. From the
+ * rounded ones they come out at 672 and 0.82, and no step lies between the two, so both give the same
+ * codec at every step.
  */
 BookAnim.define('score', function (ctx) {
   var C = [
-    { n: 'lz4', pct: 36.5, t: 9.46 },
-    { n: 'lzo-rle', pct: 34.9, t: 9.58 },
-    { n: 'seqlz-1', pct: 29.1, t: 9.75 },
-    { n: 'seqlz-2', pct: 26.4, t: 10.30 },
-    { n: 'zstd 3', pct: 25.3, t: 20.09 },
-    { n: 'seqlz-3', pct: 25.0, t: 11.50 }
+    { n: 'lz4', pct: 36.5, t: 9.52 },
+    { n: 'lzo-rle', pct: 34.9, t: 9.64 },
+    { n: 'seqlz', pct: 25.5, t: 10.19 },
+    { n: 'zstd 3', pct: 25.3, t: 20.22 }
   ];
   C.forEach(function (c, i) { c.i = i; c.b = c.pct * 4096 / 100; });
-  var HULL = [0, 2, 3, 5];
-  var LAM = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 40, 50, 70, 100, 120, 150, 180, 220, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000];
+  var HULL = [0, 2, 3];
+  var LAM = [0.5, 1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 40, 50, 70, 100, 120, 150, 180, 220, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000];
   var TMAX = 21, BMAX = 1600;
 
   function score(c, lam) { return c.b + lam * c.t; }
@@ -31,15 +29,14 @@ BookAnim.define('score', function (ctx) {
 
   // why the winner wins at this rate
   var WHY = {
-    'seqlz-3': 'The step from seqlz-2 to it saves 49 bytes for each µs it adds, and here a µs is worth less than that.',
-    'seqlz-2': 'The step on to seqlz-3 saves only 49 bytes for each µs it adds, too few here. The step back to seqlz-1 costs 200 bytes for each µs it saves, too many.',
-    'seqlz-1': 'The step on to seqlz-2 saves 200 bytes for each µs it adds, too few here. The step back to lz4 costs 1030 bytes for each µs it saves, too many.',
-    'lz4': 'The step on to seqlz-1 saves 1030 bytes for each µs it adds, and here a µs is worth more than that.'
+    'zstd 3': 'The step from seqlz to it saves 0.8 bytes for each µs it adds, and here a µs is worth less than that.',
+    'seqlz': 'The step on to zstd 3 saves only 0.8 bytes for each µs it adds, too few here. The step back to lz4 costs 670 bytes for each µs it saves, too many.',
+    'lz4': 'The step on to seqlz saves 670 bytes for each µs it adds, and here a µs is worth more than that.'
   };
   function say(k) {
     var lam = LAM[k], r = ranked(lam), w = r[0], nx = r[1];
     var s = 'At ' + lam + ' byte' + (lam === 1 ? '' : 's') + ' per µs, ' + w.n + ' has the lowest score, ' + fmt(w.b) + ' + ' + lam + ' × ' + w.t.toFixed(2) + ' = ' + fmt(score(w, lam)) + ' bytes. ' + WHY[w.n];
-    if (k === 0) s += ' zstd 3 stores more than seqlz-3 and takes more time, so it loses to it at every rate.';
+    if (k === 0) s += ' seqlz stores ' + fmt(C[2].b - C[3].b) + ' bytes more per page and takes half the time.';
     else s += ' Next is ' + nx.n + ', ' + fmt(score(nx, lam) - score(w, lam)) + ' bytes behind.';
     return s;
   }
@@ -55,7 +52,7 @@ BookAnim.define('score', function (ctx) {
   function build() {
     if (root) root.parentNode.removeChild(root);
     built = ctx.narrow; L = layout(built); el = {};
-    root = ctx.svg('svg', { viewBox: '0 0 ' + L.W + ' ' + L.H, role: 'img', 'aria-label': 'Six codecs at their time per page written and zsmalloc bytes per page, the line of equal score through the one with the lowest score at the chosen exchange rate, and each codec\'s score as a bar' }, ctx.stage);
+    root = ctx.svg('svg', { viewBox: '0 0 ' + L.W + ' ' + L.H, role: 'img', 'aria-label': 'Four codecs at their time per page written and zsmalloc bytes per page, the line of equal score through the one with the lowest score at the chosen exchange rate, and each codec\'s score as a bar' }, ctx.stage);
     el.head = ctx.svg('text', { x: 2, y: 16, 'font-size': 13, class: 'sc-head' }, root);
     el.head2 = ctx.svg('text', { x: built ? 2 : L.W - 2, y: built ? 36 : 16, 'font-size': 13, 'text-anchor': built ? 'start' : 'end', class: 'sc-win' }, root);
     // the chart: axes from 0
@@ -75,10 +72,8 @@ BookAnim.define('score', function (ctx) {
     // the hull, the line of equal score, the points
     ctx.svg('polyline', { points: HULL.map(function (i) { return X(C[i].t) + ',' + Y(C[i].b); }).join(' '), class: 'sc-hull' }, root);
     el.iso = ctx.svg('line', { class: 'sc-iso' }, root);
-    // label offsets per codec, wide and narrow: the four fast ones lie within half a µs
-    var OFF = built
-      ? [[8, -4, 'start'], [-8, 4, 'end'], [-8, 4, 'end'], [-8, 12, 'end'], [0, -10, 'middle'], [6, 20, 'start']]
-      : [[8, -4, 'start'], [-8, 6, 'end'], [9, 2, 'start'], [-8, 12, 'end'], [0, -10, 'middle'], [6, 20, 'start']];
+    // label offsets per codec: lz4 and lzo-rle lie next to each other
+    var OFF = [[8, -4, 'start'], [-8, 6, 'end'], [-8, 12, 'end'], [0, -10, 'middle']];
     el.pt = []; el.lab = [];
     C.forEach(function (c, i) {
       el.pt.push(ctx.svg('circle', { cx: X(c.t), cy: Y(c.b), r: 4, class: 'sc-pt' }, root));

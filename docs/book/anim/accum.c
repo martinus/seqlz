@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
  * accum.c: the encoder's accumulator for the first sequences of chapter 16's page. The page is
- * compressed as compress_block() does; for the first SEQS sequences a copy of the encoder does the
+ * compressed as seqlz_compress() does; for the first SEQS sequences a copy of the encoder does the
  * puts and flushes of encode_seq() one at a time with the helpers of seqlz_encoder.h, and prints
  * each: the value put and its parts, acc and cnt before and after, the word a flush stores and
  * where. Fails if the copy does not end where encode_seq() ends: the same acc, cnt, p and bytes.
@@ -12,11 +12,11 @@
 #include <string.h>
 
 #include "pages.h"
-#include "seqlz_compress_literals.c"
+#include "raw.h"
 #include "seqlz_encoder.h"
 
 #define SEQS 4
-#define CAP (2 * SEQLZ_BLOCK_SIZE)
+#define CAP SEQLZ_COMPRESS_BOUND
 
 struct drv {
     struct seqlz_encoder e; /* the copy, writing into shadow */
@@ -27,7 +27,7 @@ static u8 shadow[CAP], real_dst[CAP];
 static struct seqlz_encoder real;
 
 static void op_head(struct drv* D, const char* kind) {
-    printf("%s{\"seq\":%u,\"op\":\"%s\",\"cnt0\":%u,\"p0\":%ld",
+    printf("%s{\"seq\":%u,\"op\":\"%s\",\"cnt0\":%lu,\"p0\":%ld",
            D->ops++ ? "," : "",
            D->n,
            kind,
@@ -39,7 +39,7 @@ static void op_head(struct drv* D, const char* kind) {
 static void op_tail(struct drv* D) {
     unsigned int i;
 
-    printf(",\"acc1\":\"%016llx\",\"cnt1\":%u,\"p1\":%ld,\"tail\":[",
+    printf(",\"acc1\":\"%016llx\",\"cnt1\":%lu,\"p1\":%ld,\"tail\":[",
            (unsigned long long)D->e.acc,
            D->e.cnt,
            (long)(shadow + CAP - D->e.p));
@@ -85,27 +85,28 @@ static void flush(struct drv* D) {
 }
 
 /* a length value as put_len_value() puts it: the symbol's code, then its extra bits */
-static void len_value(struct drv* D, const struct value_table* t, const char* what, unsigned int v) {
-    unsigned int extra, s = seqlz_len_symbol(v, &extra) & (ENC_LEN_SYMBOLS - 1U);
-    u32 entry = t->enc[s];
-    struct part pt[2] = {{"code", entry >> 16 & 15U, entry & 0xffffU}, {"extra", extra, v & ((1U << extra) - 1U)}};
-    u64 val = (u64)(entry & 0xffffU) << extra | (v & ((1U << extra) - 1U));
+static void len_value(struct drv* D, const char* what, unsigned int v) {
+    unsigned int extra, len, s = seqlz_len_symbol(v, &extra) & (ENC_LEN_SYMBOLS - 1U);
+    u32 code = enc_code(seqlz_tables.enc.value[s], &len);
+    struct part pt[2] = {{"code", len, code}, {"extra", extra, v & ((1U << extra) - 1U)}};
+    u64 val = (u64)code << extra | (v & ((1U << extra) - 1U));
 
     printf("%s{\"seq\":%u,\"op\":\"value\",\"what\":\"%s\",\"value\":%u,\"sym\":%u}", D->ops++ ? "," : "", D->n, what, v, s);
-    put(D, what, val, pt[0].bits + extra, pt, extra ? 2 : 1);
+    put(D, what, val, len + extra, pt, extra ? 2 : 1);
 }
 
 /* encode_seq()'s puts and flushes for a sequence with a match, one at a time, on the copy */
 static void traced(struct drv* D, unsigned int ll, unsigned int ml, unsigned int off) {
     struct seqlz_encoder* e = &D->e;
-    unsigned int tlen, raw_bits, cls, tok, esc, offv, np = 0;
+    unsigned int tlen, cls, raw_bits, tok, esc, offv, np = 0;
     struct part pt[3];
     u32 code;
 
-    cls = seqlz_off_class(off, e->last, &raw_bits);
+    cls = seqlz_off_class(off, e->last);
+    raw_bits = SEQLZ_RAW_BITS(cls);
     tok = seqlz_token(ll, ml, cls);
     esc = seqlz_default_lengths.token[tok] == 0;
-    code = token_code(tok, &tlen);
+    code = enc_code(seqlz_tables.enc.token[tok], &tlen);
     offv = (off >> SEQLZ_OFF_SHIFT(cls)) & (0U - (cls != 0));
     printf("%s{\"seq\":%u,\"op\":\"seq\",\"ll\":%u,\"ml\":%u,\"off\":%u,\"cls\":%u,\"tok\":%u,"
            "\"esc\":%u,\"tlen\":%u,\"raw\":%u,\"shift\":%u}",
@@ -130,20 +131,19 @@ static void traced(struct drv* D, unsigned int ll, unsigned int ml, unsigned int
         pt[np++] = (struct part){"offset", raw_bits, offv};
     put(D, "token", (u64)code << raw_bits | offv, tlen + raw_bits, pt, np);
     if (ll >= SEQLZ_LL_CAP) {
-        len_value(D, &seqlz_tables.ll, "ll", ll - SEQLZ_LL_CAP);
+        len_value(D, "ll", ll - SEQLZ_LL_CAP);
         flush(D);
     }
     if (ml - 4 >= SEQLZ_ML_CAP)
-        len_value(D, &seqlz_tables.ml, "ml", ml - 4 - SEQLZ_ML_CAP);
+        len_value(D, "ml", ml - 4 - SEQLZ_ML_CAP);
     flush(D);
     e->last = off;
 }
 
-static void drv_emit(struct drv* D, const u8* in, unsigned int ll, unsigned int ml, unsigned int off, bool rec) {
+static void drv_emit(struct drv* D, const u8* in, unsigned int ll, unsigned int ml, unsigned int off) {
     long k;
 
-    (void)rec;
-    encode_seq(&real, in, ll, ml, off, false);
+    encode_seq(&real, in, ll, ml, off);
     if (D->n < SEQS) {
         if (!ml)
             exit(1);
@@ -169,17 +169,16 @@ int main(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], ref[CAP];
     static struct seqlz_state st;
     static struct drv D;
-    unsigned int len, ref_len;
+    unsigned int len;
 
     slab_page(page);
-    encoder_init(&real, real_dst, CAP, page + SEQLZ_BLOCK_SIZE);
-    encoder_init(&D.e, shadow, CAP, page + SEQLZ_BLOCK_SIZE);
+    encoder_init(&real, page, real_dst);
+    encoder_init(&D.e, page, shadow);
     printf("{\"ops\":[");
-    seqlz_match_block(st.table, page, false, &D);
-    len = encoder_finish(&real, real_dst, CAP);
-    ref_len = seqlz_compress_block(&st, page, ref, CAP, 1);
-    if (!len || len != ref_len || memcmp(real_dst, ref, len)) {
-        fprintf(stderr, "accum.c: the page is not what seqlz_compress_block() writes\n");
+    seqlz_match_block((u16*)&st, page, &D);
+    len = (unsigned int)(put_bitstream(&real, real_dst, real.lit) - real_dst);
+    if (len != raw_block(page, ref) || memcmp(real_dst + SEQLZ_HEADER, ref + SEQLZ_HEADER, len - SEQLZ_HEADER)) {
+        fprintf(stderr, "accum.c: the page's literals and bitstream are not those of raw_block()\n");
         return 1;
     }
     printf("]}\n");

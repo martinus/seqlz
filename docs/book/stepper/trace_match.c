@@ -27,8 +27,10 @@ static void step(int line,
                  int cand_hit,
                  unsigned int m,
                  unsigned int len);
-#define STEP_A() step(__LINE__, pos, anchor, last, h, cand, -1, -1, 0, 0)
-#define STEP_B() step(__LINE__, pos, anchor, last, h, cand, (int)rep_hit, (int)cand_hit, m, len)
+#define STEP_A() step(__LINE__, (unsigned int)pos, anchor, last, h, 0, -1, -1, 0, 0)
+#define STEP_B() step(__LINE__, (unsigned int)pos, anchor, last, h, cand, -1, -1, 0, 0)
+#define STEP_C() step(__LINE__, (unsigned int)pos, anchor, last, h, cand, (int)rep_hit, (int)cand_hit, 0, 0)
+#define STEP_D() step(__LINE__, (unsigned int)pos, anchor, last, h, cand, (int)rep_hit, -1, m, len)
 #include "pages.h"
 
 /*
@@ -40,10 +42,9 @@ struct rebuild {
     unsigned int n;
 };
 
-static void emit(struct rebuild* r, const u8* literals, unsigned int ll, unsigned int ml, unsigned int off, bool rec) {
+static void emit(struct rebuild* r, const u8* literals, unsigned int ll, unsigned int ml, unsigned int off) {
     unsigned int k;
 
-    (void)rec;
     for (k = 0; k < ll && r->n < SEQLZ_BLOCK_SIZE; k++)
         r->out[r->n++] = literals[k];
     for (k = 0; k < ml && r->n < SEQLZ_BLOCK_SIZE; k++, r->n++)
@@ -104,14 +105,14 @@ int main(void) {
     printf("{\"consts\":{\"PAGE\":%u,\"HASH_BITS\":%u,\"LIMIT\":%u},\"pages\":{",
            SEQLZ_BLOCK_SIZE,
            SEQLZ_HASH_BITS,
-           SEQLZ_BLOCK_SIZE - 8U);
+           SEQLZ_BLOCK_SIZE - 9U);
     for (k = 0; k < sizeof(pages) / sizeof(pages[0]); k++) {
         pages[k].make(page);
         g_src = page;
         g_steps = 0;
         memset(&r, 0, sizeof(r));
         printf("%s\"%s\":{\"steps\":[", k ? "," : "", pages[k].id);
-        seqlz_match_block(table, page, false, &r);
+        seqlz_match_block(table, page, &r);
         if (r.n != SEQLZ_BLOCK_SIZE || memcmp(r.out, page, SEQLZ_BLOCK_SIZE)) {
             fprintf(stderr, "trace_match.c: the sequences of page %s do not make it again\n", pages[k].id);
             return 1;

@@ -107,8 +107,7 @@ static void fact_lines(const char* key, unsigned int first, unsigned int last) {
 }
 
 /*
- * test/seqlz_endian.c, its main() renamed and its first line kept instead of printed: the hash of all
- * levels; the lines after it, one per level, are left out
+ * test/seqlz_endian.c, its main() renamed and its line kept instead of printed
  */
 static char endian_out[256];
 static int endian_lines;
@@ -191,13 +190,16 @@ static void kernel_port(void) {
     /* the pages the tables were trained on, from the head of the counts they are built from */
     load("bench/seqlz_counts.txt");
     {
-        const char* p = strstr(file_buf, " pages, ");
+        const char* p = strstr(file_buf, " pages,");
         unsigned int pages;
 
+        /* "of 4 KiB pages, by" comes before the number */
+        while (p && (p[-1] < '0' || p[-1] > '9'))
+            p = strstr(p + 1, " pages,");
         while (p && p > file_buf && p[-1] >= '0' && p[-1] <= '9')
             p--;
-        if (!p || sscanf(p, "%u pages, ", &pages) != 1) {
-            fprintf(stderr, "facts: no \"<n> pages, \" in the counts\n");
+        if (!p || sscanf(p, "%u pages,", &pages) != 1) {
+            fprintf(stderr, "facts: no \"<n> pages,\" in the counts\n");
             exit(1);
         }
         fact_num("ch17.train_pages", pages);
@@ -232,10 +234,9 @@ int main(void) {
     if (sscanf(endian_out, "pages %*u, coded %u", &s) != 1)
         exit(1);
     fact_num("ch15.endian.coded", s);
-    if (sscanf(endian_out, "pages %*u, coded %*u, own table %u", &s) != 1)
+    if (sscanf(endian_out, "pages %*u, coded %*u, deltas %u", &s) != 1)
         exit(1);
-    fact_num("ch15.endian.own", s);
-    fact_num("ch15.endian.runs", 600 * SEQLZ_LEVEL_MAX);
+    fact_num("ch15.endian.deltas", s);
 
     fact_num("ch15.state_plus_dctx", sizeof(struct seqlz_state) + SEQLZ_MEM_DECOMPRESS);
     fact_num("ch15.mem.union",
@@ -250,8 +251,7 @@ int main(void) {
     fact_num("ch15.tables_kb", (sizeof(struct seqlz_tables) + 500) / 1000);
     snprintf(buf, sizeof buf, "0x%xU", SEQLZ_RAW_NIBBLES);
     fact_str("ch15.raw_nibbles", buf);
-    fact_num("ch15.coded_min", SEQLZ_LIT_CODED_MIN);
-    fact_num("ch15.enc_room", ENC_ROOM);
+    fact_num("ch15.coded_min", LIT_CODED_SAVES);
 
     for (s = 0; s < SEQLZ_TOKEN_SYMBOLS; s++) {
         if (!tok[s])
@@ -266,28 +266,27 @@ int main(void) {
     fact_num("ch17.escape_len", tok[SEQLZ_ESCAPE]);
     fact_num("ch17.escape_bits", SEQLZ_ESCAPE_BITS);
     fact_num("ch17.rare_token_bits", tok[SEQLZ_ESCAPE] + SEQLZ_ESCAPE_BITS);
-    fact_num("ch17.tables", 4 + SEQLZ_LIT_SETS);
+    fact_num("ch17.tables", 2 + SEQLZ_LIT_SETS);
     fact_num("ch17.ll_alone_max", SEQLZ_LL_CAP - 1);
     fact_num("ch17.ll_value_from", SEQLZ_LL_CAP);
     fact_num("ch17.ml_alone_max", SEQLZ_ML_CAP - 1 + 4);
     fact_num("ch17.ml_value_from", SEQLZ_ML_CAP + 4);
     fact_num("ch17.tok_entries", 1U << SEQLZ_TOKEN_BITS);
-    fact_num("ch17.tok_entry_bytes", sizeof(((struct token_table*)0)->decode[0]));
-    fact_num("ch17.tok_lines", sizeof_field(struct token_table, decode) / 64);
-    fact_num("ch17.len_lines", sizeof_field(struct value_table, decode) / 64);
+    fact_num("ch17.tok_entry_bytes", sizeof seqlz_tables.decode.token[0]);
+    fact_num("ch17.tok_lines", sizeof seqlz_tables.decode.token / 64);
+    fact_num("ch17.len_lines", sizeof seqlz_tables.decode.value / 64);
     fact_num("ch17.lit_entries", 1U << SEQLZ_LIT_BITS);
     fact_num("ch17.lit_entry_bytes", sizeof(((struct lit_table*)0)->decode[0]));
     fact_num("ch17.lit_lines", sizeof_field(struct lit_table, decode) / 64);
     fact_num("ch17.prefetch_lines", PREFETCH_STEP / 64);
     fact_num("ch17.lit_cost_run", LIT_COST_RUN);
     fact_num("ch17.refill_below", SEQLZ_TOKEN_BITS + SEQLZ_BLOCK_BITS);
-    fact_num("ch17.width_min", SEQLZ_SIZE_BITS_MIN);
-    fact_num("ch17.width_max", SEQLZ_SIZE_BITS_MAX);
+    fact_num("ch17.width_max", SEQLZ_SIZE_BITS);
     fact_num("ch17.hash_slots", 1U << SEQLZ_HASH_BITS);
     fact_num("ch18.slot_max", (1U << SEQLZ_HASH_BITS) - 1);
     fact_num("ch18.bits.token", SEQLZ_TOKEN_BITS);
     fact_num("ch18.bits.lit", SEQLZ_LIT_BITS);
-    fact_num("ch18.bits.len", SEQLZ_MAX_BITS);
+    fact_num("ch18.bits.len", SEQLZ_VALUE_BITS);
     for (s = 1; s < SEQLZ_OFF_CLASSES; s++) {
         snprintf(buf, sizeof buf, "ch18.class_bits.%u", s);
         fact_num(buf, SEQLZ_RAW_BITS(s));

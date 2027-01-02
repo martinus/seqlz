@@ -23,16 +23,16 @@ python3 docs/book/lint.py            # dashes, banned words, measurements withou
   quotes. `shot.py <name> --steps 0,5,last [--narrow] [--dark]` takes screenshots of the built
   animation with headless Chrome and fails if a step scrolls sideways.
   `@stepper decode` and `@stepper match` are the step-throughs in the notes of `seqlz_decompress.c` and `seqlz_match.h`:
-  `stepper/instrument.py` puts a hook in front of the statements of a copy of `seqlz_decode()` or
+  `stepper/instrument.py` puts a hook in front of the statements of a copy of `decode_block()` or
   `seqlz_match_block()`, on the same line, `stepper/trace.c` and `trace_match.c` run the copy on the
   pages, and `stepper.js` and `match.js` play the trace. Both need a C compiler.
 - **Values the code computes are computed when the book is built**, never typed: bytes of a
   compressed page, bit strings, codes, counts, sizes, what a program prints. `{{key}}` anywhere in a
   chapter is a value that one of the programs of `facts/` prints (`facts/tables.c`: every code of the
   tables and the sizes; `facts/pages.c`: the example pages of `pages.h`, compressed; one file per
-  group of chapters for the rest); `{{key|grp}}` writes `524 912`. A facts file with the line
-  `// facts: also 16k` is built for 16 KiB pages too, and its keys come again as `k16.<key>`. A ```` ```c ```` block that is a
-  whole program, followed by `@program <name> [-D...] [with=dec_counted]`, is built with `src/` and
+  group of chapters for the rest); `{{key|grp}}` writes `524 912`.
+  The programs write a block with raw literals with `raw.h`, `seqlz_compress()` has no switch for it.
+  A ```` ```c ```` block that is a whole program, followed by `@program <name> [-D...] [with=dec_counted]`, is built with `src/` and
   run, and `@output <name> [lines]` shows what it printed. `@assert <expression>` next to a sentence
   that depends on the code without a number in it (`@assert tok.len[0] == 0` for "token 0 has no
   code") fails the build when the sentence stops being true. An unknown key and a failing program stop
@@ -48,11 +48,15 @@ python3 docs/book/lint.py            # dashes, banned words, measurements withou
   commit is in no listing, if an id is on the page twice, or if a link goes to
   an id that does not exist. A file with notes is covered by them, so a chapter shows only the lines
   it explains. `--out <dir>` writes the page there instead.
+- `build.py --only <file>`, e.g. `--only 04-format.md` or `--only annotated/seqlz_match.h.md`, more than
+  once for more files, builds the page from these files only, while others are still broken. It checks
+  their facts, asserts, programs and figures, and that notes cover their file, but not links to other
+  files and not the lines without a listing. It exits with 1 when something is wrong.
 - To bring the book up to newer code: `remap.py [<commit>]` (default `HEAD`) prints how the listings
   and the line numbers in the prose move from the book's commit to that one; `--write` applies them and
   sets `"src"` to it. Then read the prose next to each listing marked CHANGED, and `build.py --check`.
 - `STYLE.md` is the brief the chapters were written to, `REVIEW.md` the one they were checked with.
-- Parts II to IV are the code itself: `annotate.py` makes a chapter of each file of `src/` with notes,
+- Part II is the code itself: `annotate.py` makes a chapter of each file of `src/` with notes,
   `annotated/<file>.md`: the file at the book's commit, a short note next to each block, and under a
   note buttons that open a figure or a longer explanation (`@more` ... `@end`, with everything a
   chapter has but listings) under the block. The build fails with notes that miss lines or link to an
@@ -62,14 +66,6 @@ python3 docs/book/lint.py            # dashes, banned words, measurements withou
   `annotated/*.md` differ. `remap.py` moves the blocks with their lines. The files had pages of their
   own until October 2026: `annotated/<file>.html` is now a redirect to the same place in the book; a file
   that is gone, `MOVED` in `build.py`, to where its notes went.
-- One part per level: a part with `"level"` in `book.json` shows the blocks of that level. A line's
-  level is the first level a build has it at, from the `#if SEQLZ_LEVELS >= n` around it; the `#if`,
-  `#else` and `#endif` lines and blank lines go with any level. A block's level is that of its lines,
-  at least the level of the file's first part, and the build fails on a block with lines of two levels:
-  split it where the level changes. In each part, a run of blocks of other levels is one line that says
-  which level and links there. `@intro <level>` in the notes starts the intro of the file in that
-  level's part. A file's chapter is `f-<file>` in its first part and `f-<file>-l<level>` in the others;
-  a block keeps `f-<file>-b<line>` in whichever part shows it.
 - A chapter folded into the notes keeps its ids as `@more {#id}` and `@anchor <id>`, so links to it
   still work. Links that say "chapter 13", or only "13", get the number of the chapter they go to, and
   `{{chapter:<id>}}` is a chapter's number anywhere else, so taking a chapter out renumbers the rest.

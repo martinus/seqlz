@@ -32,26 +32,27 @@ static unsigned int peek(unsigned long pos, unsigned int n) {
 }
 
 /* a length value, as seqlz_br_value() reads it */
-static unsigned int value(unsigned long* pos, const struct value_table* vt) {
-    u32 e = vt->decode[peek(*pos, SEQLZ_MAX_BITS)];
+static unsigned int value(unsigned long* pos) {
+    u32 e = seqlz_tables.decode.value[peek(*pos, SEQLZ_VALUE_BITS)];
     unsigned int n = e & 15U, x = (e >> 4) & 15U;
-    unsigned int v = ((e >> 8) & 0xffffU) + peek(*pos + n, x);
+    unsigned int v = (1U << x) + peek(*pos + n, x) + (e >> 8) - 1U;
 
     *pos += n + x;
     return v;
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
+    static u8 page[SEQLZ_BLOCK_SIZE], comp[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
+    static u64 wrkmem[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
     static unsigned int idx[SEQLZ_BLOCK_SIZE], len[SEQLZ_BLOCK_SIZE];
     static struct seqlz_state st;
-    unsigned int n, n_lit, matched = 0, seqs = 0, i, dt = 0;
+    unsigned int n, n_lit, matched = 0, seqs = 0, i;
     unsigned long pos = 0;
     const u8* q;
 
     slab_page(page);
-    n = seqlz_compress_block(&st, page, comp, sizeof(comp), 2);
-    if (!n || seqlz_decompress(comp, n, out, scratch) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
+    n = seqlz_compress(page, comp, &st);
+    if (seqlz_decompress(comp, n, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
         fprintf(stderr, "lines.c: the page does not decode to itself\n");
         return 1;
     }
@@ -61,12 +62,8 @@ int main(void) {
         return 1;
     }
     n_lit &= SEQLZ_LIT_CODED - 1U;
-    /* where the bitstream starts, as seqlz_decompress() gets it; level 2 writes no deltas */
-    q = seqlz_decode_literals(comp, n, n_lit, scratch, &dt);
-    if (q && dt) {
-        fprintf(stderr, "lines.c: the page has literals as deltas\n");
-        return 1;
-    }
+    /* where the bitstream starts, as seqlz_decompress() gets it */
+    q = seqlz_decode_literals(comp, n, n_lit, (u8*)wrkmem);
     if (!q)
         return 1;
     g_q = q;
@@ -79,7 +76,7 @@ int main(void) {
      */
     while (matched != SEQLZ_BLOCK_SIZE - n_lit && seqs < SEQLZ_BLOCK_SIZE) {
         unsigned int ix = peek(pos, SEQLZ_TOKEN_BITS);
-        u32 tok = seqlz_tables.token.decode[ix];
+        u32 tok = seqlz_tables.decode.token[ix];
         unsigned int ml;
 
         idx[seqs] = ix;
@@ -99,9 +96,9 @@ int main(void) {
         pos += TOK_DROP(tok);
         ml = TOK_ML(tok);
         if (TOK_LL(tok) == SEQLZ_LL_CAP)
-            value(&pos, &seqlz_tables.ll);
+            value(&pos);
         if (ml == SEQLZ_ML_CAP + 4U)
-            ml += value(&pos, &seqlz_tables.ml);
+            ml += value(&pos);
         matched += ml;
     }
     /* the walk must end where the bits end: fewer than 8 bits left, in the last byte */
@@ -109,8 +106,8 @@ int main(void) {
         fprintf(stderr, "lines.c: walk ends at bit %lu of %lu, %u bytes matched\n", pos, g_nbits, matched);
         return 1;
     }
-    if (seqs != 179) {
-        fprintf(stderr, "lines.c: %u tokens, chapter 16 has 180 sequences, the last without one\n", seqs);
+    if (seqs != 127) {
+        fprintf(stderr, "lines.c: %u tokens, chapter 16 has 128 sequences, the last without one\n", seqs);
         return 1;
     }
     printf("{\"idx\":[");

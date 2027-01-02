@@ -35,6 +35,7 @@ body.railhidden .stepper { --stepw: min(74rem, calc(100vw - 4rem)); }
 .st-regline, .st-legend { font-size: 0.78rem; color: var(--muted); margin-top: 0.25rem; }
 .st-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.8rem, 1fr)); gap: 0.2rem 0.8rem; font-family: var(--mono); font-size: 0.78125rem; }
 .st-vars .v { display: flex; gap: 0.5rem; }
+.st-vars .v-wide { grid-column: span 2; }
 .st-vars .vk { color: var(--muted); }
 .st-vars .vtok { grid-column: 1 / -1; font-family: var(--display); font-size: 0.82rem; }
 .st-bytes, .st-litbytes { font-family: var(--mono); font-size: 0.71875rem; line-height: 1.55; max-height: 7.5rem; overflow: auto; display: flex; flex-wrap: wrap;

@@ -1,47 +1,25 @@
 /*
- * The encoder's two ends in dst: the literals grow from the front after the u16, the bitstream from
- * the back down, one sequence per step; then encoder_finish() turns the bitstream around and copies it
- * to right after the literals. The data is chapter 16's page, compressed by the real encoder (ends.c).
+ * The encoder's two ends in dst: the literals grow from the front after the u16, the bytes that their
+ * deltas are to 3840 bytes behind them, the bitstream from the back down, one sequence per step; then
+ * encoder_finish() codes the literals where they are and copies the bitstream to right after them,
+ * turned around. The data is chapter 16's page, compressed by the real encoder (ends.c).
  */
 BookAnim.define('ends', function (ctx) {
-  var D = ctx.data, S = D.runs[0].seq, BIG = D.runs[0].cap, HDR = D.header, ROOM = D.room;
+  var D = ctx.data, S = D.seq, CAP = D.cap, HDR = D.header, REF = D.ref_at, OUT = D.out, NS = D.n;
   // the columns of a sequence's row, see ends.c
   var LL = 0, ML = 1, OFF = 2, CLS = 3, TOK = 4, TLEN = 5, ESC = 6, OB = 7, LLB = 8, MLB = 9, FL = 10,
-    LIT = 11, P = 12, CNT = 13, RM = 14, WHI = 15, WLO = 16, BITS = 17;
-  var run = 0;
-
-  var choice = ctx.el('div', 'an-choice', null, ctx.bar);
-  var labels = ['dst ' + D.runs[0].cap + ' (zram)', 'dst ' + D.runs[1].cap + ' (smallest)', 'dst ' + D.runs[2].cap + ' (too small)'];
-  var btns = labels.map(function (l, j) {
-    var b = ctx.el('button', null, l, choice);
-    b.type = 'button'; b.setAttribute('aria-pressed', j === run ? 'true' : 'false');
-    b.addEventListener('click', function () {
-      run = j;
-      btns.forEach(function (x, m) { x.setAttribute('aria-pressed', m === j ? 'true' : 'false'); });
-      ctx.restart();
-    });
-    return b;
-  });
+    LIT = 11, P = 12, CNT = 13, DIST = 14, WHI = 15, WLO = 16, BITS = 17;
+  // the steps of encoder_finish(): the literals coded, the bitstream copied, the block
+  var CODED = 0, COPIED = 1, DONE = 2, STEPS = 1 + NS + 3;
 
   var W = 900, H = 280, X0 = 20, BW = 860, CW = 25, NC = 16, LX = 20, RX = 480;
   // the narrow layout, for a phone: 360 units wide, the close-ups one above the other, 8 bytes a row,
-  // the room check above the bits of the sequence, the legend in rows
-  var NW = 360, NH = 500, NX0 = 8, NCX = 40, NCW = 39, NRP = 52, NY1 = 110, NY2 = 232, NRC = 352, NBY = 376, NLY = 440;
-  // the shortest gap in the overview bar that gets 'free: ... bytes', and that gets 'the old copy'
-  var FREEMIN = 150, OLDMIN = 200;
+  // the line of the deltas' bytes above the bits of the sequence, the legend in rows
+  var NW = 360, NH = 520, NX0 = 8, NCX = 40, NCW = 39, NRP = 52, NY1 = 110, NY2 = 232, NRC = 352, NBY = 376, NLY = 440;
+  // the shortest gap in the overview bar that gets 'free: ... bytes'
+  var FREEMIN = 150;
   var root = ctx.svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'The buffer dst: literals from the front, the bitstream from the back, and two close-ups of the bytes at the two ends' }, ctx.stage);
   var g = ctx.svg('g', {}, root);
-
-  function R() { return D.runs[run]; }
-  function cap() { return R().cap; }
-  // positions of the run into two pages, moved to this run's dst: p counts from the end
-  function pOf(row) { return row[P] - BIG + cap(); }
-  function wloOf(row) { return row[WLO] - BIG + cap(); }
-  // the free room before the sequence: p moves with dst's size, lit does not
-  function roomOf(row) { return row[RM] - BIG + cap(); }
-  function nSeq() { return R().fail || R().n; }
-  function nFinish() { return R().fail ? 1 : (R().in_place ? 5 : 4); }
-  function steps() { return 1 + nSeq() + nFinish(); }
 
   function hex(b) { return (b < 16 ? '0' : '') + b.toString(16); }
   function byteText(b) {
@@ -59,76 +37,63 @@ BookAnim.define('ends', function (ctx) {
 
   // the state at step k: where the ends are, what this step changed
   function state(k) {
-    var r = R(), s = { k: k, lit: HDR, p: cap(), cnt: 0, litPrev: HDR, pPrev: cap(), row: null, fin: -1 };
-    var ns = nSeq();
-    if (k >= 1 && k <= ns) {
+    var s = { k: k, lit: HDR, p: CAP, cnt: 0, litPrev: HDR, pPrev: CAP, row: null, fin: -1 };
+    if (k >= 1 && k <= NS) {
       var row = S[k - 1], prev = k > 1 ? S[k - 2] : null;
       s.row = row; s.i = k - 1;
-      s.lit = row[LIT]; s.p = pOf(row); s.cnt = row[CNT];
-      s.litPrev = prev ? prev[LIT] : HDR; s.pPrev = prev ? pOf(prev) : cap();
-      s.failed = r.fail === k;
-      // a failed room check sets p to lit; the bits written so far stay where they are
-      if (s.failed) { s.bsFrom = s.pPrev; s.p = s.lit; s.cnt = 0; }
-    } else if (k > ns) {
-      s.fin = k - ns - 1;
-      s.lit = HDR + r.n_lit; s.p = r.p_seq; s.cnt = r.cnt_seq;
+      s.lit = row[LIT]; s.p = row[P]; s.cnt = row[CNT];
+      s.litPrev = prev ? prev[LIT] : HDR; s.pPrev = prev ? prev[P] : CAP;
+    } else if (k > NS) {
+      s.fin = k - NS - 1;
+      s.lit = HDR + D.n_lit; s.p = D.p_seq; s.cnt = D.cnt_seq;
       s.litPrev = s.lit; s.pPrev = s.p;
-      if (r.fail) { s.bsFrom = s.pPrev = pOf(S[r.fail - 2]); s.p = s.lit; }
     }
     return s;
   }
 
   function overview(s) {
-    var r = R(), c = cap(), sc = BW / c;
+    var sc = BW / CAP;
     function bx(i) { return X0 + i * sc; }
-    var Y = 30, BH = 30;
-    var fin = s.fin, moved = !r.fail && fin >= (r.in_place ? 3 : 2);
-    T(X0, 18, 'dst: ' + c + ' bytes' + (c === BIG ? ', the two pages zram gives' : ''), 'en-title');
+    var Y = 30, BH = 30, fin = s.fin, copied = fin >= COPIED;
+    function ptr(at) { ctx.svg('line', { x1: bx(at), y1: Y - 4, x2: bx(at), y2: Y + BH + 6, class: 'en-ptr' }, g); }
+    T(X0, 18, 'dst: ' + CAP + ' bytes', 'en-title');
     rect(X0, Y, BW, BH, 'en-free');
-    // the u16: written by encoder_finish()
-    var u16 = !r.fail && fin >= 1;
-    rect(bx(0), Y, Math.max(bx(HDR) - bx(0), 3), BH, u16 ? (fin === 1 ? 'en-new' : 'en-u16') : 'en-hdr');
-    if (!moved) {
+    if (fin < 0) {
+      rect(bx(0), Y, Math.max(bx(HDR) - bx(0), 3), BH, 'en-hdr');
       rect(bx(HDR), Y, bx(s.litPrev) - bx(HDR), BH, 'en-lit');
       if (s.lit > s.litPrev) rect(bx(s.litPrev), Y, Math.max(bx(s.lit) - bx(s.litPrev), 2), BH, 'en-new');
-      rect(bx(s.pPrev), Y, bx(c) - bx(s.pPrev), BH, 'en-bs');
-      if (s.pPrev > s.p && !s.bsFrom) rect(bx(s.p), Y, Math.max(bx(s.pPrev) - bx(s.p), 2), BH, 'en-newbs');
-      if (s.cnt > 0) rect(bx(s.p - 1), Y, Math.max(sc, 2), BH, 'en-part');
-      if (r.in_place && fin === 2) rect(bx(s.p), Y, bx(c) - bx(s.p), BH, 'en-newbs');
-      var free = s.p - (s.cnt > 0 ? 1 : 0) - s.lit;
-      var mid = (bx(s.lit) + bx(s.p)) / 2;
-      if (bx(s.p) - bx(s.lit) > FREEMIN) T(mid, Y + 20, 'free: ' + free + ' bytes', 'en-muted', 'middle');
-      // the two ends
-      var lx = bx(s.lit), px = bx(s.p);
-      ctx.svg('line', { x1: lx, y1: Y - 4, x2: lx, y2: Y + BH + 6, class: 'en-ptr' }, g);
-      ctx.svg('line', { x1: px, y1: Y - 4, x2: px, y2: Y + BH + 6, class: 'en-ptr' }, g);
-      var lt = (fin >= 2 && !r.fail ? 'out' : 'lit') + ' = ' + s.lit, pt = (fin >= 2 && !r.fail ? 'in' : 'p') + ' = ' + s.p;
-      var lw = lt.length * 7.3, pw = pt.length * 7.3;
-      if (s.p === s.lit) {
-        ctx.svg('line', { x1: bx(s.bsFrom), y1: Y - 4, x2: bx(s.bsFrom), y2: Y + BH + 6, class: 'en-ptr2' }, g);
-        T(Math.max(X0 + 120, lx - 3), Y + BH + 18, 'lit = p = ' + s.lit, 'en-ptrt', 'end');
-      } else {
-        T(Math.max(X0 + lw, lx - 3), Y + BH + 18, lt, 'en-ptrt', 'end');
-        T(Math.min(X0 + BW - pw, px + 3), Y + BH + 18, pt, 'en-ptrt', 'start');
-      }
     } else {
-      var out = HDR + r.n_lit, end = out + r.bytes;
-      rect(bx(HDR), Y, bx(out) - bx(HDR), BH, 'en-lit');
-      rect(bx(r.p_seq - (r.cnt_seq > 0 ? 1 : 0)), Y, bx(c) - bx(r.p_seq - (r.cnt_seq > 0 ? 1 : 0)), BH, 'en-old');
-      rect(bx(out), Y, bx(end) - bx(out), BH, fin === nFinish() - 1 ? 'en-bs' : 'en-newbs');
-      ctx.svg('line', { x1: bx(end), y1: Y - 4, x2: bx(end), y2: Y + BH + 6, class: 'en-ptr' }, g);
-      if (fin === nFinish() - 1) {
-        // the page
-        ctx.svg('path', { d: 'M' + bx(0) + ',' + (Y + BH + 6) + ' v6 H' + bx(end) + ' v-6', class: 'en-brace' }, g);
-        T(Math.min(bx(end) + 4, X0 + BW - 170), Y + BH + 22, 'the page: ' + r.len + ' bytes', 'en-ptrt', 'start');
-      } else {
-        var t = 'out = ' + out;
-        T(Math.max(X0 + t.length * 7.3, bx(out) - 3), Y + BH + 18, t, 'en-ptrt', 'end');
-        // after the label of out where the two ends are close, e.g. in the narrow layout
-        T(Math.min(X0 + BW - 90, Math.max(bx(end) + 3, X0 + t.length * 7.3 + 8)), Y + BH + 18, 'out + ' + r.bytes, 'en-ptrt', 'start');
-        if (bx(r.p_seq) - bx(end) > OLDMIN) T(X0 + BW, Y + BH + 18, 'the old copy', 'en-muted', 'end');
-      }
+      // the coded literals over the raw ones
+      rect(bx(OUT), Y, bx(s.lit) - bx(OUT), BH, 'en-old');
+      rect(bx(0), Y, bx(OUT) - bx(0), BH, fin === CODED ? 'en-new' : 'en-lit');
+      if (copied) rect(bx(OUT), Y, bx(D.len) - bx(OUT), BH, fin === DONE ? 'en-bs' : 'en-newbs');
     }
+    // the bytes that the literals' deltas are to
+    if (s.lit > HDR) {
+      rect(bx(HDR + REF), Y, bx(s.lit) - bx(HDR), BH, 'en-ref');
+      T(bx(HDR + REF), Y + BH + 18, ctx.narrow ? 'lit + ' + REF : 'the bytes for the deltas, at lit + ' + REF, 'en-muted');
+    }
+    if (copied) {
+      rect(bx(s.p - (s.cnt > 0 ? 1 : 0)), Y, bx(CAP) - bx(s.p - (s.cnt > 0 ? 1 : 0)), BH, 'en-old');
+    } else {
+      rect(bx(s.pPrev), Y, bx(CAP) - bx(s.pPrev), BH, 'en-bs');
+      if (s.pPrev > s.p) rect(bx(s.p), Y, Math.max(bx(s.pPrev) - bx(s.p), 2), BH, 'en-newbs');
+      if (s.cnt > 0) rect(bx(s.p - 1), Y, Math.max(sc, 2), BH, 'en-part');
+      var from = s.lit > HDR ? s.lit + REF : s.lit, free = s.p - (s.cnt > 0 ? 1 : 0) - from;
+      if (bx(s.p) - bx(from) > FREEMIN) T((bx(from) + bx(s.p)) / 2, Y + 20, 'free: ' + free + ' bytes', 'en-muted', 'middle');
+      ptr(s.p);
+      var pt = 'p = ' + s.p;
+      T(Math.min(X0 + BW - pt.length * 7.3, bx(s.p) + 3), Y + BH + 18, pt, 'en-ptrt', 'start');
+    }
+    if (fin === DONE) {
+      ptr(D.len);
+      ctx.svg('path', { d: 'M' + bx(0) + ',' + (Y + BH + 6) + ' v6 H' + bx(D.len) + ' v-6', class: 'en-brace' }, g);
+      T(X0, Y + BH + 26, 'the block: ' + D.len + ' bytes', 'en-ptrt', 'start');
+      return;
+    }
+    var at = fin >= 0 ? OUT : s.lit, lt = (fin >= 0 ? 'out' : 'lit') + ' = ' + at, lw = lt.length * 7.3;
+    ptr(at);
+    T(Math.max(X0 + lw, bx(at) - 3), Y + BH + 18, lt, 'en-ptrt', 'end');
   }
 
   // one strip of 16 bytes: cells[i] = { cls, text, tcls }
@@ -169,68 +134,44 @@ BookAnim.define('ends', function (ctx) {
   }
 
   function litCell(i, s) {
-    var r = R(), c = cap();
-    if (i >= c) return { cls: 'en-none' };
-    if (i < HDR) {
-      var u = r.n_lit;
-      if (!r.fail && s.fin === 1) return { cls: 'en-new', text: hex(i === 0 ? u & 255 : u >> 8), tcls: 'en-on' };
-      if (!r.fail && s.fin > 1) return { cls: 'en-u16', text: hex(i === 0 ? u & 255 : u >> 8), tcls: 'en-u16t' };
-      return { cls: 'en-hdr' };
+    if (s.fin >= 0) {
+      // the block: its header, the streams, and behind them the bitstream or what was there
+      if (i < OUT) return { cls: i < HDR ? 'en-u16' : s.fin === CODED ? 'en-new' : 'en-lit', text: hex(D.block[i]), tcls: i < HDR ? 'en-u16t' : s.fin === CODED ? 'en-on' : '' };
+      if (s.fin >= COPIED && i < D.len) return { cls: s.fin === DONE ? 'en-bs' : 'en-newbs', text: hex(D.block[i]), tcls: s.fin === DONE ? 'en-bst' : 'en-on' };
+      return { cls: i < s.lit ? 'en-old' : 'en-free' };
     }
-    var moved = !r.fail && s.fin >= (r.in_place ? 3 : 2), out = HDR + r.n_lit;
-    if (moved && i >= out && i < out + r.bytes) {
-      if (s.fin === nFinish() - 1) return { cls: 'en-bs', text: hex(D.bs[i - out]), tcls: 'en-bst' };
-      return { cls: 'en-newbs', text: hex(D.bs[i - out]), tcls: 'en-on' };
-    }
+    if (i < HDR) return { cls: 'en-hdr' };
     if (i < s.lit) {
       var b = D.lits[i - HDR];
       if (i >= s.litPrev && s.row) return { cls: 'en-new', text: byteText(b), tcls: 'en-on' };
       return { cls: 'en-lit', text: byteText(b) };
     }
-    if (s.row && !s.failed && i < s.row[WHI]) return { cls: 'en-over' };
+    if (s.row && i < s.row[WHI]) return { cls: 'en-over' };
     return { cls: 'en-free' };
   }
 
   function bsCell(i, s) {
-    var r = R(), c = cap();
-    if (i >= c) return { cls: 'en-none' };
-    var k = c - 1 - i;
-    if (r.in_place && s.fin === 2) {
-      // reversed where it is: byte 0 of the bitstream at in
-      var inn = r.p_seq - (r.cnt_seq > 0 ? 1 : 0);
-      if (i >= inn) return { cls: 'en-newbs', text: hex(D.bs[i - inn]), tcls: 'en-on' };
-    }
-    if (i >= (s.bsFrom || s.p)) {
+    var k = CAP - 1 - i;
+    if (i >= s.p) {
       if (i < s.pPrev && s.row) return { cls: 'en-newbs', text: hex(D.bs[k]), tcls: 'en-on' };
-      return { cls: s.fin >= (r.in_place ? 3 : 2) && !r.fail ? 'en-old' : 'en-bs', text: hex(D.bs[k]), tcls: 'en-bst' };
+      return { cls: 'en-bs', text: hex(D.bs[k]), tcls: 'en-bst' };
     }
     if (i === s.p - 1 && s.cnt > 0) return { cls: 'en-part', text: hex(D.bs[k] & (0xff00 >> s.cnt & 0xff)), tcls: 'en-bst' };
-    if (s.row && !s.failed && i >= wloOf(s.row)) return { cls: 'en-over' };
+    if (s.row && i >= s.row[WLO]) return { cls: 'en-over' };
     return { cls: 'en-free' };
   }
 
   function zoom(s) {
-    var r = R(), c = cap(), Y = 112;
-    var moved = !r.fail && s.fin >= (r.in_place ? 3 : 2);
-    var a, b, cellsL = [], cellsR = [], j, tl, tr, mL = [], mR = [];
-    if (moved) {
-      var out = HDR + r.n_lit;
-      a = 0; b = Math.max(0, out - 6);
-      tl = 'the front: the u16, the first literals';
-      tr = 'the literals end, the bitstream follows';
-      for (j = 0; j < NC; j++) { cellsL.push(litCell(a + j, s)); cellsR.push(litCell(b + j, s)); }
-      mL.push({ at: HDR, label: 'd + 2' });
-      mR.push({ at: out, label: 'out = ' + out });
-    } else {
-      a = Math.max(0, Math.min(c - NC, s.lit - 11));
-      b = Math.max(0, Math.min(c - NC, (s.bsFrom || s.p) - 5));
-      tl = 'the front: literals, up to lit';
-      tr = s.bsFrom ? 'the back: the bits written before' : 'the back: the bitstream, from p';
-      if (r.in_place && s.fin === 2) tr = 'the bitstream reversed in place';
-      for (j = 0; j < NC; j++) { cellsL.push(litCell(a + j, s)); cellsR.push(bsCell(b + j, s)); }
-      mL.push({ at: s.lit, label: s.bsFrom ? 'lit = p' : 'lit' });
-      if (s.p >= b && s.p <= b + NC) mR.push({ at: s.p, label: r.in_place && s.fin === 2 ? 'in' : 'p' });
+    var Y = 112, copied = s.fin >= COPIED, cellsL = [], cellsR = [], j;
+    var a = s.fin >= 0 ? 0 : Math.max(0, s.lit - 11), b = copied ? OUT - 6 : Math.min(CAP - NC, s.p - 5);
+    for (j = 0; j < NC; j++) {
+      cellsL.push(litCell(a + j, s));
+      cellsR.push(copied ? litCell(b + j, s) : bsCell(b + j, s));
     }
+    var tl = s.fin >= 0 ? 'the front: header, coded literals' : 'the front: literals, up to lit';
+    var tr = copied ? 'the literals end, the bitstream follows' : 'the back: the bitstream, from p';
+    var mL = [s.fin >= 0 ? { at: D.lit_header, label: 'stream 0' } : { at: s.lit, label: 'lit' }];
+    var mR = [copied ? { at: OUT, label: 'out = ' + OUT } : { at: s.p, label: 'p' }];
     if (ctx.narrow) {
       stripN(NY1, a, tl, cellsL, mL);
       stripN(NY2, b, tr, cellsR, mR);
@@ -241,39 +182,34 @@ BookAnim.define('ends', function (ctx) {
   }
 
   function bitsRow(s) {
-    // narrow: the room check on a line of its own, the bits below it
-    var Y = ctx.narrow ? NBY : 186, r = R(), YC = ctx.narrow ? NRC : Y + 14, BX = ctx.narrow ? X0 : RX;
-    if (s.row) {
-      var row = s.row, need = row[LL] + ROOM, ok = !s.failed;
-      T(X0, YC, 'room check: p − lit = ' + roomOf(row) + (ok ? ' ≥ ' : ' < ') + 'll + ' + ROOM + ' = ' + need, ok ? 'en-txt' : 'en-bad');
-      if (ok) {
-        var parts = [['token', row[TLEN]], ['offset', row[OB]], ['ll value', row[LLB]], ['ml value', row[MLB]]];
-        var x = BX, PX = 10, lx = BX;
-        T(x, Y - 2, 'the bits of this sequence: ' + row[BITS], 'en-sub');
-        parts.forEach(function (pt, m) {
-          if (pt[1]) {
-            var w = pt[1] * PX;
-            rect(x, Y + 3, w - 2, 18, 'en-bit' + m);
-            T(x + (w - 2) / 2, Y + 16, String(pt[1]), 'en-on', 'middle', ctx.narrow ? 11.5 : 11);
-            x += w;
-          }
-          rect(lx, Y + 30, 12, 12, 'en-bit' + m);
-          T(lx + 16, Y + 40, pt[0], 'en-muted', 'start', 11.5);
-          lx += 16 + pt[0].length * 7 + 18;
-        });
-      }
-    } else if (s.fin >= 0 && !r.fail) {
-      T(X0, YC, 'literals: ' + r.n_lit + ' bytes, bitstream: ' + r.bytes + ' bytes', 'en-txt');
-    } else if (s.fin >= 0) {
-      T(X0, YC, 'encoder_finish(): p == lit, the page does not fit', 'en-bad', 'start', ctx.narrow ? 11.5 : 12);
-    } else {
-      T(X0, YC, 'acc = 0, cnt = 0', 'en-txt');
+    // narrow: the line of the deltas' bytes on its own, the bits below it
+    var Y = ctx.narrow ? NBY : 186, YC = ctx.narrow ? NRC : Y + 14, BX = ctx.narrow ? X0 : RX;
+    if (!s.row) {
+      T(X0, YC, s.fin < 0 ? 'acc = 0, cnt = 0' : 'literals: ' + D.n_lit + ' raw, ' + (OUT - D.lit_header) + ' coded; bitstream: ' + D.bytes, 'en-txt');
+      return;
     }
+    var row = s.row;
+    T(X0, YC, !row[LL] ? 'no literals, nothing for their deltas'
+      : row[DIST] ? (ctx.narrow ? 'deltas to' : 'for the deltas:') + ' the bytes ' + row[DIST] + ' before each literal' : 'for the deltas: zeros, at the page’s start', 'en-txt');
+    var parts = [['token', row[TLEN]], ['offset', row[OB]], ['ll value', row[LLB]], ['ml value', row[MLB]]];
+    var x = BX, PX = 10, lx = BX;
+    T(x, Y - 2, 'the bits of this sequence: ' + row[BITS], 'en-sub');
+    parts.forEach(function (pt, m) {
+      if (pt[1]) {
+        var w = pt[1] * PX;
+        rect(x, Y + 3, w - 2, 18, 'en-bit' + m);
+        T(x + (w - 2) / 2, Y + 16, String(pt[1]), 'en-on', 'middle', ctx.narrow ? 11.5 : 11);
+        x += w;
+      }
+      rect(lx, Y + 30, 12, 12, 'en-bit' + m);
+      T(lx + 16, Y + 40, pt[0], 'en-muted', 'start', 11.5);
+      lx += 16 + pt[0].length * 7 + 18;
+    });
   }
 
   function legend() {
     var Y = 256, items = [['en-lit', 'literals'], ['en-new', 'this step'], ['en-bs', 'bitstream'], ['en-newbs', 'this step'],
-      ['en-part', 'bits left in acc'], ['en-over', 'written, overwritten later']];
+      ['en-part', 'bits left in acc'], ['en-over', 'overwritten later'], ['en-ref', 'for the deltas']];
     var x = X0;
     if (ctx.narrow) {
       // two columns: the literals and their step, the bitstream and its step, then the rest
@@ -292,19 +228,14 @@ BookAnim.define('ends', function (ctx) {
   }
 
   function say(s) {
-    var r = R(), c = cap();
     if (s.k === 0) {
-      return 'encoder_init(): lit = d + 2, right after the 2 bytes kept for the u16; p = d + ' + c + ', the end of dst. The page has ' +
-        r.n + ' sequences; each step writes one.';
+      return 'encoder_init(): lit = dst + 2, right after the 2 bytes kept for the u16; p = dst + ' + CAP + ', the end of dst. The page has ' +
+        NS + ' sequences; each step writes one.';
     }
     if (s.row) {
-      var row = s.row, n = r.n, i = s.i + 1;
-      var head = 'Sequence ' + i + ' of ' + n + ': ' + plural(row[LL], 'literal') +
+      var row = s.row, i = s.i + 1;
+      var head = 'Sequence ' + i + ' of ' + NS + ': ' + plural(row[LL], 'literal') +
         (row[ML] ? ', then a match of ' + row[ML] + ' bytes at offset ' + row[OFF] + '. ' : ' and no match, the last one. ');
-      if (s.failed) {
-        return head + 'p − lit is ' + roomOf(row) + ', less than ll + ' + ROOM + ' = ' + (row[LL] + ROOM) +
-          ': the page does not fit. p is set to lit, nothing is written.';
-      }
       if (!row[ML]) return head + 'It has no token and no bits: the decoder knows it from the literals left. Nothing is put, p stays, ' + plural(row[CNT], 'bit') + ' stay in acc.';
       var bits = [];
       bits.push('token ' + row[TOK] + ' in ' + row[TLEN] + (row[ESC] ? ' (it has no code: the escape\'s ' + (row[TLEN] - 12) + ' and 12 bits)' : ''));
@@ -317,39 +248,24 @@ BookAnim.define('ends', function (ctx) {
         (row[FL] === 2 ? 'two flushes move' : 'the flush moves').replace(/^t/, before ? 't' : 'T') + ' p down ' + plural(mv, 'byte') + ', ' +
         plural(row[CNT], 'bit') + ' stay in acc.';
     }
-    if (r.fail) {
-      return 'encoder_finish() sees p == lit and returns 0, and so does seqlz_compress(): the page needs ' + D.len +
-        ' bytes, and this dst has ' + (c - D.len) + ' more, but the room check of sequence ' + r.fail + ' wants ' + plural(ROOM - r.fail_room, 'byte') + ' more than it has.';
+    if (s.fin === CODED) {
+      return 'encoder_finish(): ' + D.n_lit + ' literals, not more than ' + D.ref_max + ', so the sequences stay. seqlz_code_literals() codes the literals as they are, through the work memory, and writes them over the raw ones: a header of ' +
+        D.lit_header + ' bytes and the 8 streams, up to out = ' + OUT + '. The bytes kept for the deltas were not needed.';
     }
-    var f = s.fin, last = nFinish() - 1;
-    if (f === 0) {
-      return r.cnt_seq ? 'encoder_finish(): ' + plural(r.cnt_seq, 'bit') + ' are left in acc; they go to the byte below p, and p moves down 1. The bitstream is ' + r.bytes + ' bytes.'
-        : 'encoder_finish(): cnt is 0, the last flush wrote every bit. The bitstream is the ' + r.bytes + ' bytes from p = ' + r.p_seq + ' to the end.';
+    if (s.fin === COPIED) {
+      return 'put_bitstream() copies the bitstream to out = ' + OUT + ', right after the literals, 8 bytes at a time, each 8 turned around: ' + D.bytes + ' bytes' +
+        (D.cnt_seq ? ', the last one with the ' + plural(D.cnt_seq, 'bit') + ' left in acc, which the last flush already wrote below p' : '') + '. Byte 0, 0x' +
+        hex(D.bs[0]) + ', was the last byte of dst, at ' + (CAP - 1) + ', and is now at ' + OUT + '.';
     }
-    if (f === 1) {
-      return 'Now that the count is known, the u16 goes to d: ' + r.n_lit + ' literals, 0x' + hex(r.n_lit >> 8) + hex(r.n_lit & 255) +
-        ', little endian ' + hex(r.n_lit & 255) + ' ' + hex(r.n_lit >> 8) + '. Its top bit is 0: the literals are raw.';
-    }
-    var out = HDR + r.n_lit, inn = r.p_seq - (r.cnt_seq ? 1 : 0);
-    if (r.in_place && f === 2) {
-      return 'out = ' + out + ' and in = ' + inn + ' are only ' + (inn - out) + ' bytes apart, fewer than the ' + r.bytes +
-        ' bytes of the bitstream: the 8-byte copy would overwrite bytes it has not read. So the bitstream is reversed where it is: byte 0, 0x' +
-        hex(D.bs[0]) + ', is now at in.';
-    }
-    if (f < last) {
-      return (r.in_place ? 'memmove() moves the ' + r.bytes + ' bytes down to out = ' + out + ', right after the literals.'
-        : 'The bitstream is copied to out = ' + out + ', right after the literals, 8 bytes at a time, each 8 turned around. Byte 0, 0x' +
-          hex(D.bs[0]) + ', was the last byte of dst, at ' + (c - 1) + ', and is now at ' + out + '.');
-    }
-    return 'encoder_finish() returns 2 + ' + r.n_lit + ' + ' + r.bytes + ' = ' + r.len + ': the u16, the literals, the bitstream. ' +
-      (c - r.len) + ' bytes of dst are not part of the page' + (c === BIG ? '.' : '. The last sequence\'s room check saw ' + roomOf(S[r.n - 1]) + ' bytes free, exactly ll + ' + ROOM + ', so 1 byte less fails.');
+    return 'seqlz_compress() returns ' + OUT + ' + ' + D.bytes + ' = ' + D.len + ': the coded literals with their header, and the bitstream. The other ' +
+      (CAP - D.len) + ' bytes of dst are not part of the block.';
   }
 
   function draw(k) {
     while (g.firstChild) g.removeChild(g.firstChild);
     // the mode can change between two draws, e.g. a phone turned
-    if (ctx.narrow) { X0 = NX0; BW = NW - 2 * NX0; FREEMIN = 130; OLDMIN = 170; root.setAttribute('viewBox', '0 0 ' + NW + ' ' + NH); }
-    else { X0 = 20; BW = 860; FREEMIN = 150; OLDMIN = 200; root.setAttribute('viewBox', '0 0 ' + W + ' ' + H); }
+    if (ctx.narrow) { X0 = NX0; BW = NW - 2 * NX0; FREEMIN = 130; root.setAttribute('viewBox', '0 0 ' + NW + ' ' + NH); }
+    else { X0 = 20; BW = 860; FREEMIN = 150; root.setAttribute('viewBox', '0 0 ' + W + ' ' + H); }
     var s = state(k);
     overview(s);
     zoom(s);
@@ -358,12 +274,12 @@ BookAnim.define('ends', function (ctx) {
     ctx.say(say(s));
   }
   return {
-    steps: steps, draw: draw, interval: 700, wide: 760,
+    steps: STEPS, draw: draw, interval: 700, wide: 760,
     // step k shows dst after sequence k
     link: {
       label: 'written into dst (seqlz_compress.c)',
-      seqAt: function (k) { return k >= 1 && k <= nSeq() ? k - 1 : null; },
-      stepOf: function (seq) { return Math.min(seq + 1, nSeq()); }
+      seqAt: function (k) { return k >= 1 && k <= NS ? k - 1 : null; },
+      stepOf: function (seq) { return Math.min(seq + 1, NS); }
     }
   };
 });

@@ -110,19 +110,23 @@ static inline void letters_page(u8* p) {
 
 /*
  * chapter 4's text page: "words" of 2 to 9 letters of etaoinshrdlu, each followed by a space, drawn
- * by the C library's classic linear congruential generator from seed 1, as letters_page()
+ * by the C library's classic linear congruential generator from seed 1, as letters_page(). Text up to
+ * 7/8 of the page, then zeros: with text to the end the matcher leaves more than ENC_REF_MAX literals,
+ * and the encoder drops the few matches, so the block has no bitstream
  */
 static inline void words_page(u8* p) {
+    const unsigned int end = SEQLZ_BLOCK_SIZE / 8 * 7;
     unsigned int at = 0, seed = 1, k, n;
 
-    while (at < SEQLZ_BLOCK_SIZE) {
+    memset(p, 0, SEQLZ_BLOCK_SIZE);
+    while (at < end) {
         seed = seed * 1103515245U + 12345U;
         n = 2 + (seed >> 16) % 8;
-        for (k = 0; k < n && at < SEQLZ_BLOCK_SIZE; k++) {
+        for (k = 0; k < n && at < end; k++) {
             seed = seed * 1103515245U + 12345U;
             p[at++] = (u8) "etaoinshrdlu"[(seed >> 16) % 12];
         }
-        if (at < SEQLZ_BLOCK_SIZE)
+        if (at < end)
             p[at++] = ' ';
     }
 }

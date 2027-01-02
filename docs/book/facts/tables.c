@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
  * tables.c: the facts of the tables and constants every chapter may quote. tok.code.N and tok.len.N
- * for each token (code "" and length 0 for one without a code, which is escaped), ll.* and ml.* for
- * the length values, lit.S.code.B for byte B in literal table S; the sizes of the structs; and how
+ * for each token (code "" and length 0 for one without a code, which is escaped), val.* for the
+ * length values, lit.S.code.B for byte B in literal table S; the sizes of the structs; and how
  * many lines src/ has.
  */
 #include "facts.h"
@@ -35,15 +35,15 @@ int main(void) {
     unsigned int k;
 
     table("tok", seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1);
-    table("ll", seqlz_default_lengths.ll, SEQLZ_LEN_SYMBOLS);
-    table("ml", seqlz_default_lengths.ml, SEQLZ_LEN_SYMBOLS);
+    table("val", seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS);
     for (k = 0; k < SEQLZ_LIT_SETS; k++) {
         snprintf(key, sizeof key, "lit.%u", k);
-        table(key, seqlz_lit_sets[k], 256);
+        table(key, seqlz_default_lengths.lit[k], 256);
     }
     fact_num("const.LEN_SYMBOLS", SEQLZ_LEN_SYMBOLS);
     fact_num("const.TOKEN_SYMBOLS", SEQLZ_TOKEN_SYMBOLS);
-    fact_num("const.SCRATCH", SEQLZ_SCRATCH);
+    fact_num("const.MEM_COMPRESS", SEQLZ_MEM_COMPRESS);
+    fact_num("const.COMPRESS_BOUND", SEQLZ_COMPRESS_BOUND);
     fact_num("const.MEM_DECOMPRESS", SEQLZ_MEM_DECOMPRESS);
     fact_num("const.MAX_SEQUENCES", SEQLZ_MAX_SEQUENCES);
     fact_num("size.lengths", sizeof(struct seqlz_lengths));

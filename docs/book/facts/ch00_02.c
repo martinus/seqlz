@@ -15,7 +15,8 @@
 #include <dirent.h>
 
 #include "facts.h"
-#include "seqlz_encoder.h" /* the matcher hands its sequences to encode_seq() */
+#include "seqlz_compress_literals.c" /* for LIT_CODED_SAVES */
+#include "seqlz_encoder.h"           /* the matcher hands its sequences to encode_seq() */
 #include "seqlz_match.h"
 
 /* the repository, with a / at the end; FACTS_REPO for a copy of this file outside it */
@@ -115,10 +116,10 @@ static unsigned int kmalloc_size(unsigned int n) {
 }
 
 static void zram(void) {
-    unsigned int cctx = sizeof(struct seqlz_state), dctx = SEQLZ_MEM_DECOMPRESS;
+    unsigned int cctx = SEQLZ_MEM_COMPRESS, dctx = SEQLZ_MEM_DECOMPRESS;
     unsigned int both = cctx > dctx ? cctx : dctx;
 
-    fact_num("ch01.LIT_CODED_MIN", SEQLZ_LIT_CODED_MIN);
+    fact_num("ch01.LIT_CODED_MIN", LIT_CODED_SAVES);
     fact_num("ch01.union", both);
     fact_num("ch01.union_kib", kmalloc_size(both) / 1024);
     fact_num("ch01.dctx_kmalloc", kmalloc_size(dctx));
@@ -294,7 +295,8 @@ static void bits_str(char* buf, unsigned int v, unsigned int n) {
 }
 
 /* a length value: its symbol's code, then its extra bits */
-static unsigned int value_facts(const char prefix[32], const u8* lens, unsigned int v) {
+static unsigned int value_facts(const char prefix[32], unsigned int v) {
+    const u8* lens = seqlz_default_lengths.value;
     static char code[SEQLZ_LEN_SYMBOLS][17];
     unsigned int extra, s = seqlz_len_symbol(v, &extra);
     char key[128], buf[32];
@@ -323,7 +325,7 @@ static void cat(void) {
     cat_page(page);
     fact_num("ch02.hash.dog", seqlz_hash5(get_unaligned_le64(page + 5)));
     fact_num("ch02.hash.dog17", seqlz_hash5(get_unaligned_le64(page + 17)));
-    n = seqlz_find(&st, page, seq, 2);
+    n = seqlz_find(&st, page, seq);
     fact_num("ch02.cat.n", n);
     for (i = 0; i < n; i++) {
         unsigned int raw, cls, tok, mlm4 = seq[i].match - 4U;
@@ -334,7 +336,8 @@ static void cat(void) {
         lz4 += 1 + (seq[i].literals >= 15 ? (seq[i].literals - 15) / 255 + 1 : 0);
         if (!seq[i].match)
             continue;
-        cls = seqlz_off_class(seq[i].offset, last, &raw);
+        cls = seqlz_off_class(seq[i].offset, last);
+        raw = SEQLZ_RAW_BITS(cls);
         tok = seqlz_token(seq[i].literals, seq[i].match, cls);
         fact_num(K("mlm4"), mlm4);
         fact_num(K("off"), seq[i].offset);
@@ -353,7 +356,7 @@ static void cat(void) {
         fact_num(K("tml"), mlm4 < SEQLZ_ML_CAP ? mlm4 : SEQLZ_ML_CAP);
         if (mlm4 >= SEQLZ_ML_CAP) {
             snprintf(key, sizeof key, "ch02.cat.%u", i);
-            bits += value_facts(key, seqlz_default_lengths.ml, mlm4 - SEQLZ_ML_CAP);
+            bits += value_facts(key, mlm4 - SEQLZ_ML_CAP);
         }
 #undef K
         lz4 += 2;
@@ -380,7 +383,7 @@ static void cat(void) {
     /* the page with a # in front */
     memmove(page + 1, page, 24);
     page[0] = '#';
-    n = seqlz_find(&st, page, seq, 2);
+    n = seqlz_find(&st, page, seq);
     fact_num("ch02.hash.sharp.ll", seq[0].literals);
     fact_num("ch02.hash.sharp.ml", seq[0].match);
     fact_num("ch02.hash.sharp.off", seq[0].offset);
@@ -391,15 +394,15 @@ static void consts(void) {
     fact_num("ch02.HEADER", SEQLZ_HEADER);
     fact_num("ch02.TOKEN_BITS", SEQLZ_TOKEN_BITS);
     fact_num("ch02.LIT_BITS", SEQLZ_LIT_BITS);
-    fact_num("ch02.MAX_BITS", SEQLZ_MAX_BITS);
+    fact_num("ch02.VALUE_BITS", SEQLZ_VALUE_BITS);
     fact_num("ch02.ESCAPE_BITS", SEQLZ_ESCAPE_BITS);
     fact_num("ch02.OFF_CLASSES", SEQLZ_OFF_CLASSES);
     fact_num("ch02.LIT_SETS", SEQLZ_LIT_SETS);
-    fact_num("ch02.lit_set_bits", SEQLZ_LIT_WIDTH_AT);
+    fact_num("ch02.lit_set_bits", __builtin_ctz(SEQLZ_LIT_DELTA)); /* byte 2's bits below the deltas' */
     fact_num("ch02.HASH_SLOTS", 1U << SEQLZ_HASH_BITS);
-    fact_num("ch02.tok_entries", sizeof(((struct token_table*)0)->decode) / sizeof(u32));
+    fact_num("ch02.tok_entries", sizeof(seqlz_tables.decode.token) / sizeof(u32));
     fact_num("ch02.tok_entry_bytes", sizeof(u32));
-    fact_num("ch02.tok_table_kib", sizeof(((struct token_table*)0)->decode) / 1024);
+    fact_num("ch02.tok_table_kib", sizeof(seqlz_tables.decode.token) / 1024);
     fact_num("ch02.tok49", seqlz_token(1, 7, 0));
     fact_num("ch02.tok49_entries", 1U << (SEQLZ_TOKEN_BITS - seqlz_default_lengths.token[49]));
 }

@@ -1,8 +1,9 @@
 /*
- * lit_sample() on chapter 16's page: one 64-bit add per sampled literal sums its code lengths in all 8
- * tables, in 8 lanes of 8 bits; after 25 literals lanes_spill() moves them into 16-bit lanes before they
- * can overflow. As a choice, the same adds without that move, until a lane overflows.
- * Data: anim/pricing.c, the real tables and lit_sample().
+ * pick_table() on chapter 16's page: one 64-bit add per sampled literal sums its code lengths in all 8
+ * tables, in 8 lanes of 8 bits; after 25 literals add_run() moves them into 16-bit lanes before they can
+ * overflow. As a choice, the same adds without that move, until a lane overflows. The literals' deltas
+ * are priced the same way; only what they come to is told, at the end.
+ * Data: anim/pricing.c, the real tables and pick_table().
  */
 BookAnim.define('pricing', function (ctx) {
   var D = ctx.data, S0 = D.lit, RUN = D.run, S = D.step, T = 8, k;
@@ -49,7 +50,7 @@ BookAnim.define('pricing', function (ctx) {
     function widen() {
       for (var q = 0; q < 4; q++) { ev[q] += x[2 * q]; od[q] += x[2 * q + 1]; }
     }
-    snap({ say: 'lit_cost[b] is one u64: the code length of byte b in table 0 in its lowest byte, table 7 in its top byte. The sample is every ' + S + 'th of the ' + D.n_lit + ' literals of chapter {{chapter:ch-trace}}\'s page, ' + M + ' of them. x is their sum, 8 lanes of 8 bits, one per table.' });
+    snap({ say: 'lit_cost[b] is one u64: the code length of byte b in table 0 in its lowest byte, table 7 in its top byte. The sample is every ' + S + 'th of the ' + D.n_lit + ' literals of chapter {{chapter:ch-trace}}\'s page, ' + M + ' of them. x is their sum, 8 lanes of 8 bits, one per table. A second sum, y, does the same for the literals’ deltas and is not drawn.' });
     for (i = 0; i < 4; i++) {
       var b = S0[done];
       add(1);
@@ -68,13 +69,13 @@ BookAnim.define('pricing', function (ctx) {
         widen();
         var keep = x.slice();
         snap({ widen: 1, kept: keep, say: ck === 0
-          ? 'x & lanes keeps tables 0, 2, 4 and 6, each the low byte of a 16-bit lane of even; x >> 8 & lanes moves tables 1, 3, 5 and 7 into odd. Both are added, and x starts again from 0 for the next chunk.'
+          ? 'add_run(): x & lanes keeps tables 0, 2, 4 and 6, each the low byte of a 16-bit lane of even; x >> 8 & lanes moves tables 1, 3, 5 and 7 into odd. Both are added, and x starts again from 0 for the next chunk.'
           : 'The move to 16 bits again: even and odd now hold the sums of ' + to + ' literals, e.g. table 0 ' + ev[0] + ' bits, far above what a byte holds.' + (to === M ? ' The sample is priced: ' + to + ' adds and ' + (ck + 1) + ' moves.' : '') });
         x = [0, 0, 0, 0, 0, 0, 0, 0];
       }
       var tot = D.bits, best = D.set;
-      snap({ totals: tot, best: best, say: 'The sample takes ' + list(tot) + ' bits in tables 0 to 7. Table ' + best + ' has the fewest, ' + tot[best] + ', and codes the page, as byte 2 of the compressed page says.' });
-      snap({ totals: tot, best: best, say: tot[best] + ' bits times ' + S + ', the step, are about ' + D.est + ' bytes for all ' + D.n_lit + ' literals. That estimate decides whether the streams are written at all.' });
+      snap({ totals: tot, best: best, say: 'The sample takes ' + list(tot) + ' bits in tables 0 to 7. Table ' + best + ' has the fewest, ' + tot[best] + '. Times ' + S + ', the step, and in bytes: about ' + D.est + ' for all ' + D.n_lit + ' literals.' });
+      snap({ totals: tot, best: best, say: 'The deltas’ best table is ' + D.dset + ', with about ' + D.dest + ' bytes. They would have to be more than ' + D.delta_saves + ' below the ' + D.est + ', so the literals stay as they are: table ' + best + ', as byte 2 of the compressed page says. And ' + D.est + ' + ' + D.coded_saves + ' = ' + (D.est + D.coded_saves) + ' is below ' + D.n_lit + ' − ' + (D.n_lit >> 4) + ' = ' + (D.n_lit - (D.n_lit >> 4)) + ', so they get coded.' });
     } else {
       var f0 = done;
       add(RUN - done);

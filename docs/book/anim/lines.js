@@ -1,5 +1,5 @@
 /*
- * The 179 token lookups of chapter 16's page, one for each sequence but the last (anim/lines.c finds
+ * The 127 token lookups of chapter 16's page, one for each sequence but the last (anim/lines.c finds
  * their 11-bit indices with the real codec), and the cache lines of the token table they touch: most
  * significant bit first, as seqlz reads its bitstream, against the same bits read the other way, the
  * index bit-reversed.
@@ -28,7 +28,6 @@ BookAnim.define('lines', function (ctx) {
     }
     return set;
   }
-  // how many lookups are done after step k
   // how many lookups are done after step k: one a step, the last step shows them all
   function upto(k) { return Math.min(k, NL); }
   // the start, one step per lookup, so that a link from another figure lands on its sequence, the totals

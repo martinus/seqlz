@@ -21,7 +21,7 @@ Directives, each on a line of its own, outside fenced code:
       facts= adds the facts under those prefixes to the data, as data.facts["ch02.cls.0.share"]
 
   @stepper decode | match
-      the step-through of decode_block(), seqlz_decode()'s body, or seqlz_match_block(): stepper/instrument.py puts hooks
+      the step-through of decode_block(), seqlz_decompress()'s body, or seqlz_match_block(): stepper/instrument.py puts hooks
       into a copy of the real function, stepper/trace.c or trace_match.c records it on the pages,
       stepper/stepper.js or match.js plays it; needs a C compiler. The C programs of anim/ and
       stepper/ get their pages from pages.h
@@ -56,12 +56,16 @@ them at build time (math.mjs, `npm install` in docs/book first), so the page nee
 Fenced code (```c, ```text, ```python) is highlighted the same way, without
 line numbers. Raw HTML (figures with inline SVG) passes through.
 
-python3 build.py [--check] [--out DIR] [--site DIR]
+python3 build.py [--check] [--only FILE]... [--out DIR] [--site DIR]
     --check fails if a line of src/ without notes is in no listing, an id is twice on the page, or a link goes to
     an id that is not, or a link that says 'chapter N' goes into a file of Part II; --out writes the
     two pages into DIR instead of next to this script; --site writes the site of GitHub Pages into DIR
     too: the standalone page as index.html. Both get annotated/<file>.html, where each file of Part II
     had a page of its own until October 2026: a redirect to the same place in the book
+    --only checks one file while others are still broken, e.g. --only 04-format.md or --only
+    annotated/seqlz_match.h.md: its facts, asserts, programs, figures and, for notes, that the blocks
+    cover the file. All programs of facts/ still have to run. The pages have only that file then; links
+    to other files and the lines that no listing shows are not checked
 """
 import atexit
 import base64
@@ -89,6 +93,13 @@ REPO = HERE.parent.parent  # docs/book in the repository
 GITHUB = "https://github.com/martinus/seqlz/blob"
 OUT_DIR = pathlib.Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE
 SITE = pathlib.Path(sys.argv[sys.argv.index("--site") + 1]) if "--site" in sys.argv else None
+# the files of --only, by their names without the directory; empty for the whole book
+ONLY = {pathlib.Path(b).name for a, b in zip(sys.argv, sys.argv[1:]) if a == "--only"}
+
+
+def wanted(name):
+    return not ONLY or name in ONLY
+
 
 # The book describes the code of one commit, "src" in book.json, not the checkout's: a change of the
 # code needs no change of the book until the book is brought up to date on purpose (remap.py <old
@@ -182,6 +193,8 @@ SRC_CACHE = {}
 
 def src_lines(path):
     if path not in SRC_CACHE:
+        if not (REPO / path).exists():
+            sys.exit(f"@listing: the book's commit has no {path}")
         SRC_CACHE[path] = (REPO / path).read_text().split("\n")
     return SRC_CACHE[path]
 
@@ -277,7 +290,7 @@ def instance(base, data):
     return fid, DATA_OF.setdefault((base, data), fid)
 
 
-SRC_C = ("codes", "compress", "compress_literals", "decompress", "decompress_literals", "harness", "lengths")
+SRC_C = ("codes", "compress", "compress_literals", "decompress", "decompress_literals", "harness")
 
 
 TABLES = {}
@@ -323,7 +336,7 @@ def counted_decoder(path):
     t = (REPO / "src" / "seqlz_decompress.c").read_text()
     for pat, sub in [(r'^#include "seqlz_internal.h"$',
                       '#include "seqlz_internal.h"\nunsigned int n_fast, n_slow;\n#define seqlz_decompress seqlz_decompress_counted'),
-                     (r"^\t\t\ttok = next_token_fast\(", "\t\t\tn_fast++;\n\\g<0>"),
+                     (r"^\t\t\ttok = token_at\(&br\);$", "\t\t\tn_fast++;\n\\g<0>"),
                      (r"^\t\t/\* the slow path: length values, and every check \*/$", "\\g<0>\n\t\tn_slow++;")]:
         t, n = re.subn(pat, sub, t, flags=re.M)
         if n != 1:
@@ -415,8 +428,8 @@ def fact_tree():
             dict.__setitem__(node, parts[-1], v)
 
 
-def facts_of(c, flags=()):
-    out = run_c(c, flags=flags)
+def facts_of(c):
+    out = run_c(c)
     try:
         return json.loads(out)
     except json.JSONDecodeError as e:
@@ -428,9 +441,9 @@ def load_facts(pool):
     FACTS["src.lines"] = sum((REPO / "src" / f.name).read_text().count("\n") for f in (REPO / "src").iterdir()
                              if f.suffix in (".c", ".h"))
     files = sorted((HERE / "facts").glob("*.c"))
-    runs = [(c, "", pool.submit(facts_of, c)) for c in files]
-    for c, prefix, fut in runs:
-        flatten(fut.result(), prefix, FACTS, f"facts/{c.name}")
+    runs = [(c, pool.submit(facts_of, c)) for c in files]
+    for c, fut in runs:
+        flatten(fut.result(), "", FACTS, f"facts/{c.name}")
     fact_tree()
 
 
@@ -442,18 +455,23 @@ def fact_text(v):
 
 def substitute(text, where):
     """{{key}} and {{key|grp}} in a chapter replaced by the facts"""
+    unknown = []
+
     def one(m):
         key, fmt = m.group(1), m.group(2)
         if key not in FACTS:
-            line = text[:m.start()].count("\n") + 1
-            sys.exit(f"{where}:{line}: unknown fact {{{{{key}}}}}")
+            unknown.append(f"{where}:{text[:m.start()].count(chr(10)) + 1}: unknown fact {{{{{key}}}}}")
+            return ""
         v = FACTS[key]
         if fmt == "grp":
             return f"{v:,}".replace(",", " ")
         if fmt:
             sys.exit(f"{where}: unknown format |{fmt}")
         return fact_text(v)
-    return re.sub(r"\{\{([A-Za-z0-9_.-]+)(?:\|(\w+))?\}\}", one, text)
+    out = re.sub(r"\{\{([A-Za-z0-9_.-]+)(?:\|(\w+))?\}\}", one, text)
+    if unknown:
+        sys.exit("\n".join(unknown))
+    return out
 
 
 def check_assert(expr, where):
@@ -504,7 +522,7 @@ def run_trace(kind):
 STEPPERS = {
     "decode": {
         "src": "src/seqlz_decompress.c", "copy": "dec_inst.c", "trace": "trace.c",
-        "link": ("codes", "compress", "compress_literals", "decompress_literals", "lengths"),
+        "link": ("codes", "compress", "compress_literals", "decompress_literals"),
         "pages": [("ab", "ab \u00d7 2048, {{ab.len}} bytes"), ("slab", "chapter {{chapter:ch-trace}}\u2019s page, {{ch16.coded.len}} bytes")],
         "label": "decode_block() step by step", "fn": "decode_block()", "js": "stepper.js",
         "what": "decoding two pages", "seq": "a sequence",
@@ -904,8 +922,8 @@ def chapter_refs(page, labels):
 
 
 # files of src/ that are gone, and where their notes went: their old pages go there, without the line
-MOVED = {"seqlz_compat.h": "ch-linux", "seqlz_default_tables.c": "f-seqlz_lengths-c",
-         "seqlz_lit_sets.c": "f-seqlz_lengths-c", "seqlz_default_tables_4k.inc": "f-seqlz_lengths-h",
+MOVED = {"seqlz_compat.h": "ch-linux", "seqlz_lengths.c": "f-seqlz_lengths-h",
+         "seqlz_default_tables.c": "f-seqlz_lengths-h", "seqlz_lit_sets.c": "f-seqlz_lengths-h", "seqlz_default_tables_4k.inc": "f-seqlz_lengths-h",
          "seqlz_lit_sets_4k.inc": "f-seqlz_lengths-h", "seqlz_default_tables_16k.inc": "f-seqlz_lengths-h",
          "seqlz_lit_sets_16k.inc": "f-seqlz_lengths-h", "seqlz_lengths_16k.h": "f-seqlz_lengths-h"}
 
@@ -930,8 +948,11 @@ def build():
     parts_html, toc = [], []
     labels = chapter_labels()
     files = [(f"chapters/{ch['file']}", (HERE / "chapters" / ch["file"]).read_text()) for part in BOOK["parts"]
-             for ch in part["chapters"] if "file" in ch and (HERE / "chapters" / ch["file"]).exists()]
-    prebuild(files + [(str(NOTES[src].relative_to(HERE)), NOTES[src].read_text()) for src in NOTES])
+             for ch in part["chapters"] if "file" in ch and wanted(ch["file"]) and (HERE / "chapters" / ch["file"]).exists()]
+    files += [(str(f.relative_to(HERE)), f.read_text()) for f in NOTES.values() if wanted(f.name)]
+    if ONLY - {pathlib.Path(name).name for name, _ in files}:
+        sys.exit(f"--only: no chapter of book.json and no notes: {' '.join(sorted(ONLY - {pathlib.Path(name).name for name, _ in files}))}")
+    prebuild(files)
     ids = set()
     chap_no = 0
     for part in BOOK["parts"]:
@@ -946,6 +967,9 @@ def build():
                 part_items.append(None)
                 continue
             f = HERE / "chapters" / ch["file"]
+            if not wanted(ch["file"]):
+                chap_no += ch.get("numbered", True)
+                continue
             if not f.exists():
                 parts_html.append(f'<section class="chapter missing"><h1>{ch["file"]} is not written yet</h1></section>')
                 continue
@@ -1001,6 +1025,8 @@ def build():
     names = {annotate.link_name(f) for f in NOTES}
     code_html, file_sections = [], {}
     for k, (g, t, src) in enumerate(CODE):
+        if not wanted(NOTES[src].name):
+            continue
         where = str(NOTES[src].relative_to(HERE))
         lines = highlight_lines("\n".join(src_lines(src)).rstrip("\n"), LANG.get(pathlib.Path(src).suffix, "text"))
         near = tuple((annotate.file_id(f), f.removeprefix("src/")) if f else None
@@ -1021,7 +1047,7 @@ def build():
     # links to ids that do not exist
     bad = sorted({m.group(1) for m in re.finditer(r'href="#([^"]+)"', allhtml)} - ids
                  - {p["id"] for p in BOOK["parts"] if "id" in p})
-    for b in bad:
+    for b in bad if not ONLY else ():
         warn(f"link to missing id #{b}")
     toc_html = []
     for part, items in toc:
@@ -1032,6 +1058,8 @@ def build():
                 # the files, the group named at its first one
                 for g in part.get("code", []):
                     for k, f in enumerate(g["files"]):
+                        if f not in file_sections:
+                            continue
                         fid = annotate.file_id(f)
                         sub = "".join(f'<li><a href="#{sid}">{html.escape(t)}</a></li>'
                                       for sid, t in file_sections[f])
@@ -1071,6 +1099,8 @@ def build():
                       + MERMAID_SCRIPT)
     STANDALONE.write_text(page)
     print(f"wrote {STANDALONE}")
+    if ONLY:
+        return
     # the files had pages of their own until October 2026: their addresses go to the same place in the book
     sites = [(OUT_DIR, STANDALONE.name)] + ([(SITE, "")] if SITE else [])
     for d, book in sites:
@@ -1148,6 +1178,6 @@ if __name__ == "__main__":
     if FAILED:
         print("\n".join(FAILED))
         sys.exit(f"{len(FAILED)} @assert false: read those paragraphs again, then fix them or the assert")
-    ok = check_coverage()
-    if "--check" in sys.argv and (not ok or WARNINGS):
+    ok = bool(ONLY) or check_coverage()
+    if ("--check" in sys.argv or ONLY) and (not ok or WARNINGS):
         sys.exit(1)

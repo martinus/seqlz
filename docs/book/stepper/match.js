@@ -1,8 +1,8 @@
 /*
  * The step-through of seqlz_match_block(): plays a trace that a copy of the real function recorded at
  * build time (instrument.py match, trace_match.c). Each step is the state in front of one statement:
- * the line, pos, anchor, last, h, cand, rep_hit, cand_hit, m and len. The bytes at pos and at the
- * candidates, the hash table and the sequences follow from the page and the steps before.
+ * the line, pos, anchor, last, h, cand, rep_hit, cand_hit (-1 where there is none), m and len. The
+ * repeated offset is tried for the position after pos. The bytes at pos and at the candidates, the hash table and the sequences follow from the page and the steps before.
  */
 (function () {
   var F = { line: 0, pos: 1, anchor: 2, last: 3, h: 4, cand: 5, rep: 6, chit: 7, m: 8, len: 9, h2: 10 };
@@ -18,7 +18,7 @@
 
     // the panes
     function pane(title) { var s = el('section', null, null, state); el('h4', null, title, s); return s; }
-    var pBytes = pane('The bytes at pos and at the two candidates');
+    var pBytes = pane('The bytes that are compared');
     var cmpBox = el('div', 'm-cmp', null, pBytes);
     var hashLine = el('div', 'st-regline', null, pBytes);
     var pVars = pane('The variables');
@@ -42,7 +42,7 @@
       ops = new Uint8Array(steps.length);
       emits = [];
       steps.forEach(function (s, k) {
-        ops[k] = is(s, 'u64 v_next') ? OP.top : is(s, 'table[seqlz_hash5') ? OP.insert
+        ops[k] = is(s, 'v_next = ') ? OP.top : is(s, 'table[seqlz_hash5') ? OP.insert
           : is(s, 'encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE') ? OP.last : is(s, 'encode_seq(') ? OP.emit : 0;
         if (ops[k] === OP.emit || ops[k] === OP.last) emits.push(k);
       });
@@ -68,29 +68,40 @@
     }
 
     function explain(k, s, n) {
-      var t = at(s), pos = s[F.pos], rp = pos - s[F.last];
+      var t = at(s), pos = s[F.pos], cand = s[F.cand], rp = pos + 1 - s[F.last];
       var b5 = page.page.slice(pos, pos + 5).map(function (b) { return hex(b, 2); }).join(' ');
       if (t.indexOf('memset(table') === 0) return 'The hash table, ' + SLOTS + ' slots of a 16-bit position, is cleared: every slot says 0, so every candidate starts as position 0. The search starts at position 1, with the repeat offset 1.';
-      if (t.indexOf('u64 v_next') === 0) return 'Position ' + pos + '. The 5 bytes there, ' + b5 + ', hash to slot ' + s[F.h] + ', which holds ' + s[F.cand] + ': the table’s candidate. The other candidate is the repeat offset, ' + s[F.last] + ' back: position ' + rp + '. Both are read before either is tested.';
-      if (t.indexOf('if (!(rep_hit | cand_hit))') === 0) {
+      if (t.indexOf('v_next = ') === 0) return 'Position ' + pos + '. The 5 bytes there, ' + b5 + ', hash to slot ' + s[F.h] + ', which holds ' + cand + ': the table’s candidate. The other candidate is the repeat offset, tried one byte further on: for position ' + (pos + 1) + ' it is ' + s[F.last] + ' back, ' + rp + '. Both are read before either is tested.';
+      if (t.indexOf('if (rep_hit | cand_hit)') === 0) {
         var r = s[F.rep], c = s[F.chit];
-        if (!(r | c)) return 'The 4 bytes at ' + pos + ' equal neither those at ' + rp + ' nor those at ' + s[F.cand] + '. Position ' + pos + ' went into slot ' + s[F.h] + ' already, so a later position with the same 5 bytes finds it; the byte stays a literal and the loop goes on at ' + (pos + 1) + '.';
-        return 'A hit: the 4 bytes at ' + pos + ' equal ' + (r && c ? 'both, those at ' + rp + ' and at ' + s[F.cand] : r ? 'those at ' + rp + ', the repeat offset' : 'those at ' + s[F.cand] + ', the table’s candidate') + '. Position ' + pos + ' went into slot ' + s[F.h] + ' too.';
+        if (!(r | c)) return 'The 4 bytes at ' + pos + ' are not those at ' + cand + ', and the 4 at ' + (pos + 1) + ' are not those at ' + rp + '. Position ' + pos + ' went into slot ' + s[F.h] + ' already, so a later position with the same 5 bytes finds it; the byte stays a literal and the loop goes on at ' + (pos + 1) + '.';
+        return 'A hit: ' + (c ? 'the 4 bytes at ' + pos + ' equal those at ' + cand + ', the table’s candidate' : '') + (r && c ? ', and ' : '') + (r ? 'the 4 bytes at ' + (pos + 1) + ' equal those at ' + rp + ', the repeat offset' : '') + '. Position ' + pos + ' went into slot ' + s[F.h] + ' too.';
       }
-      if (t.indexOf('m = rep_hit') === 0) return (s[F.rep] ? 'The repeat offset hit' + (s[F.chit] ? ', and the table\u2019s candidate too, but the repeat offset is taken whenever it hits' : '') + ': the match starts at ' + rp + ', offset ' + s[F.last] + ', the same as the sequence before, which a token of class 0 sends in no bits at all.' : 'The match starts at the table\u2019s candidate, ' + s[F.cand] + ': offset ' + (pos - s[F.cand]) + '.');
-      if (t.indexOf('len = 4U') === 0) return 'The first 4 bytes match, seqlz_match_len() compares from pos + 4, 8 bytes at a time with one XOR each. The match is ' + n[F.len] + ' bytes, at offset ' + (s[F.pos] - s[F.m]) + '.';
-      if (t.indexOf('encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE') === 0) return 'pos = ' + pos + ' reached ' + C.LIMIT + ', 8 bytes before the end, where a try would read past the page: the loop stops. The rest, ' + (C.PAGE - s[F.anchor]) + ' bytes from ' + s[F.anchor] + ', is the last sequence, literals and no match.';
+      if (t.indexOf('if (rep_hit)') === 0) return s[F.rep]
+        ? 'The repeat offset hit' + (same(four(pos), four(cand)) ? ', and the table\u2019s candidate too, but the repeat offset is taken whenever it hits' : '') + ': byte ' + pos + ' is one more literal, and the match starts at ' + (pos + 1) + ' with offset ' + s[F.last] + ', the same as the sequence before, which a token of class 0 sends in no bits at all.'
+        : 'The match starts at ' + pos + ' and copies from the table\u2019s candidate, ' + cand + ': offset ' + (pos - cand) + '.';
+      if (t.indexOf('len = 4U') === 0) return 'The first 4 bytes match, seqlz_match_len() compares from pos + 4, 8 bytes at a time with one XOR each. The match is ' + n[F.len] + ' bytes, at offset ' + (pos - s[F.m]) + '.';
+      if (t.indexOf('encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE') === 0) return 'pos = ' + pos + (pos === C.LIMIT ? ' reached ' : ' is past ') + 'the limit of ' + C.LIMIT + ', 9 bytes before the end: a try reads 8 bytes at pos + 1, and would read past the page. The rest, ' + (C.PAGE - s[F.anchor]) + ' bytes from ' + s[F.anchor] + ', is the last sequence, literals and no match.';
       if (t.indexOf('encode_seq(') === 0) return 'A sequence: ' + (pos - s[F.anchor]) + ' literal' + (pos - s[F.anchor] === 1 ? '' : 's') + ' from ' + s[F.anchor] + ', then a match of ' + s[F.len] + ' bytes at offset ' + s[F.last] + '. The encoder writes it at once (seqlz_encoder.h); the matcher keeps no list.';
       if (t.indexOf('table[seqlz_hash5') === 0) return 'The positions inside the match were skipped, none of them is in the table. One goes in: ' + (pos - 2) + ', 2 bytes before the match’s end, into slot ' + s[F.h2] + '. Then the loop goes on at ' + pos + '.';
       return '';
     }
 
     function drawCmp(s) {
-      var pos = s[F.pos], top = !is(s, 'memset'), rp = pos - s[F.last];
-      cmpBox.textContent = '';
-      if (!top) return;
-      var cur = four(pos);
-      [['at pos ' + pos, pos, null], ['at cand ' + s[F.cand], s[F.cand], cur], ['at pos − last ' + rp, rp, cur]].forEach(function (r) {
+      var pos = s[F.pos], rp = pos + 1 - s[F.last], rows;
+      cmpBox.textContent = ''; hashLine.textContent = '';
+      // each pair of rows is one compare: the bytes here, then those of the candidate
+      if (/^(v_next|if \(rep_hit)/.test(at(s))) {
+        rows = [['at pos ' + pos, pos, null], ['at cand ' + s[F.cand], s[F.cand], four(pos)],
+          ['at pos + 1 ' + (pos + 1), pos + 1, null], ['at pos + 1 − last ' + rp, rp, four(pos + 1)]];
+        hashLine.textContent = 'the 5 bytes at pos hash to slot ' + s[F.h] + ' of ' + SLOTS + '; the first 4 bytes are what each candidate must match';
+      } else if (is(s, 'len = ') || is(s, 'encode_seq(e, src + anchor, (unsigned')) {
+        rows = [['at pos ' + pos, pos, null], ['at m ' + s[F.m], s[F.m], four(pos)]];
+      } else if (is(s, 'table[seqlz_hash5')) {
+        rows = [['at pos − 2 ' + (pos - 2), pos - 2, null]];
+        hashLine.textContent = 'the first 5 bytes hash to slot ' + s[F.h2] + ' of ' + SLOTS;
+      } else return;
+      rows.forEach(function (r) {
         var row = el('div', 'm-row', null, cmpBox);
         el('span', 'm-lab', r[0], row);
         var bytes = page.page.slice(r[1], r[1] + 8);
@@ -99,16 +110,14 @@
           if (j < 4) c.classList.add(r[2] ? (r[2][j] === b ? 'm-eq' : 'm-ne') : 'm-cur');
         });
         el('span', 'm-ch', bytes.map(ch).join(''), row);
-        if (r[2]) el('span', same(four(r[1]), cur) ? 'm-yes' : 'm-no', same(four(r[1]), cur) ? 'same 4 bytes' : 'differs', row);
+        if (r[2]) el('span', same(four(r[1]), r[2]) ? 'm-yes' : 'm-no', same(four(r[1]), r[2]) ? 'same 4 bytes' : 'differs', row);
       });
-      hashLine.textContent = 'the 5 bytes at pos hash to slot ' + s[F.h] + ' of ' + SLOTS + '; the first 4 bytes are what both candidates must match';
     }
 
     function drawVars(s) {
       varsBox.textContent = '';
-      var hitKnown = s[F.rep] >= 0;
       [['pos', s[F.pos]], ['anchor', s[F.anchor]], ['last', s[F.last]], ['h', s[F.h]], ['cand', s[F.cand]],
-       ['rep_hit', hitKnown ? s[F.rep] : '–'], ['cand_hit', hitKnown ? s[F.chit] : '–'], ['m', s[F.m]], ['len', s[F.len]]].forEach(function (c) {
+       ['rep_hit', s[F.rep] >= 0 ? s[F.rep] : '–'], ['cand_hit', s[F.chit] >= 0 ? s[F.chit] : '–'], ['m', s[F.m]], ['len', s[F.len]]].forEach(function (c) {
         var w = el('div', 'v', null, varsBox); el('span', 'vk', c[0], w); el('span', 'vv', String(c[1]), w);
       });
     }
@@ -145,8 +154,9 @@
         for (var q = a; q < a + n && q < C.PAGE; q++) if (q >= 0) c.strokeRect((q % 64) * cell + 1, Math.floor(q / 64) * cell + 1, cell - 3, cell - 3);
       }
       if (!is(s, 'memset')) {
-        var src = is(s, 'u64 v_next') || is(s, 'if (!(') ? s[F.cand] : s[F.m];
-        if (!is(s, 'encode_seq(e, src + anchor, SEQLZ_BLOCK_SIZE')) { box(src, 4, col.match); box(pos, 4, col.ink); }
+        var looking = /^(v_next|if \(rep_hit)/.test(at(s));
+        if (looking) { box(s[F.cand], 4, col.match); box(pos, 4, col.ink); }
+        else if (is(s, 'len = ') || is(s, 'encode_seq(e, src + anchor, (unsigned')) { box(s[F.m], 4, col.match); box(pos, 4, col.ink); }
       }
     }
 

@@ -14,6 +14,7 @@
 #include <linux/unaligned.h>
 
 #include "pages.h"
+#include "raw.h"
 #include "seqlz.h"
 
 static int fact_n;
@@ -65,17 +66,12 @@ static inline void facts_end(void) {
     printf(fact_n ? "\n}\n" : "{}\n");
 }
 
-/* table k's sum from the lanes of lanes_spill() */
-static inline unsigned int fact_lane(u64 even, u64 odd, unsigned int k) {
-    return (unsigned int)((k & 1U ? odd : even) >> (16U * (k / 2U))) & 0xffffU;
-}
-
 /*
- * the 8 streams of n literals with the codes enc, whose entries have the code length in the low byte:
- * their sizes in bytes and the sum of those; *bits gets the bits of all codes
+ * the 8 streams of n literals with the codes enc, whose entries have the code length in the low 6
+ * bits: their sizes in bytes and the sum of those; *bits gets the bits of all codes
  */
 static inline unsigned int
-fact_streams(const u32* enc, const u8* lits, unsigned int n, unsigned int* sizes, unsigned int* bits) {
+fact_streams(const u16* enc, const u8* lits, unsigned int n, unsigned int* sizes, unsigned int* bits) {
     unsigned int j, k, coded = 0;
 
     *bits = 0;
@@ -83,7 +79,7 @@ fact_streams(const u32* enc, const u8* lits, unsigned int n, unsigned int* sizes
         unsigned int b = 0;
 
         for (k = j; k < n; k += SEQLZ_LIT_STREAMS)
-            b += enc[lits[k]] & 0xffU;
+            b += enc[lits[k]] & 63U;
         *bits += b;
         sizes[j] = (b + 7U) / 8U;
         coded += sizes[j];
@@ -91,30 +87,24 @@ fact_streams(const u32* enc, const u8* lits, unsigned int n, unsigned int* sizes
     return coded;
 }
 
-/* the tables compiled in */
-static inline const struct seqlz_tables* fact_tables(void) {
-    return &seqlz_tables;
-}
-
-/* the page compressed as seqlz_compress_block() writes it at a level, 1 to SEQLZ_LEVEL_MAX, and decoded again */
-static inline unsigned int fact_compress_level(const unsigned char* page, unsigned char* dst, unsigned int level) {
+/*
+ * the page's block at dst and decoded again: as seqlz_compress() writes it, or with coded = 0 the same
+ * sequences with raw literals, raw.h. Returns its length.
+ */
+static inline unsigned int fact_compress(const unsigned char* page, unsigned char* dst, int coded) {
     static struct seqlz_state st;
-    static unsigned char out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
+    static unsigned char out[SEQLZ_BLOCK_SIZE];
+    static u64 wrkmem[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
     unsigned int n;
 
-    fact_tables(); /* built once, for seqlz_compress_block() and seqlz_decompress() */
-    n = seqlz_compress_block(&st, page, dst, 2 * SEQLZ_BLOCK_SIZE, level);
-
-    if (!n || seqlz_decompress(dst, n, out, scratch) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
+    if (!coded)
+        return raw_block(page, dst);
+    n = seqlz_compress(page, dst, &st);
+    if (seqlz_decompress(dst, n, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
         fprintf(stderr, "facts: a page does not come back\n");
         exit(1);
     }
     return n;
-}
-
-/* the page compressed as seqlz_compress_block() writes it, raw (coded = 0, level 1) or with coded literals (level 2) */
-static inline unsigned int fact_compress(const unsigned char* page, unsigned char* dst, int coded) {
-    return fact_compress_level(page, dst, coded ? 2U : 1U);
 }
 
 /*
