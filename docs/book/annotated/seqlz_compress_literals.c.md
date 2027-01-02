@@ -23,11 +23,11 @@ how long the codes would be with each table, and decide.
 
 In the order it runs:
 
-1. [`seqlz_code_literals()`](#b294) is the start.
-2. [`pick_table()`](#b212) takes the sample, and [a rule](#b141) decides if the literals stay raw.
-3. [`write_deltas()`](#b240) makes the deltas, if they are better.
-4. [`code_streams()`](#b252) writes the [8 streams](#b57), then the header, and puts everything [in its
-   place](#b276).
+1. [`seqlz_code_literals()`](#b297) is the start.
+2. [`pick_table()`](#b215) takes the sample, and [a rule](#b144) decides if the literals stay raw.
+3. [`write_deltas()`](#b243) makes the deltas, if they are better.
+4. [`code_streams()`](#b255) writes the [8 streams](#b60), then the header, and puts everything [in its
+   place](#b279).
 @more {#ch-literals-enc--example} An example page, before and after
 The panels in this file use one example, the **page of letters**: {{ch11.letters}} random letters out of
 `etaoinshrdlu` and the space, and after that only zeros. It starts with `{{ch11.first24}}`.
@@ -203,7 +203,14 @@ more, and they are coded.
 Kernel headers only. [Outside the kernel](book:#ch-linux) there are small replacements with the same
 names.
 
-@@ 14-31
+@@ 14-24
+How many codes can be collected before they have to be written? The register has 64 bits. Up to 7 can be
+left from before, and {{ch11.run}} codes have at most 50. With 6 it could be too many.
+
+These 57 bits are also counted in the 6 bits that an entry has for its length, and there 63 is the
+largest number. The two asserts check both limits.
+
+@@ 25-42
 Append one code to a stream. This runs for each literal, so it should be as short as possible.
 
 The entry has the length and the code in one number, the length in the low bits. And now look at
@@ -225,13 +232,13 @@ not matter.
 | `{{ch11.put.4.ch}}` | `{{ch11.put.4.enc}}` | `{{ch11.put.4.code}}`, {{ch11.put.4.len}} bits | `{{ch11.put.4.acc}}` | `{{ch11.put.4.sum}}` | {{ch11.put.4.low}} |
 @end
 
-@@ 32-48
+@@ 43-59
 Writes all complete bytes of a stream. It works as [the one for the
 bitstream](seqlz_encoder.h.html#b58), only forwards. It always stores 8 bytes and moves on by the
 complete ones. What was too much gets overwritten by the next flush.
 
 This is only possible because each stream has more than enough room behind it. How this can be, when the
-streams should be stored directly one after the other, is explained [below](#b158).
+streams should be stored directly one after the other, is explained [below](#b161).
 @more {#ch-literals-enc--lit_flush-whole-bytes-to-memory-big-endian} Example: the first flush of stream 0
 ```text
 n          = bits & 63 = {{ch11.flush.n}}
@@ -245,13 +252,9 @@ used. The next flush writes this byte again, with more bits in it.
 @assert ch11.flush.cnt == 3 and ch11.flush.moved == 3
 @end
 
-@@ 49-56
-How many codes can be collected before they have to be written? The register has 64 bits. Up to 7 can be
-left from before, and {{ch11.run}} codes have at most 50. With 6 it could be too many.
-
 ## Four streams at a time
 
-@@ 57-84
+@@ 60-87
 Now all the literals. Literal 0 goes into stream 0, literal 1 into stream 1, and literal 8 is in stream
 0 again.
 
@@ -275,7 +278,7 @@ again, for each literal. As an argument of a real function it's just a pointer
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)).
 @end
 
-@@ 85-101
+@@ 88-104
 Each stream takes {{ch11.run}} literals, and then writes. The inner loop has a constant number of
 rounds, so the compiler can write them all out.
 @more {#ch-literals-enc--runs-of-32-literals} Which literals are these?
@@ -285,7 +288,7 @@ run.
 @assert ch11.run_lits == 40
 @end
 
-@@ 102-124
+@@ 105-127
 What is left at the end, at most one run. The same thing, but it has to ask for each literal if it's
 still there.
 
@@ -314,7 +317,7 @@ And streams 4 to 7:
 @assert ch11.tail0 == 200 and ch11.tail4 == 204 and ch11.tail_n == 210
 @end
 
-@@ 125-140
+@@ 128-143
 The decoder has to know where each stream starts, so the header gets the 8 sizes, packed with as few bits
 as possible. With 8 sizes it always ends at a complete byte: 8 numbers with 5 bits are exactly 5 bytes.
 
@@ -344,7 +347,7 @@ byte per page.
 
 ## The rule, and the slots
 
-@@ 141-157
+@@ 144-160
 @anchor ch-literals-enc--rule
 Is it worth it? The literals are coded only if that saves more than 1/16 of them, and a few bytes on
 top.
@@ -381,7 +384,7 @@ smaller, and the time for it is a lot more than it's worth
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#every-block-with-coded-literals-no-raw-ones-03-to-07-fewer-bytes-6-to-8-more-cycles-on-the-mi-9t-not-kept)).
 @end
 
-@@ 158-170
+@@ 161-173
 @anchor ch-literals-enc--slots
 Now to the question where the streams are written. In the page they are stored without any gap. But
 where does stream 1 start? This is only known when stream 0 is finished, and we want to write them at
@@ -404,7 +407,7 @@ additional memory.
 
 ## The sample
 
-@@ 171-188
+@@ 174-191
 Here is the problem: for each literal we want to know the code length in 8 tables. That's 8 lookups and
 8 additions.
 
@@ -438,12 +441,12 @@ One could also use vector instructions for this. In the kernel these are not sim
 registers would have to be saved first. Doing it with a normal register is called [SWAR](#ch-cpu--swar).
 @end
 
-@@ 189-211
+@@ 192-214
 Find the best of the 8. The sum and the number of the table are put into one value, with the sum on top.
 Then the smallest value is the smallest sum, and the table comes with it for free. There is no branch for
 "is this one better", which the CPU could only guess.
 
-@@ 212-239
+@@ 215-242
 @anchor ch-literals-enc--deltas
 @anchor ch-literals-enc--choice
 Price each sampled literal twice, as it is and as its delta. That is why the encoder has collected [the
@@ -484,7 +487,7 @@ nearly half of the literals become the same byte. The estimate is {{delta.ptr.pr
 
 ## Writing it
 
-@@ 240-251
+@@ 243-254
 Now the deltas are really made, 8 at a time. They overwrite the other bytes, which are not needed any
 more. The literals are still there unchanged.
 
@@ -503,7 +506,7 @@ is the low byte of the last one.
 @assert delta.ptr.seq[0].kept == delta.ptr.seq[0].ll == 9 and delta.ptr.seq[1].dist == 8
 @end
 
-@@ 252-275
+@@ 255-278
 @anchor ch-literals-enc--overview
 Write the streams into the slots, and then the header.
 
@@ -521,13 +524,13 @@ It has two fields: the table in bits 0 to 2, and in bit 3 if there are deltas.
 @assert letters.coded.delta == 0 and int(delta.ptr.t, 16) == delta.ptr.table + 8 and int(delta.ctr.t, 16) == delta.ctr.table + 8
 @end
 
-@@ 276-293
+@@ 279-296
 Now move the streams to where they belong, one after the other. 8 bytes at a time, and what is too much
 gets overwritten by the next stream. After the last one [comes the
 bitstream](seqlz_encoder.h.html#b204), so nothing has to be exact here.
 @anim slots The streams written into slots, then copied over the raw literals
 
-@@ 294-317
+@@ 297-320
 @anchor ch-literals-enc
 All of it in a few lines: take a sample, and then write the literals, their deltas, or nothing at all.
 

@@ -341,7 +341,7 @@ possible. One could do it like this:
   This loop was most of the work.
 - **Copy the bytes that are needed**, side by side with the literals. This is one more load and store
   per sequence, and no branch. If there are deltas in the end, it is [a simple
-  loop](seqlz_compress_literals.c.html#b240) over two arrays. If not, they are forgotten.
+  loop](seqlz_compress_literals.c.html#b243) over two arrays. If not, they are forgotten.
 
 The second one was tried as well. On a PC it cost more time than the deltas are worth there, and with the
 third one this is nearly gone ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
