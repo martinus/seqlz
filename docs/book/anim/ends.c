@@ -42,14 +42,6 @@ static long bits_out(const struct run* R) {
     return (long)(R->d + CAP - R->e.p) * 8 + (long)R->e.cnt;
 }
 
-/* the bits of one put of a length value, as put_len_value() puts them */
-static unsigned int len_bits(unsigned int v) {
-    unsigned int extra, len, s = seqlz_len_symbol(v, &extra) & (ENC_LEN_SYMBOLS - 1U);
-
-    enc_code(seqlz_tables.enc.value[s], &len);
-    return len + extra;
-}
-
 /* runs encode_seq() on a copy of the encoder and of dst whose free room holds fill */
 static void probe(const struct run* R, u8* buf, u8 fill, const u8* in, unsigned int ll, unsigned int ml, unsigned int off) {
     struct seqlz_encoder c = R->e;
@@ -77,8 +69,8 @@ static void rec_emit(struct run* R, const u8* in, unsigned int ll, unsigned int 
         r->esc = seqlz_default_lengths.token[r->tok] == 0;
         enc_code(seqlz_tables.enc.token[r->tok], &r->tlen);
         r->obits = SEQLZ_RAW_BITS(r->cls);
-        r->llbits = ll >= SEQLZ_LL_CAP ? len_bits(ll - SEQLZ_LL_CAP) : 0;
-        r->mlbits = ml - 4 >= SEQLZ_ML_CAP ? len_bits(ml - 4 - SEQLZ_ML_CAP) : 0;
+        r->llbits = ll >= SEQLZ_LL_CAP ? value_bits(ll - SEQLZ_LL_CAP) : 0;
+        r->mlbits = ml - 4 >= SEQLZ_ML_CAP ? value_bits(ml - 4 - SEQLZ_ML_CAP) : 0;
         r->flushes = ll >= SEQLZ_LL_CAP ? 2 : 1;
     }
     /* which bytes of the free room the sequence writes: a byte that differs from one fill */

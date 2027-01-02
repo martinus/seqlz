@@ -39,19 +39,30 @@ static inline unsigned int block_seqs(const u8* page, struct seqlz_sequence* seq
  */
 static inline unsigned int block_literals(const u8* page, u8* lits, u8* refs) {
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    unsigned int n = block_seqs(page, seq), i, k, n_lit = 0, pos = 0, last = 1;
+    static u8 dst[SEQLZ_COMPRESS_BOUND];
+    unsigned int n = block_seqs(page, seq), i, n_lit;
+    struct seqlz_encoder e;
+    const u8* in = page;
 
+    encoder_init(&e, page, dst);
     for (i = 0; i < n; i++) {
-        unsigned int dist = seqlz_delta_dist(last), from = pos < SEQLZ_DELTA_FROM ? pos + SEQLZ_DELTA_PLAIN : 0;
-
-        for (k = pos; k < pos + seq[i].literals; k++) {
-            lits[n_lit] = page[k];
-            refs[n_lit++] = k < from ? 0 : page[k - dist];
-        }
-        pos += seq[i].literals + seq[i].match;
-        last = seq[i].offset;
+        encode_seq(&e, in, seq[i].literals, seq[i].match, seq[i].offset);
+        in += seq[i].literals + seq[i].match;
     }
+    n_lit = (unsigned int)(e.lit - (dst + SEQLZ_HEADER));
+    if (n_lit > ENC_REF_MAX)
+        exit(1);
+    memcpy(lits, dst + SEQLZ_HEADER, n_lit);
+    memcpy(refs, dst + SEQLZ_HEADER + ENC_REF_AT, n_lit);
     return n_lit;
+}
+
+/* the bits of a length value: its symbol's code and the extra bits */
+static inline unsigned int value_bits(unsigned int v) {
+    unsigned int extra, len, s = seqlz_len_symbol(v, &extra);
+
+    enc_code(seqlz_tables.enc.value[s], &len);
+    return len + extra;
 }
 
 /* the page's block with raw literals at dst, SEQLZ_COMPRESS_BOUND bytes; returns its length */

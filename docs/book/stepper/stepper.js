@@ -160,13 +160,11 @@
       if (t.indexOf('if (room_for_next)') === 0) return s[F.room] ? 'The sequence before checked the room for two and refilled for two: no check and no refill here.' : 'Nothing is checked ahead for this sequence, so the room is checked now, for two if possible.';
       if (t.indexOf('if ((unsigned long)br.p > in_fast)') === 0) {
         var inLeft = page.comp.length - s[F.p];
-        return 'The refill of the fast path loads ' + C.FAST_IN_ROOM + ' bytes without a check: ' + inLeft + ' are left at p' + (inLeft >= C.FAST_IN_ROOM ? ', enough.' : ', too few: the slow path.');
+        return 'The refill of the fast path loads ' + C.FAST_IN_ROOM + ' bytes without a check: ' + inLeft + ' are left at p' + (is(n, 'room_for_next = fast_room(') ? ', enough.' : ', too few: the slow path.');
       }
       if (t.indexOf('room_for_next = fast_room(') === 0) {
-        var litLast = page.coded ? page.nLit : page.comp.length - C.HEADER - C.FAST_LIT_ROOM, l = s[F.lit];
-        function room(m) { return d <= C.PAGE - C.FAST_BLOCK_ROOM - (m - 1) * C.FAST_SEQ_MAX && l <= litLast - (m - 1) * C.FAST_LL_MAX; }
-        var where = 'd = ' + d + ', literal ' + l + ' of ' + page.nLit + ': ';
-        return where + (room(2) ? 'room for two sequences, so the next one needs no check if it has no length value.' : room(1) ? 'room for one sequence, but not for two: the next one checks again.' : 'not even room for one: the slow path.');
+        var where = 'd = ' + d + ', literal ' + s[F.lit] + ' of ' + page.nLit + ': ';
+        return where + (n[F.room] ? 'room for two sequences, so the next one needs no check if it has no length value.' : is(n, 'seqlz_br_refill_8(&br)') ? 'room for one sequence, but not for two: the next one checks again.' : 'not even room for one: the slow path.');
       }
       if (t.indexOf('seqlz_br_refill_8(&br)') === 0) return 'Refills without a check, count ' + cnt + ' → ' + n[F.count] + ': enough for two sequences of at most ' + (C.TOKEN_BITS + 12) + ' bits of token and offset.';
       if (t.indexOf('tok = token_at(&br)') === 0) return 'Reads the next token’s entry now, before the copies, so that its load runs while they do. No length value comes in between, so its code is next: the entry is 0x' + hex(n[F.tok], 8) + '.';
@@ -196,9 +194,9 @@
     }
 
     function drawBits(s) {
-      var b = bitsOf(s), e = entry(s[F.tok]), cnt = Math.max(0, s[F.count]), t = at(s);
+      var b = bitsOf(s), e = entry(s[F.tok]), cnt = Math.max(0, s[F.count]);
       // the token's code and offset bits are on top until the drop
-      var mark = /^(if \(tok >> TOK_ESCAPE_AT\)|back = |raw = |seqlz_br_drop\(&br, TOK_DROP)/.test(t) && !e.escape;
+      var mark = (is(s, 'if (tok >> TOK_ESCAPE_AT)') || is(s, 'back = ') || is(s, 'raw = ') || is(s, 'seqlz_br_drop(&br, TOK_DROP')) && !e.escape;
       var nCode = mark ? e.n : 0, nOff = mark && e.back ? 64 - e.back : 0;
       bitsBox.textContent = '';
       for (var k = 0; k < 64; k++) {
@@ -238,8 +236,8 @@
         kids[k].classList.toggle('b-at', k === p);
       }
       if (p >= 0 && kids[p]) keepVisible(inBox, kids[p]);
-      var l = s[F.lit], lk = litBox.children, t = at(s);
-      var copying = /^(copy16|copy_literals)/.test(t);
+      var l = s[F.lit], lk = litBox.children;
+      var copying = is(s, 'copy16(') || is(s, 'copy_literals(');
       for (var j = 0; j < lk.length; j++) {
         lk[j].classList.toggle('b-used', l >= 0 && j < l);
         lk[j].classList.toggle('b-now', copying && j >= l && j < l + s[F.nl]);
@@ -254,13 +252,14 @@
     }
 
     function drawPage(k) {
-      var s = steps[k], t = at(s), col = colors(), cell = canvas.width / 64;
+      var s = steps[k], col = colors(), cell = canvas.width / 64;
       // a byte final before step k in the colour of what wrote it, else empty
       var ctx = U.cells(canvas, function (b) { return when[b] >= 0 && when[b] < k ? kind[b] : 0; }, [col.empty, col.lit, col.match], col.paper);
       // the bytes the current copy writes, and where a match copies from
       var d = s[F.d], n = 0, src = -1;
-      if (/^(copy16|copy_literals)/.test(t)) n = /^copy16/.test(t) ? 16 : s[F.nl];
-      if (/^(copy_match|if \(\(unsigned long\)d - off)/.test(t)) { n = s[F.len]; src = d - s[F.off]; }
+      if (is(s, 'copy16(')) n = 16;
+      else if (is(s, 'copy_literals(')) n = s[F.nl];
+      if (is(s, 'copy_match(') || is(s, 'if ((unsigned long)d - off')) { n = s[F.len]; src = d - s[F.off]; }
       function outline(a, len, color) {
         ctx.strokeStyle = color; ctx.lineWidth = 1.5;
         for (var q = a; q < a + len && q < C.PAGE; q++) if (q >= 0) ctx.strokeRect((q % 64) * cell + 0.75, Math.floor(q / 64) * cell + 0.75, cell - 2.5, cell - 2.5);

@@ -117,7 +117,7 @@ int main(void) {
     if (h != n_hook)
         fail("more undelta8() than the figure shows");
 
-    printf("{\"dist\":%u,\"plain\":%u,\"w\":%u,\"seqs\":[", dist, SEQLZ_DELTA_PLAIN, W);
+    printf("{\"dist\":%u,\"w\":%u,\"seqs\":[", dist, W);
     for (s = 0; s < 2; s++)
         printf(
             "%s{\"pos\":%u,\"ll\":%u,\"ml\":%u,\"off\":%u}", s ? "," : "", seqs[s].pos, seqs[s].ll, seqs[s].ml, seqs[s].off);

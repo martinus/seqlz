@@ -88,18 +88,15 @@ fact_streams(const u16* enc, const u8* lits, unsigned int n, unsigned int* sizes
 }
 
 /*
- * the page's block at dst and decoded again: as seqlz_compress() writes it, or with coded = 0 the same
- * sequences with raw literals, raw.h. Returns its length.
+ * the page's block at dst as seqlz_compress() writes it, and decoded again; returns its length. raw.h's
+ * raw_block() is the same with raw literals.
  */
-static inline unsigned int fact_compress(const unsigned char* page, unsigned char* dst, int coded) {
+static inline unsigned int fact_compress(const unsigned char* page, unsigned char* dst) {
     static struct seqlz_state st;
     static unsigned char out[SEQLZ_BLOCK_SIZE];
     static u64 wrkmem[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
-    unsigned int n;
+    unsigned int n = seqlz_compress(page, dst, &st);
 
-    if (!coded)
-        return raw_block(page, dst);
-    n = seqlz_compress(page, dst, &st);
     if (seqlz_decompress(dst, n, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
         fprintf(stderr, "facts: a page does not come back\n");
         exit(1);

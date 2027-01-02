@@ -1,6 +1,5 @@
 /* the encoder's two ends, anim/ends.js */
 .an-stage .en-free { fill: var(--paper); stroke: var(--rule); }
-.an-stage .en-none { fill: none; stroke: none; }
 .an-stage .en-hdr { fill: var(--paper); stroke: var(--muted); stroke-dasharray: 3 2; }
 .an-stage .en-lit { fill: var(--sheet); stroke: var(--muted); stroke-width: 0.6; }
 .an-stage .en-new { fill: var(--accent); stroke: var(--accent); }

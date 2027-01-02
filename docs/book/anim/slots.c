@@ -98,7 +98,7 @@ int main(void) {
     for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
         q[j] = (u8*)wrkmem + j * slot;
     printf("{\"len\":%u,\"n_lit\":%u,\"set\":%u,\"width\":%u,\"header\":%u,\"coded\":%u,\"slot\":%u,"
-           "\"work\":%u,\"saves\":%u,\"est\":%u,\"bound\":%u,\"ref_at\":%u,\"head\":[",
+           "\"work\":%u,\"est\":%u,\"bound\":%u,\"ref_at\":%u,\"head\":[",
            len,
            n_lit,
            set,
@@ -107,7 +107,6 @@ int main(void) {
            n,
            slot,
            (unsigned int)SEQLZ_MEM_COMPRESS,
-           LIT_CODED_SAVES,
            s.picked.bytes,
            (unsigned int)SEQLZ_COMPRESS_BOUND,
            SEQLZ_HEADER + ENC_REF_AT);

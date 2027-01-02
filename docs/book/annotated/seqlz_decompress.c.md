@@ -380,26 +380,19 @@ bits, so what is left after the shift is only the 1. The entry has the value its
 
 @@ 208-218
 @anchor ch-literals-dec--undelta
+@anchor ch-literals-dec--xor
 The literals of a page can be stored as [deltas](book:#ch-format--deltas): not the byte itself, but what
 is different to a byte a few positions before it in the page. To get the byte back, that earlier byte is
 needed.
 
 The delta is an exclusive or, so undoing it is the same operation again, and 8 bytes are one instruction.
-For this the 8 earlier bytes must be finished, and this is why `dist` is never below 8.
+For this the 8 earlier bytes must be finished, and this is why `dist` is never below 8. A difference
+would compress a bit better, but it takes [several instructions](book:#ch-format--deltas).
 @more {#ch-literals-dec--where} Why not undo them while the literals are decoded?
 There it would be out of the way of the loop. But it is not possible. The earlier byte is an earlier byte
 *of the page*, and it may well come from a match. It is only there once the loop has got that far. So
 the deltas are undone in the loop, for each sequence: after the literals are copied, and before the
 match, as the match may copy from them.
-@end
-@more {#ch-literals-dec--xor} Why an exclusive or, and not a difference?
-A difference compresses a bit better. Take a counter that goes from `7f` to `80`: the difference is 1,
-but the exclusive or is `ff`. Small steps should give small numbers, and with XOR they sometimes don't.
-
-But it has to be a difference for each byte on its own, and a carry must not run into the next byte. There
-is no instruction for that in plain C, so it takes several. XOR has no carry. It keeps nearly all of what
-the deltas save, and writing and reading both get cheaper
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 @end
 
 @@ 219-237

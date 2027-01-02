@@ -74,12 +74,11 @@ int main(void) {
     };
     unsigned int k;
 
-    printf("{\"consts\":{\"PAGE\":%u,\"FAST_BLOCK_ROOM\":%u,\"FAST_LL_MAX\":%u,\"FAST_SEQ_MAX\":%u,\"FAST_LIT_ROOM\":%u,"
+    printf("{\"consts\":{\"PAGE\":%u,\"FAST_BLOCK_ROOM\":%u,\"FAST_LL_MAX\":%u,\"FAST_LIT_ROOM\":%u,"
            "\"FAST_IN_ROOM\":%u,\"TOKEN_BITS\":%u,\"LL_CAP\":%u,\"ML_CAP\":%u,\"HEADER\":%u},\"pages\":{",
            SEQLZ_BLOCK_SIZE,
            FAST_BLOCK_ROOM,
            FAST_LL_MAX,
-           FAST_SEQ_MAX,
            SEQLZ_LIT_ROOM,
            FAST_IN_ROOM,
            SEQLZ_TOKEN_BITS,

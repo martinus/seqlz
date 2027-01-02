@@ -11,29 +11,9 @@
 
 #include <linux/unaligned.h>
 
-#include "pages.h"
+#include "facts/facts.h"
 
-static char code_buf[32];
-
-/* the code of symbol s in a table of n code lengths, canonical, as "0101" */
-static const char* code_of(const u8* len, unsigned int n, unsigned int s) {
-    unsigned int count[17] = {0}, next[17] = {0}, c = 0, k, l;
-
-    for (k = 0; k < n; k++)
-        count[len[k]]++;
-    count[0] = 0;
-    for (l = 1; l <= 16; l++) {
-        c = (c + count[l - 1]) << 1;
-        next[l] = c;
-    }
-    for (k = 0; k < s; k++)
-        if (len[k] == len[s])
-            next[len[s]]++;
-    for (k = 0; k < len[s]; k++)
-        code_buf[k] = (char)('0' + ((next[len[s]] >> (len[s] - 1 - k)) & 1));
-    code_buf[len[s]] = 0;
-    return code_buf;
-}
+static char tok_code[SEQLZ_TOKEN_SYMBOLS + 1][17], val_code[SEQLZ_LEN_SYMBOLS][17];
 
 int main(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], dst[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
@@ -42,6 +22,8 @@ int main(void) {
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
     unsigned int len, n, cls, tok, extra, sym, v, k, n_lit;
 
+    fact_canonical(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1, tok_code);
+    fact_canonical(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS, val_code);
     ab_page(page);
     len = seqlz_compress(page, dst, &st);
     if (seqlz_decompress(dst, len, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
@@ -62,11 +44,10 @@ int main(void) {
         printf("%s%u", k ? "," : "", dst[k]);
     printf("],\"tok\":%u,", tok);
     if (seqlz_default_lengths.token[tok]) {
-        printf("\"escCode\":\"\",\"tokCode\":\"%s\",", code_of(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1, tok));
+        printf("\"escCode\":\"\",\"tokCode\":\"%s\",", tok_code[tok]);
     } else {
         /* the escape's code, then the token's number in SEQLZ_ESCAPE_BITS plain bits */
-        printf("\"escCode\":\"%s\",\"tokCode\":\"",
-               code_of(seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1, SEQLZ_ESCAPE));
+        printf("\"escCode\":\"%s\",\"tokCode\":\"", tok_code[SEQLZ_ESCAPE]);
         for (k = SEQLZ_ESCAPE_BITS; k-- > 0;)
             putchar('0' + ((tok >> k) & 1));
         printf("\",");
@@ -82,7 +63,7 @@ int main(void) {
            seq[0].offset);
     printf("\"mlSym\":%u,\"mlCode\":\"%s\",\"extra\":%u,\"extraVal\":%u,\"value\":%u,\"ml\":%u}\n",
            sym,
-           code_of(seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS, sym),
+           val_code[sym],
            extra,
            v - (1U << extra),
            v,

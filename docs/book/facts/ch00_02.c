@@ -15,8 +15,7 @@
 #include <dirent.h>
 
 #include "facts.h"
-#include "seqlz_compress_literals.c" /* for LIT_CODED_SAVES */
-#include "seqlz_encoder.h"           /* the matcher hands its sequences to encode_seq() */
+#include "seqlz_encoder.h" /* the matcher hands its sequences to encode_seq() */
 #include "seqlz_match.h"
 
 /* the repository, with a / at the end; FACTS_REPO for a copy of this file outside it */
@@ -119,7 +118,6 @@ static void zram(void) {
     unsigned int cctx = SEQLZ_MEM_COMPRESS, dctx = SEQLZ_MEM_DECOMPRESS;
     unsigned int both = cctx > dctx ? cctx : dctx;
 
-    fact_num("ch01.LIT_CODED_MIN", LIT_CODED_SAVES);
     fact_num("ch01.union", both);
     fact_num("ch01.union_kib", kmalloc_size(both) / 1024);
     fact_num("ch01.dctx_kmalloc", kmalloc_size(dctx));

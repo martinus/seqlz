@@ -79,9 +79,6 @@ int main(void) {
     printf("},\"bits\":[");
     for (k = 0; k < SEQLZ_LIT_SETS; k++)
         printf("%s%u", k ? "," : "", sum[k]);
-    printf("],\"dbits\":[");
-    for (k = 0; k < SEQLZ_LIT_SETS; k++)
-        printf("%s%u", k ? "," : "", s.delta_bits[k]);
     printf("]}\n");
     return 0;
 }

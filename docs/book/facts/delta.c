@@ -5,12 +5,10 @@
  *   delta.from, .plain, .saves     SEQLZ_DELTA_FROM, SEQLZ_DELTA_PLAIN, LIT_DELTA_SAVES
  *   delta.dist.<N>                 seqlz_delta_dist(N): how far back the delta's byte is after the offset N
  *   delta.ptr.*, delta.ctr.*       two worked blocks, chapter 9's page of pointers and chapter 13's page of
- *                                  counters: the sizes raw, coded and coded as deltas, the header, the first
- *                                  sequences with their literals, the bytes their deltas are to and the
- *                                  deltas, the sample's prices, and the values the literals have before and
- *                                  after
+ *                                  counters: the sizes raw, coded and coded as deltas, the first sequences, the
+ *                                  first 24 literals, the bytes their deltas are to and the deltas, the
+ *                                  sample's prices, and the values the literals have before and after
  *   delta.ptr.fast.*, delta.ctr.fast.*   copy_undelta_fast() on the second sequence
- *   delta.lane.<row>.<byte>        undelta8() byte by byte on 8 literals of the page of counters
  */
 #include <stdarg.h>
 
@@ -37,13 +35,6 @@ static const char* key(const char* fmt, ...) {
 static void fail(const char* what) {
     fprintf(stderr, "facts/delta.c: %s\n", what);
     exit(1);
-}
-
-static void fact_x64(const char* name, u64 v) {
-    char buf[24];
-
-    snprintf(buf, sizeof buf, "0x%016llx", (unsigned long long)v);
-    fact_str(name, buf);
 }
 
 /* how many values n bytes have, and the 4 most frequent ones with how often each occurs */
@@ -78,8 +69,8 @@ static void page_facts(const char* name, void (*make)(u8*)) {
     char hex[8];
 
     make(page);
-    len = fact_compress(page, block, 1);
-    raw_len = fact_compress(page, raw, 0);
+    len = fact_compress(page, block);
+    raw_len = raw_block(page, raw);
     n_seqs = block_seqs(page, seq);
     n = block_literals(page, lits, refs);
     price = sample_literals(lits, refs, n);
@@ -93,16 +84,11 @@ static void page_facts(const char* name, void (*make)(u8*)) {
     fact_num(key("delta.%s.len", name), len);
     fact_num(key("delta.%s.raw_len", name), raw_len);
     bits_len = raw_len - SEQLZ_HEADER - n;
-    fact_num(key("delta.%s.bitstream", name), bits_len);
 
     /* the header */
-    fact_hex(key("delta.%s.u16", name), block, 2);
     snprintf(hex, sizeof hex, "0x%02x", block[2]);
     fact_str(key("delta.%s.t", name), hex);
     fact_num(key("delta.%s.table", name), block[2] & ~SEQLZ_LIT_DELTA);
-    fact_num(key("delta.%s.w", name), width);
-    fact_num(key("delta.%s.header", name), SEQLZ_LIT_HEADER(width));
-    fact_hex(key("delta.%s.head", name), block, SEQLZ_LIT_HEADER(width));
 
     /* the sample's prices in bytes, and the real bytes of the 8 streams */
     fact_num(key("delta.%s.sampled", name), price.sampled);
@@ -136,9 +122,9 @@ static void page_facts(const char* name, void (*make)(u8*)) {
     values(name, "plain", lits, n);
     values(name, "deltas", deltas, n);
 
-    /* the first 4 sequences, at most 32 literals of each */
+    /* the first 4 sequences */
     for (i = 0, pos = 0, at = 0, last = 1; i < n_seqs; i++) {
-        unsigned int ll = seq[i].literals, show = ll < 32 ? ll : 32;
+        unsigned int ll = seq[i].literals;
         unsigned int kept = pos >= SEQLZ_DELTA_FROM ? 0 : ll < SEQLZ_DELTA_PLAIN ? ll : SEQLZ_DELTA_PLAIN;
 
         first8 += last % 8 == 0;
@@ -146,14 +132,9 @@ static void page_facts(const char* name, void (*make)(u8*)) {
             fact_num(key("delta.%s.seq.%u.pos", name, i), pos);
             fact_num(key("delta.%s.seq.%u.ll", name, i), ll);
             fact_num(key("delta.%s.seq.%u.ml", name, i), seq[i].match);
-            fact_num(key("delta.%s.seq.%u.off", name, i), seq[i].offset);
             fact_num(key("delta.%s.seq.%u.last", name, i), last);
             fact_num(key("delta.%s.seq.%u.dist", name, i), seqlz_delta_dist(last));
             fact_num(key("delta.%s.seq.%u.kept", name, i), kept);
-            fact_num(key("delta.%s.seq.%u.at", name, i), at);
-            fact_hex(key("delta.%s.seq.%u.lits", name, i), lits + at, show);
-            fact_hex(key("delta.%s.seq.%u.refs", name, i), refs + at, show);
-            fact_hex(key("delta.%s.seq.%u.deltas", name, i), deltas + at, show);
         }
         if (i == 1) {
             /* the second sequence as the fast path does it: the page up to it, and 16 bytes of deltas */
@@ -174,42 +155,6 @@ static void page_facts(const char* name, void (*make)(u8*)) {
     fact_num(key("delta.%s.seqs_last8", name), first8);
 }
 
-/* undelta8() on the 8 deltas at byte 16 of the page of counters, its first sequence's: the slow path */
-static void lanes(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], buf[SEQLZ_BLOCK_SIZE];
-    static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    const unsigned int at = 16, dist = seqlz_delta_dist(1);
-    unsigned int k;
-    u64 a, b, d;
-    char hex[8];
-
-    counter_page(page);
-    block_seqs(page, seq);
-    if (seq[0].literals < at + 8)
-        fail("the page of counters' first sequence does not hold the 8 literals");
-    a = get_unaligned_le64(page + at);
-    b = get_unaligned_le64(page + at - dist);
-    d = a ^ b;
-    memcpy(buf, page, at);
-    put_unaligned_le64(d, buf + at);
-    undelta8(buf + at, buf + at, dist);
-    if (memcmp(buf, page, at + 8))
-        fail("undelta8() does not give the 8 literals back");
-    fact_num("delta.lane.at", at);
-    fact_num("delta.lane.dist", dist);
-    fact_x64("delta.lane.a", a);
-    fact_x64("delta.lane.b", b);
-    fact_x64("delta.lane.d", d);
-    for (k = 0; k < 8; k++) {
-        snprintf(hex, sizeof hex, "%02x", page[at + k]);
-        fact_str(key("delta.lane.a.%u", k), hex);
-        snprintf(hex, sizeof hex, "%02x", page[at - dist + k]);
-        fact_str(key("delta.lane.b.%u", k), hex);
-        snprintf(hex, sizeof hex, "%02x", (unsigned int)(d >> (8 * k)) & 255U);
-        fact_str(key("delta.lane.d.%u", k), hex);
-    }
-}
-
 int main(void) {
     static const unsigned int offsets[] = {1, 2, 4, 7, 8, 9, 12, 16, 24, 32, 100, 192};
     unsigned int k;
@@ -219,7 +164,6 @@ int main(void) {
     fact_num("delta.saves", LIT_DELTA_SAVES);
     for (k = 0; k < sizeof offsets / sizeof offsets[0]; k++)
         fact_num(key("delta.dist.%u", offsets[k]), seqlz_delta_dist(offsets[k]));
-    lanes();
     page_facts("ptr", pointer_page);
     page_facts("ctr", counter_page);
     facts_end();

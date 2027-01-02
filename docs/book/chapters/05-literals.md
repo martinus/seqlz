@@ -153,7 +153,7 @@ start of a page there is nothing to look back to. So when a sequence starts in t
 ::: why Why XOR, and not a difference
 A difference is better for everything that counts. From `0x0f` to `0x10` it is 1, while the XOR is `0x1f`, as the carry flips 5 bits. But a CPU has no instruction that
 subtracts 8 separate bytes without vector registers. It can be done, with several instructions that keep the carries apart, while XOR has no carries and does all 8 bytes in one. On the pages
-of a phone XOR keeps nearly all of what differences saved, and it is faster on both sides
+of a phone XOR keeps 92% to 99% of what differences saved, and it is faster on both sides
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 :::
 

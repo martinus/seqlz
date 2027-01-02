@@ -145,7 +145,7 @@ static void len_value_facts(const char* prefix, unsigned int v) {
 }
 
 /* the bits put_len_value() puts for v, as a string */
-static const char* value_bits(unsigned int v) {
+static const char* value_bin(unsigned int v) {
     unsigned int extra, s = seqlz_len_symbol(v, &extra);
     unsigned int len, code = enc_code(T->enc.value[s], &len);
 
@@ -192,9 +192,9 @@ static void encode_traced(struct trace* r, void (*make)(u8*)) {
         enc_put(e, v, tlen + raw);
         snprintf(want, sizeof want, "%s", bin(v, tlen + raw));
         if (ll >= SEQLZ_LL_CAP)
-            strcat(want, value_bits(ll - SEQLZ_LL_CAP));
+            strcat(want, value_bin(ll - SEQLZ_LL_CAP));
         if (ml - 4 >= SEQLZ_ML_CAP)
-            strcat(want, value_bits(ml - 4 - SEQLZ_ML_CAP));
+            strcat(want, value_bin(ml - 4 - SEQLZ_ML_CAP));
         if (traced) {
             char pre[64];
 
@@ -264,28 +264,16 @@ static void encode_traced(struct trace* r, void (*make)(u8*)) {
     str(key("ch10.%s.le64", r->name), "0x%016llx", (unsigned long long)get_unaligned_le64(dst + CAP - 8));
     put_unaligned_le16((u16)(e->lit - (dst + SEQLZ_HEADER)), dst);
     len = (unsigned int)(put_bitstream(e, dst, e->lit) - dst);
-    ref_len = fact_compress(page, ref, 0);
+    ref_len = raw_block(page, ref);
     if (len != ref_len || memcmp(dst, ref, len))
         fail("the copy of encode_seq() does not write what the encoder writes");
     str(key("ch10.%s.u16", r->name), "%s", hexb(dst, 2));
     str(key("ch10.%s.head8", r->name), "%s", hexb(e->lit, len - (e->lit - dst) < 8 ? len - (e->lit - dst) : 8));
 }
 
-/* a number, and as .tex with a thin space between groups of 3 digits from 10 000 on: 31\,744 */
-static void tex_num(const char* k, unsigned int v) {
-    char name[64];
-
-    snprintf(name, sizeof name, "%s", k);
-    fact_num(name, v);
-    if (v >= 10000)
-        str(key("%s.tex", name), "%u\\,%03u", v / 1000, v % 1000);
-    else
-        str(key("%s.tex", name), "%u", v);
-}
-
 static void chapter10(void) {
     struct trace ab = {.name = "ab", .seqs = 1, .flushes = 1};
-    struct trace ptr = {.name = "ptr", .seqs = 4, .flushes = 4};
+    struct trace ptr = {.name = "ptr", .seqs = 2, .flushes = 2};
     /* chapter 10's figure of encode_seq(): a token, its offset bits and an ll value */
     struct trace slab = {.name = "slab", .seqs = 124, .flushes = 0, .from = 124};
     unsigned int tok, len, codes = 0, most = 0, extra;
@@ -324,14 +312,6 @@ static void chapter10(void) {
     fact_num("ch10.tok_codes", codes);
     fact_num("ch10.max_tok_off", most);
 
-    /* the bound on the bitstream: 31 bits per 4 bytes of the page */
-    tex_num("ch10.bound.seqs", SEQLZ_BLOCK_SIZE / 4);
-    tex_num("ch10.bound.bits", SEQLZ_BLOCK_SIZE / 4 * 31);
-    tex_num("ch10.bound.bytes", SEQLZ_BLOCK_SIZE / 4 * 31 / 8);
-    tex_num("ch10.bound.page", SEQLZ_BLOCK_SIZE);
-    tex_num("ch10.bound.total", SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + SEQLZ_BLOCK_SIZE / 4 * 31 / 8);
-    tex_num("ch10.bound.two", 2 * SEQLZ_BLOCK_SIZE);
-    tex_num("ch10.bound.left", 2 * SEQLZ_BLOCK_SIZE - (SEQLZ_HEADER + SEQLZ_BLOCK_SIZE + SEQLZ_BLOCK_SIZE / 4 * 31 / 8));
     fact_num("ch10.len_sym_max", SEQLZ_LEN_SYMBOLS - 1);
     fact_num("ch10.len_extra_max", SEQLZ_LEN_SYMBOLS - 1 - SEQLZ_LEN_LOG_BASE);
     fact_num("ch10.len_bits_max", SEQLZ_LEN_VALUE_BITS);
@@ -361,7 +341,7 @@ static int coded_with(unsigned int n) {
 
     letters_n = n;
     letters_page_n(page);
-    return fact_compress(page, out, 1) < fact_compress(page, out, 0);
+    return fact_compress(page, out) < raw_block(page, out);
 }
 
 static void chapter11(void) {
@@ -411,8 +391,8 @@ static void chapter11(void) {
         fail("the page of letters has other sequences now: chapter 11 says 2");
     fact_num("ch11.ml", seq[0].match);
     fact_num("ch11.off", seq[0].offset);
-    raw_len = fact_compress(page, raw, 0);
-    cod_len = fact_compress(page, cod, 1);
+    raw_len = raw_block(page, raw);
+    cod_len = fact_compress(page, cod);
     n_lit = get_unaligned_le16(raw);
     fact_num("ch11.n", n_lit);
     fact_num("ch11.n16", n_lit / 16);
@@ -657,7 +637,7 @@ static void chapter11(void) {
         }
     }
     slab_page(page);
-    fact_compress(page, raw, 0);
+    raw_block(page, raw);
     fact_num("ch11.slab.s0", (get_unaligned_le16(raw) + SEQLZ_LIT_STREAMS - 1U) / SEQLZ_LIT_STREAMS);
     fact_num("ch11.l190", coded_with(190));
     fact_num("ch11.l195", coded_with(195));
@@ -794,7 +774,7 @@ static void chapter12(void) {
     if (SEQLZ_BLOCK_SIZE != 4096)
         return;
     ab_page(page);
-    len = fact_compress(page, out, 0);
+    len = raw_block(page, out);
     n_lit = get_unaligned_le16(out);
     r = (struct seqlz_bit_reader){out + SEQLZ_HEADER + n_lit, out + len, 0, 0};
     seqlz_br_refill(&r);

@@ -292,20 +292,10 @@ So the literals are `10`, `20`, `30`, and so on. For a Huffman code this is bad.
 often. But the byte 8 before is always the low byte of the previous pointer. `20` XOR `30` is `10`,
 `40` XOR `50` is `10` too, and so it is for every second pointer. Of the {{delta.ptr.n_lit}} literals
 {{delta.ptr.top.deltas.0.n}} are now `{{delta.ptr.top.deltas.0.byte}}`, and {{delta.ptr.top.deltas.1.n}}
-are `{{delta.ptr.top.deltas.1.byte}}`. There are only {{delta.ptr.distinct.deltas}} different values.
+are `{{delta.ptr.top.deltas.1.byte}}`. There are only {{delta.ptr.distinct.deltas}} different values. What this saves, and why it
+isn't a difference, is in [chapter 5](book:#ch-format--deltas).
 
-| | bytes |
-| --- | --- |
-| raw literals | {{delta.ptr.raw_len}} |
-| coded, without deltas | {{delta.ptr.plain_len}} |
-| coded, with deltas | {{delta.ptr.len}} |
 @assert delta.ptr.len < delta.ptr.plain_len < delta.ptr.raw_len and delta.ptr.top.deltas[0].byte == "10" and delta.ptr.top.deltas[1].byte == "30" and delta.ptr.seqs_last8 == delta.ptr.seqs - 1 and pointers.len == delta.ptr.raw_len
-
-**Why not subtract?** In this page the difference would always be `10`, and that's even better. But a
-subtraction has borrows, and they must not run from one byte into the next. XOR doesn't have this
-problem: 8 bytes are a single instruction, for the encoder and for the decoder. On pages of a phone it
-keeps 92% to 99% of what the subtraction saves
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)).
 @end
 @more {#ch-internal--delta-last} The distance for a few offsets
 | `last` | 1 | 2 | 4 | 8 | 12 | 16 | 24 | 100 |

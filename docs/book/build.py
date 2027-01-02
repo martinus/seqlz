@@ -297,9 +297,8 @@ TABLES = {}
 TABLES_LOCK = threading.Lock()
 
 
-def tables_c(flags=()):
-    """seqlz_tables.c, the codec's tables, which tools/gen-tables/gen-tables.sh generates, once per build;
-    flags, a program's -D flags, do not change them"""
+def tables_c():
+    """seqlz_tables.c, the codec's tables, which tools/gen-tables/gen-tables.sh generates, once per build"""
     with TABLES_LOCK:
         if "c" not in TABLES:
             tmp = tempfile.mkdtemp()
@@ -316,7 +315,7 @@ def run_c(main, include_dirs=(), link=SRC_C, flags=(), extra=()):
     step-throughs record theirs before the function first sets them."""
     text = main.read_text()
     srcs = [str(REPO / f"src/seqlz_{n}.c") for n in link if f'#include "seqlz_{n}.c"' not in text]
-    srcs += [tables_c(flags)] if link else []
+    srcs += [tables_c()] if link else []
     incs = [a for d in [*include_dirs, HERE, REPO / "src"] for a in ("-I", str(d))]
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["cc", "-O1", "-ftrivial-auto-var-init=zero", *flags, *incs, str(main), *srcs, *extra,
@@ -954,7 +953,6 @@ def build():
         sys.exit(f"--only: no chapter of book.json and no notes: {' '.join(sorted(ONLY - {pathlib.Path(name).name for name, _ in files}))}")
     prebuild(files)
     ids = set()
-    chap_no = 0
     for part in BOOK["parts"]:
         part_items = []
         if part.get("title"):
@@ -968,7 +966,6 @@ def build():
                 continue
             f = HERE / "chapters" / ch["file"]
             if not wanted(ch["file"]):
-                chap_no += ch.get("numbered", True)
                 continue
             if not f.exists():
                 parts_html.append(f'<section class="chapter missing"><h1>{ch["file"]} is not written yet</h1></section>')
@@ -984,12 +981,6 @@ def build():
             notes_html = "".join(f'<p class="chapnotes"><a href="{notes_href(path, a)}">This chapter&rsquo;s lines of '
                                  f'<code>{html.escape(pathlib.Path(path).name)}</code> in the code, with a short note '
                                  f'next to each block &rarr;</a></p>' for path, a in notes.items())
-            numbered = ch.get("numbered", True)
-            if numbered:
-                chap_no += 1
-                label = f"Chapter {chap_no}"
-            else:
-                label = ch.get("label", "")
             # the first h1 is the chapter title
             m = re.search(r"<h1([^>]*)>(.*?)</h1>", body, re.S)
             if not m:
@@ -997,6 +988,7 @@ def build():
             idm = re.search(r'id="([^"]+)"', m.group(1))
             cid = idm.group(1) if idm else slug(m.group(2))
             title = m.group(2)
+            label = f"Chapter {labels[cid]}" if ch.get("numbered", True) else labels[cid]
             body = (body[:m.start()]
                     + f'<header class="chapterhead"><span class="chapno">{label}</span>'
                       f'<h1 id="{cid}">{title}</h1>{notes_html}</header>'

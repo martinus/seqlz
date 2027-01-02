@@ -224,7 +224,7 @@ static void ch13(void) {
     static u64 wrkmem[SEQLZ_MEM_DECOMPRESS / 8];
     u8* const scratch = (u8*)wrkmem;
     const struct seqlz_tables* t = &seqlz_tables;
-    unsigned int n = fact_compress((letters_page(page), page), src, 1), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
+    unsigned int n = fact_compress((letters_page(page), page), src), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
                  nk = 0, starts[8], round0_bits = 0, last7 = 0;
     const u8 *start[8], *ip[8], *q, *end = src + n, *last = end - LIT_REFILL_ROOM;
     u64 b[8], b_codes = 0;
@@ -566,7 +566,7 @@ static void ch14(void) {
         u32 ve;
 
         ab_page(page);
-        n = fact_compress(page, src, 0);
+        n = raw_block(page, src);
         br = (struct seqlz_bit_reader){.p = src + 2 + 2, .end = src + n};
         if (get_unaligned_le16(src) != 2)
             die("ch14: ab has not 2 literals");
@@ -641,7 +641,7 @@ static void ch14(void) {
 
     /* chapter 16's page, decoded with the sequence loop recording */
     slab_page(page);
-    n = fact_compress(page, src, 1);
+    n = fact_compress(page, src);
     ch14_n = 0;
     ch14_on = 1;
     s = (unsigned int)seqlz_decompress(src, n, out, scratch);
@@ -779,13 +779,6 @@ static double zs_cost(unsigned int len) {
     return (double)(zs_class(len)->pages * 4096) / zs_class(len)->objs;
 }
 
-/* the bits of a length value */
-static unsigned int value_bits(unsigned int v) {
-    unsigned int x, s = seqlz_len_symbol(v, &x);
-
-    return (seqlz_tables.enc.value[s] >> ENC_LEN_AT) + x;
-}
-
 struct ch16_seq {
     unsigned int pos, ll, ml, off, cls, tok, clen, escaped, raw, vbits, bits;
 };
@@ -823,25 +816,6 @@ static unsigned int ch16_seqs(const u8* page, struct ch16_seq* out) {
         last = q->off;
     }
     return n;
-}
-
-/* the bits and bytes of the 8 streams of n literals with literal table k */
-static unsigned int stream_bits(const u8* lits, unsigned int n, unsigned int k, unsigned int* bytes, unsigned int* sizes) {
-    const struct seqlz_tables* t = &seqlz_tables;
-    unsigned int j, m, bits = 0;
-
-    *bytes = 0;
-    for (j = 0; j < 8; j++) {
-        unsigned int sb = 0;
-
-        for (m = j; m < n; m += 8)
-            sb += t->lit[k].enc[lits[m]] & 63U;
-        bits += sb;
-        *bytes += (sb + 7) / 8;
-        if (sizes)
-            sizes[j] = (sb + 7) / 8;
-    }
-    return bits;
 }
 
 static void ch16(void) {
@@ -1037,7 +1011,7 @@ static void ch16(void) {
     }
 
     /* raw literals */
-    n_raw = fact_compress(page, raw, 0);
+    n_raw = raw_block(page, raw);
     fact_num("ch16.raw.len", n_raw);
     kstr("ch16.raw.pct", "%.1f", 100.0 * n_raw / SEQLZ_BLOCK_SIZE);
     fact_num("ch16.raw.lit_end", SEQLZ_HEADER + n_lit);
@@ -1055,14 +1029,16 @@ static void ch16(void) {
      * every LIT_SAMPLE_STEP-th literal, and byte 2 of its block must name the same table
      */
     for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-        unsigned int b = stream_bits(raw + SEQLZ_HEADER, n_lit, k, &bytes, NULL);
+        unsigned int b;
+
+        fact_streams(t->lit[k].enc, raw + SEQLZ_HEADER, n_lit, sizes, &b);
 
         if (b < best) {
             best = b;
             set = k;
         }
     }
-    stream_bits(raw + SEQLZ_HEADER, n_lit, set, &bytes, sizes);
+    bytes = fact_streams(t->lit[set].enc, raw + SEQLZ_HEADER, n_lit, sizes, &k);
     fact_num("ch16.lt.set", set);
     if (set != CH16_SET)
         die("ch16: the page takes another literal table than CH16_SET");
@@ -1110,7 +1086,7 @@ static void ch16(void) {
     fact_num("ch16.lt.end", starts[0] + bytes);
 
     /* coded literals */
-    n_coded = fact_compress(page, coded, 1);
+    n_coded = fact_compress(page, coded);
     fact_num("ch16.coded.len", n_coded);
     kstr("ch16.coded.pct", "%.1f", 100.0 * n_coded / SEQLZ_BLOCK_SIZE);
     kstr("ch16.coded.u16", "0x%04x", get_unaligned_le16(coded));
@@ -1230,9 +1206,9 @@ static void ch16(void) {
             lits_n += q2[i].ll;
             b2 += q2[i].bits;
         }
-        len2 = fact_compress(page, raw, 0);
+        len2 = raw_block(page, raw);
         for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            unsigned int by, b = stream_bits(raw + SEQLZ_HEADER, lits_n, k, &by, NULL);
+            unsigned int sz[8], b, by = fact_streams(t->lit[k].enc, raw + SEQLZ_HEADER, lits_n, sz, &b);
 
             if (b < best2) {
                 best2 = b;
@@ -1240,7 +1216,7 @@ static void ch16(void) {
                 bytes2 = by;
             }
         }
-        len2c = fact_compress(page, coded, 1);
+        len2c = fact_compress(page, coded);
         fact_num("ch16.nt.lits", lits_n);
         fact_num("ch16.nt.bytes", (b2 + 7) / 8);
         fact_num("ch16.nt.len", len2);

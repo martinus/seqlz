@@ -91,7 +91,7 @@
       var pos = s[F.pos], rp = pos + 1 - s[F.last], rows;
       cmpBox.textContent = ''; hashLine.textContent = '';
       // each pair of rows is one compare: the bytes here, then those of the candidate
-      if (/^(v_next|if \(rep_hit)/.test(at(s))) {
+      if (is(s, 'v_next') || is(s, 'if (rep_hit')) {
         rows = [['at pos ' + pos, pos, null], ['at cand ' + s[F.cand], s[F.cand], four(pos)],
           ['at pos + 1 ' + (pos + 1), pos + 1, null], ['at pos + 1 − last ' + rp, rp, four(pos + 1)]];
         hashLine.textContent = 'the 5 bytes at pos hash to slot ' + s[F.h] + ' of ' + SLOTS + '; the first 4 bytes are what each candidate must match';
@@ -154,7 +154,7 @@
         for (var q = a; q < a + n && q < C.PAGE; q++) if (q >= 0) c.strokeRect((q % 64) * cell + 1, Math.floor(q / 64) * cell + 1, cell - 3, cell - 3);
       }
       if (!is(s, 'memset')) {
-        var looking = /^(v_next|if \(rep_hit)/.test(at(s));
+        var looking = is(s, 'v_next') || is(s, 'if (rep_hit');
         if (looking) { box(s[F.cand], 4, col.match); box(pos, 4, col.ink); }
         else if (is(s, 'len = ') || is(s, 'encode_seq(e, src + anchor, (unsigned')) { box(s[F.m], 4, col.match); box(pos, 4, col.ink); }
       }

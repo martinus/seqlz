@@ -12,7 +12,6 @@
 struct sample {
     unsigned int sampled;                    /* how many literals it looks at */
     unsigned int plain_bits[SEQLZ_LIT_SETS]; /* their bits with each table */
-    unsigned int delta_bits[SEQLZ_LIT_SETS]; /* their deltas' bits with each table */
     struct lit_code plain, delta, picked;    /* the best table of both, and the one of the two that is taken */
     unsigned int coded;                      /* whether the literals are coded with it, or stay raw */
 };
@@ -33,10 +32,8 @@ static inline struct sample sample_literals(const u8* lits, const u8* refs, unsi
         add_run(&plain, x);
         add_run(&delta, y);
     }
-    for (k = 0; k < SEQLZ_LIT_SETS; k++) {
+    for (k = 0; k < SEQLZ_LIT_SETS; k++)
         s.plain_bits[k] = (u16)((k & 1 ? plain.odd : plain.even) >> (16 * (k / 2)));
-        s.delta_bits[k] = (u16)((k & 1 ? delta.odd : delta.even) >> (16 * (k / 2)));
-    }
     s.plain = best_table(plain);
     s.delta = best_table(delta);
     s.picked = pick_table(lits, refs, n);

@@ -6,10 +6,7 @@
  * tables. ch06.* are the header's constants and the worked examples of its three functions.
  */
 #include "facts.h"
-#include "seqlz_compress.c"          /* SEQLZ_HASH_BITS */
-#include "seqlz_compress_literals.c" /* LIT_CODED_SAVES */
-#include "seqlz_decompress.c"
-#include "seqlz_decompress_literals.c" /* LIT_ROUNDS */
+#include "seqlz_match.h" /* SEQLZ_HASH_BITS */
 
 /* ---- SHA-256, for the tables' hashes that docs/format.md lists ---- */
 
@@ -112,8 +109,8 @@ static void text_facts(void) {
     char buf[64], *b;
 
     words_page(page);
-    raw = fact_compress(page, dst, 0);
-    len = fact_compress(page, dst, 1);
+    raw = raw_block(page, dst);
+    len = fact_compress(page, dst);
     h = get_unaligned_le16(dst);
     n = h & (SEQLZ_LIT_CODED - 1U);
     t = dst[2];
@@ -134,17 +131,11 @@ static void text_facts(void) {
     /* the literal table that codes them in the fewest bits */
     {
         static u8 lits[SEQLZ_BLOCK_SIZE];
-        static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-        unsigned int ns = block_seqs(page, seq), i, at = 0, m = 0, k;
+        static u8 refs[SEQLZ_BLOCK_SIZE];
+        unsigned int m = block_literals(page, lits, refs), sz[SEQLZ_LIT_STREAMS], k;
 
-        for (i = 0; i < ns; i++) {
-            memcpy(lits + m, page + at, seq[i].literals);
-            m += seq[i].literals;
-            at += seq[i].literals + seq[i].match;
-        }
         for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            for (i = 0; i < m; i++)
-                cost[k] += seqlz_default_lengths.lit[k][lits[i]];
+            fact_streams(seqlz_tables.lit[k].enc, lits, m, sz, &cost[k]);
             if (cost[k] < cost[best])
                 best = k;
         }
@@ -270,7 +261,7 @@ static void page_walk(const char* name, void (*make)(u8*)) {
     char P[64], key[64];
 
     make(page);
-    len = fact_compress(page, dst, 0);
+    len = raw_block(page, dst);
     n_lit = get_unaligned_le16(dst);
     n = block_seqs(page, seq);
     all[0] = 0;
@@ -387,7 +378,7 @@ static void offset_facts(void) {
 /* w, the bits of a stream's size, which follows from the number of literals: seqlz_size_bits() */
 static void width_facts(void) {
     static const unsigned int ex[] = {1, 100, 200, 1000, 4096, 16384};
-    unsigned int k, w = 0;
+    unsigned int k;
     char P[64];
 
     for (k = 0; k < sizeof ex / sizeof ex[0]; k++) {
@@ -396,57 +387,6 @@ static void width_facts(void) {
         fact_num(K(P, "m"), SEQLZ_LIT_STREAM_MAX(ex[k]));
         fact_num(K(P, "w"), seqlz_size_bits(ex[k]));
     }
-    /* the fewest literals that take w bits a size */
-    for (k = 1; k <= 1U << SEQLZ_MAX_BLOCK_BITS; k++)
-        if (seqlz_size_bits(k) != w) {
-            w = seqlz_size_bits(k);
-            snprintf(P, sizeof P, "ch04.width_from.%u", w);
-            fact_num(P, k);
-        }
-}
-
-/*
- * docs/format.md's example of a 16 KiB block, ab 8192 times, which src/ does not write: put together from
- * the codes field by field as the spec reads it. Fails unless docs/format.md has the same bytes.
- */
-static void ab16_facts(void) {
-    const unsigned int block = 1U << SEQLZ_MAX_BLOCK_BITS, tok = seqlz_token(2, block - 2, 1);
-    const char *P = "ch04.ab16", *at = strstr(__FILE__, "docs/book/facts/");
-    unsigned char p[16] = {2, 0, 'a', 'b'};
-    char all[128] = "", want[64] = "", name[4096], line[1024];
-    unsigned int k, n;
-    int found = 0;
-    FILE* f;
-
-    fact_num(K(P, "block"), block);
-    fact_num(K(P, "tok"), tok);
-    fact_str(K(P, "esccode"), tok_code[SEQLZ_ESCAPE]);
-    fact_str(K(P, "tokbits"), bin(tok, SEQLZ_ESCAPE_BITS));
-    if (seqlz_default_lengths.token[tok])
-        exit(1);
-    strcat(strcat(strcat(all, tok_code[SEQLZ_ESCAPE]), bin(tok, SEQLZ_ESCAPE_BITS)), "1");
-    value_facts(P, "ml", block - 2 - SEQLZ_MIN_MATCH - SEQLZ_ML_CAP, all);
-    fact_num(K(P, "ml"), block - 2);
-    n = (unsigned int)strlen(all);
-    fact_str(K(P, "bin"), all);
-    fact_num(K(P, "bits"), n);
-    fact_num(K(P, "pad"), (8 - n % 8) % 8);
-    for (k = 0; k < n; k++)
-        p[4 + k / 8] |= (unsigned char)((all[k] - '0') << (7 - k % 8));
-    n = 4 + (n + 7) / 8;
-    fact_num(K(P, "len"), n);
-    fact_hex(K(P, "hex"), p, n);
-    for (k = 0; k < n; k++)
-        sprintf(want + strlen(want), "%s%02x", k ? " " : "", p[k]);
-    snprintf(name, sizeof name, "%.*sdocs/format.md", at ? (int)(at - __FILE__) : 0, __FILE__);
-    f = fopen(name, "r");
-    while (f && fgets(line, sizeof line, f))
-        found |= strstr(line, want) != NULL;
-    if (!found) {
-        fprintf(stderr, "ch04_06.c: docs/format.md does not have the 16 KiB example %s\n", want);
-        exit(1);
-    }
-    fclose(f);
 }
 
 static void sha_facts(void) {
@@ -540,11 +480,9 @@ static void ch06_facts(void) {
     fact_num("ch06.LIT_BITS", SEQLZ_LIT_BITS);
     fact_num("ch06.LIT_SETS", SEQLZ_LIT_SETS);
     fact_num("ch06.LIT_STREAMS", SEQLZ_LIT_STREAMS);
-    fact_num("ch06.LIT_ROUNDS", LIT_ROUNDS);
     fact_num("ch06.LIT_HEADER_MAX", SEQLZ_LIT_HEADER(SEQLZ_SIZE_BITS));
     fact_num("ch06.LIT_HEADER_MAX_16K", SEQLZ_LIT_HEADER(SEQLZ_MAX_SIZE_BITS));
     fact_num("ch06.LIT_BLOCK_MIN", SEQLZ_LIT_BLOCK_MIN);
-    fact_num("ch06.LIT_CODED_MIN", LIT_CODED_SAVES);
     fact_num("ch06.LL_BITS", SEQLZ_LL_BITS);
     fact_num("ch06.ML_BITS", SEQLZ_ML_BITS);
     fact_num("ch06.HEADER", SEQLZ_HEADER);
@@ -619,7 +557,6 @@ int main(void) {
     pointer_facts();
     offset_facts();
     width_facts();
-    ab16_facts();
     sha_facts();
     longest_facts();
     ch06_facts();
