@@ -33,7 +33,7 @@ BookAnim.define('accum', function (ctx) {
   function rect(x, y, w, h, cls) { return ctx.svg('rect', { x: x, y: y, width: w, height: h, class: cls }, g); }
   function end(k) { return k === 0 ? 'end' : 'end − ' + k; }
   function endShort(k) { return 'end−' + k; }
-  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  var plural = ctx.plural;
 
   // the state after step k: acc, cnt, p (bytes from the end), the bytes of dst, how far dst is written
   function state(k) {

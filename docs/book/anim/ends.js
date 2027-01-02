@@ -29,7 +29,7 @@ BookAnim.define('ends', function (ctx) {
     if (b === 10) return '\\n';
     return hex(b);
   }
-  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  var plural = ctx.plural;
   function T(x, y, s, cls, anchor, size) {
     return ctx.svg('text', { x: x, y: y, 'font-size': size || 12, 'text-anchor': anchor || 'start', class: cls || '', text: s }, g);
   }

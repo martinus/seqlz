@@ -1,0 +1,13 @@
+/* a whole page compressed, anim/squeeze.js */
+.an-stage .sq-frame { fill: var(--paper); stroke: var(--muted); stroke-width: 0.8; }
+.an-stage .sq-todo { fill: var(--muted); fill-opacity: 0.35; }
+.an-stage .sq-lit { fill: var(--accent); }
+.an-stage .sq-match { fill: var(--sheet); stroke: none; }
+.an-stage .sq-now { fill: var(--mark); }
+.an-stage .sq-src { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.an-stage .sq-arrow { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.an-stage .sq-tip { fill: var(--ink); }
+.an-stage .sq-seq { fill: var(--mark); fill-opacity: 0.6; }
+.an-stage .sq-gone { fill: none; stroke: var(--accent); stroke-width: 0.8; stroke-dasharray: 3 2; }
+.an-stage svg text.sq-title { font-weight: 600; }
+.an-stage svg text.sq-big { font-weight: 600; fill: var(--accent); }
