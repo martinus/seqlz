@@ -116,11 +116,11 @@ convex hull of (time, bytes), with the exchange rate between neighbours: the lam
 faster one starts to win. A design is worth keeping if it is on the hull at a lambda that matters.
 
 **From the fastest to the smallest, `lz4`, `seqlz` and `zstd` 3 have the lowest score for some lambda**, the mean
-over the four VM samples, the times of a swap-out and a swap-in in the VM of Phase 5, `r = 0.73`, `b = 1`, 1st January 2027:
-from `lz4` to `seqlz` 670 bytes per µs, to `zstd` 3 0.8 ([explored-designs.md, "The numbers again on 1st January 2027
-with the deltas"](explored-designs/score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)). Per sample the first is 590 to 780,
-and `zstd` 3 has it on two of the four, the desktop's, below 0.7 and 5.5 bytes per µs. On the phone's two it stores more than `seqlz` in more time.
-Whoever runs `zstd` 3 instead of `lz4` values a µs at less than 43 bytes, (1495 - 1038) / (20.22 - 9.52). Until that day
+over the four VM samples, the times of a swap-out and a swap-in in the VM of Phase 5, `r = 0.73`, `b = 1`, 2nd January 2027:
+from `lz4` to `seqlz` 685 bytes per µs, to `zstd` 3 0.8 ([explored-designs.md, "The final numbers of the single
+level"](explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)). Per sample the first is 620 to 770,
+and `zstd` 3 has it on two of the four, the desktop's, below 0.9 and 5.7 bytes per µs. On the phone's two it stores more than `seqlz` in more time.
+Whoever runs `zstd` 3 instead of `lz4` values a µs at less than 44 bytes, (1495 - 1038) / (19.08 - 8.66). Until 1st January
 seqlz had three levels, which were all on the line, see [One level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)
 and, for the history of the score, [the designs by the score](explored-designs/score.md#the-designs-by-the-score).
 Recompression is not pursued:
