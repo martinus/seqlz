@@ -5,10 +5,11 @@ The files of `src/` are kernel code. They say `u8`, `get_unaligned_le64()` and `
 for each test, benchmark or fuzzer run. So how does a normal program compile this code?
 
 One way is to write the code for userspace, and to convert it into kernel code with macros or a script.
-seqlz had this at first. The other way is to leave the code as it is, and to give userspace the few
+Then what is tested is not what runs in the kernel. The other way is to leave the code as it is, and to give userspace the few
 headers it is missing. These are the {{ch00.linux_files}} small files of `src/linux/`,
 {{ch00.linux_lines}} lines in all. A userspace build passes `-Isrc`, and so `#include <linux/types.h>`
-finds the stand-in. A kernel build finds the real one. The advantage: what the tests run is the same code the kernel gets. The kernel does the same for its own tools, in `tools/include/`.
+finds the stand-in. A kernel build finds the real one. The kernel does the same for its own tools, in
+`tools/include/`.
 
 <figure class="diagram">
 <div class="scroll">
@@ -49,7 +50,7 @@ macro would break other code.
 
 Now there is a problem. The C library has files with the names `linux/types.h` and `linux/errno.h` as
 well, and uses them itself: `<errno.h>` of glibc includes `<linux/errno.h>`. With `-Isrc` it finds ours,
-and that one has only the few error codes seqlz needs.
+and that one has only the single error code seqlz needs.
 
 The solution is `#include_next`. It includes the *next* file of the same name in the search path, so the
 stand-in first brings in the original, and then adds what is missing.
@@ -65,7 +66,6 @@ what `__has_include_next()` is for.
 ## Attributes {#ch-compat--attributes}
 
 @listing src/linux/compiler_types.h 1-21
-@listing src/linux/compiler.h 1-7
 
 ::: why What the codec uses them for
 `__always_inline` is for small helpers in a hot loop. There a call would cost more than the work it
@@ -124,8 +124,8 @@ when gcc and clang both have `__builtin_prefetch()`?
 
 The instruction is `prefetcht0`. It came with SSE, although it uses no SSE register. The kernel is
 compiled without SSE. gcc then still emits the instruction. clang does not, and it does not tell you
-either: the prefetch is just gone. The code is correct, all tests pass, and the slowest reads take 24%
-longer
+either: the prefetch is just gone. The code is correct, all tests pass, and reads are slower, most of all
+those that were slow already
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#a-kernel-built-with-clang-dropped-the-decoders-prefetches-fixed-p99-back-at-gccs)).
 
 A kernel built with clang has the same problem, and not only for seqlz. So the fix belongs into the
@@ -154,17 +154,10 @@ This is a function and not a macro, because a macro `min` would also replace the
 the C++ tests.
 
 @listing src/linux/bits.h 1-8
-@listing src/linux/limits.h 1-18
-@listing src/linux/math64.h 1-16
-
-`div_u64()` looks like it does nothing. On a 64-bit CPU this is right. On a 32-bit one there is no
-instruction for dividing a 64-bit number, and the compiler calls a helper function from its runtime
-library. The kernel does not have this library, so it would not link. In the kernel the function of the
-same name avoids that. The codec needs only one such division, [in level
-3](#f-seqlz_compress_literals-c-l3).
-
-@listing src/linux/swab.h 1-24
 @listing src/linux/string.h 1-19
+
+`memcpy()` and `memset()` are the only functions that the codec needs from a C library, and a kernel has
+both. gcc and clang replace most of the calls by a few instructions anyway.
 
 ## Byte order at any address {#ch-compat--loads}
 
@@ -185,12 +178,11 @@ order, this costs nothing, and otherwise one instruction.
 ### Why each load has to name its order {#ch-compat--endian}
 
 It is easy to think that the order only matters where the format is read. The matcher e.g. just compares
-bytes, and it should not matter in which order. Until 5th October 2026 several places loaded in the
-CPU's own order. On s390x, which is big endian, not a single page could be decompressed. The matcher
-shows why: it finds out *how many* bytes are equal by counting zero bits from the low end, and this is
+bytes, and it should not matter in which order. At first several places loaded in the CPU's own order. And
+on s390x, which is big endian, not a single page could be decompressed. The matcher shows why: it finds out *how many* bytes are equal by counting zero bits from the low end, and this is
 only right when the first byte is at the low end.
 
-Since then a test compresses {{ch05.endian_pages}} pages on three architectures in CI, and the result
+So a test compresses {{ch05.endian_pages}} pages on three architectures in CI, and the result
 has to be the same, byte for byte (`test/seqlz_endian.c`).
 
 @listing src/linux/unaligned.h 60-81
@@ -202,8 +194,8 @@ has to be the same, byte for byte (`test/seqlz_endian.c`).
 | little endian | in the low bits | finding the first byte that is different, repeating a short pattern | the matcher, the copy of matches with a short offset |
 | big endian | in the high bits | reading a bitstream that has its [most significant bit first](#ch-compression--msb): the next bit is always the top one | the bit readers for sequences and literals |
 
-Some small numbers in the header are little endian too, the count of the literals and the sizes of the
-streams. There it is only a convention.
+The header is little endian too, with the number of literals and the sizes of the streams. There it is only
+a convention.
 
 ### Turning a bitstream around {#ch-compat--reverse}
 
