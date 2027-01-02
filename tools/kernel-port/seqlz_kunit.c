@@ -521,9 +521,11 @@ static void seqlz_test_codes(struct kunit *test)
 	struct maker *m = get_maker(test);
 	u32 *want = kunit_kcalloc(test, SEQLZ_TOKEN_SYMBOLS + 1, sizeof(u32),
 				  GFP_KERNEL);
+	u16 *want_lit = kunit_kcalloc(test, 256, sizeof(u16), GFP_KERNEL);
 	unsigned int k, s;
 
 	KUNIT_ASSERT_NOT_NULL(test, want);
+	KUNIT_ASSERT_NOT_NULL(test, want_lit);
 	/* code | length << ENC_LEN_AT, the escape's for one without */
 	for (s = 0; s <= SEQLZ_TOKEN_SYMBOLS; s++) {
 		unsigned int code = m->tok.code[s], len = m->tok.len[s];
@@ -542,12 +544,13 @@ static void seqlz_test_codes(struct kunit *test)
 		want[s] = m->val.code[s] | m->val.len[s] << ENC_LEN_AT;
 	KUNIT_EXPECT_MEMEQ(test, seqlz_tables.enc.value, want,
 			   sizeof(seqlz_tables.enc.value));
-	/* length | code << 8 */
+	/* length | code << LIT_CODE_AT */
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		canonical(&m->lit, seqlz_default_lengths.lit[k], 256);
 		for (s = 0; s < 256; s++)
-			want[s] = m->lit.len[s] | m->lit.code[s] << 8;
-		KUNIT_EXPECT_MEMEQ_MSG(test, seqlz_tables.lit[k].enc, want,
+			want_lit[s] = m->lit.len[s] |
+				      m->lit.code[s] << LIT_CODE_AT;
+		KUNIT_EXPECT_MEMEQ_MSG(test, seqlz_tables.lit[k].enc, want_lit,
 				       sizeof(seqlz_tables.lit[k].enc),
 				       "literal table %u", k);
 	}

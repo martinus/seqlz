@@ -12,47 +12,50 @@
 #include "seqlz_internal.h"
 
 /*
- * Appends one literal's code to a stream's accumulator. The enc[] entry has the
- * code's length in its low bits and the code from bit 8 on, see build_lit(). A
- * stream's entries are also summed into bits, on top of the bits left from
- * before the last flush: the low byte of the sum is the bits in the
- * accumulator that are not written yet, at most 7 + LIT_FLUSH_RUN * 10, which
- * fits. What the codes add above the low byte is never read.
+ * The literals of a stream between two flushes: their codes, of up to
+ * SEQLZ_LIT_BITS bits, and the 7 bits a flush can leave fit the accumulator,
+ * and their number fits the length of an enc[] entry, see lit_put().
  */
-static __always_inline u64 lit_put(u64 acc, unsigned int *bits, const u32 *enc,
+#define LIT_FLUSH_RUN 5U
+#define LIT_MAX_PENDING (7U + LIT_FLUSH_RUN * SEQLZ_LIT_BITS)
+static_assert(LIT_MAX_PENDING <= 64U, "a run of codes fits the accumulator");
+static_assert(LIT_MAX_PENDING <= LIT_LEN_MASK,
+	      "the number of its bits fits an entry's length");
+
+/*
+ * Appends one literal's code to a stream's accumulator. The enc[] entry has the
+ * code's length in its low bits and the code from bit LIT_CODE_AT on. A
+ * stream's entries are also summed into bits, on top of the bits left from
+ * before the last flush: the sum's LIT_LEN_MASK bits are the number of bits in
+ * the accumulator that are not written yet. What the codes add above them is
+ * never read.
+ */
+static __always_inline u64 lit_put(u64 acc, unsigned int *bits, const u16 *enc,
 				   u8 b)
 {
 	u32 e = enc[b];
 
-	acc = acc << (e & 63U) | e >> 8;
+	acc = acc << (e & LIT_LEN_MASK) | e >> LIT_CODE_AT;
 	*bits += e;
 	return acc;
 }
 
 /*
  * Writes the whole bytes of a stream's accumulator and returns p moved on by
- * them, as enc_flush() does for the sequences. The low byte of bits is the
- * bits not written yet, see lit_put(); the at most 7 of them that stay are
- * what bits is afterwards. 8 bytes at once, a stream's slot has room for them,
- * see LIT_SLOT.
+ * them, as enc_flush() does for the sequences. bits has the number of bits
+ * not written yet, see lit_put(); the at most 7 of them that stay are what bits
+ * is afterwards. 8 bytes at once, a stream's slot has room for them, see
+ * LIT_SLOT.
  */
 static __always_inline u8 *lit_flush(u8 *p, u64 acc, unsigned int *bits)
 {
-	unsigned int n = *bits & 255U;
+	unsigned int n = *bits & LIT_LEN_MASK;
 
 	put_unaligned_be64(acc << ((64U - n) & 63U), p);
 	p += n >> 3;
 	*bits = n & 7U;
 	return p;
 }
-
-/*
- * The literals of a stream between two flushes: their codes, of up to
- * SEQLZ_LIT_BITS bits, and the 7 bits a flush can leave fit the accumulator.
- */
-#define LIT_FLUSH_RUN 5U
-static_assert(7U + LIT_FLUSH_RUN * SEQLZ_LIT_BITS <= 64U,
-	      "a run of codes fits the accumulator");
 
 /*
  * Writes the n_literals literals into the 8 streams, in slots that start at
@@ -64,7 +67,7 @@ static_assert(7U + LIT_FLUSH_RUN * SEQLZ_LIT_BITS <= 64U,
  * noinline: where the compiler knows enc's address as a constant plus a table's
  * number, clang adds the two again for every literal.
  */
-static noinline void lit_streams(const u32 *enc, const u8 *literals,
+static noinline void lit_streams(const u16 *enc, const u8 *literals,
 				 unsigned int n_literals, u8 *const *q,
 				 unsigned int *sizes)
 {

@@ -180,7 +180,7 @@ Every limit next to the score is one of the kinds of §1:
 | C6, a safe and bounded decoder | hard limit | an unsafe decoder is not a trade-off |
 | recompression | cost | the weight `b` prices it like any other design. It was measured and is not on the hull, see above; there is no rule against it of its own |
 | `r = 0.73` | a weight of the score | 7.1 days of one phone in daily use; a desktop had 0.34; every result states it |
-| the global tables, 50 992 B once per kernel (§3.3) | reported | the code and tables of `lz4` and `zstd` are not counted either; counting them would need every codec's size in the kernel |
+| the global tables, 43 656 B once per kernel (§3.3) | reported | the code and tables of `lz4` and `zstd` are not counted either; counting them would need every codec's size in the kernel |
 
 ---
 
@@ -411,7 +411,7 @@ cache:
 32 768 B, with 16 KiB pages. `lzo-rle` asks
 `kzalloc()` for 16 384 B.
 
-The tables are global, not per CPU: 47 840 B of `.rodata`, printed as C when the
+The tables are global, not per CPU: 43 656 B of `.rodata`, printed as C when the
 kernel is built (#153). `SEQLZ` is built in even with `ZRAM=m`, because the bool `ZRAM_BACKEND_SEQLZ`
 selects it, as `ZRAM_BACKEND_LZ4` selects `LZ4_COMPRESS`. Both are for the cover letter.
 

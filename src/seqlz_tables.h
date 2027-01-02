@@ -91,9 +91,18 @@ static inline u32 token_entry(unsigned int s, unsigned int n)
 	       (u32)(ll == SEQLZ_LL_CAP || ml == SEQLZ_ML_CAP) << TOK_VALUE_AT;
 }
 
+/*
+ * A literal's entry in enc[]: the code above its length, which has more bits
+ * than it needs, as lit_put() adds lengths up in them.
+ */
+#define LIT_CODE_AT 6U
+#define LIT_LEN_MASK ((1U << LIT_CODE_AT) - 1U)
+static_assert(LIT_CODE_AT + SEQLZ_LIT_BITS <= 16U,
+	      "a literal's code and its length fit enc[]'s u16");
+
 struct lit_table {
 	u16 decode[1U << SEQLZ_LIT_BITS]; /* code length | byte << 8 */
-	u32 enc[256]; /* code length | code << 8, see lit_put() */
+	u16 enc[256]; /* code length | code << LIT_CODE_AT, see lit_put() */
 };
 
 struct seqlz_tables {

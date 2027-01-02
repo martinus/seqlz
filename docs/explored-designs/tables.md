@@ -553,7 +553,7 @@ one multiply).
 
 ## Two token tables, each token names the table of the next: the swap cost 1.2% to 1.7% lower on the PC's pages, about the same on the Mi 9T, 16 KiB more tables, not kept
 
-Status: not kept, 2027-01-02. Now: current.
+Status: not kept, 2027-01-02. Now: current; its `enc[]` in 2 bytes is in the codec.
 
 *The deltas cost the PC's pages about 0.6% of the swap cost. Can a second token table get that back? What comes after a token depends on where the sequence ends: data has fields of 8 bytes, so a match that ends at a multiple of 8 is followed by
 other tokens. Two tables of 11 bits store 1.0% to 1.2% less on a PC's pages and 0.5% less on a phone's. In the VM the swap cost is 1.2% and 1.7% lower on two PC sets and 0.3% and 0.6% on two phone sets. On the Mi 9T it is the same within
@@ -601,7 +601,7 @@ The cold reads are noisy, two builds of `main` are up to 7% apart there. So a ga
 
 **Codes of 10 bits**, which keep the decoder's table at 8 KiB: a read of a page in the cache takes 5% to 6% more in userspace, as more tokens need the escape (14 instead of 10 per page on p3), and the bytes saved are fewer. In the VM the swap cost is higher on phone pages.
 
-**Size.** The tables grow from 47 840 to 68 324 bytes. With the literals' `enc[]` in 2 bytes per entry instead of 4 it is 64 228, below the limit of 64 KiB, with the same speed in the VM. That alone would save 4 KiB in today's codec, too.
+**Size.** The tables grow from 47 840 to 68 324 bytes. With the literals' `enc[]` in 2 bytes per entry instead of 4 it is 64 228, below the limit of 64 KiB, with the same speed in the VM. That alone is in the codec now ([entry](#the-encoders-literal-tables-with-2-bytes-per-entry-4-kib-less-tables-no-measurable-change-of-the-speed-kept)).
 
 Not measured: clang in the VM; the phone on a PC's pages; the literal tables trained again together with it.
 
@@ -633,3 +633,42 @@ of the second half are for the test. Added to `train-mix-1012`, all of them or a
 | Firefox | 879.1 | +0.09% | +0.21% | +0.06% |
 
 Not measured: times, as the tables' sizes stay the same; text other than English and C; program files; a server's pages.
+
+## The encoder's literal tables with 2 bytes per entry: 4 KiB less tables, no measurable change of the speed, kept
+
+Status: kept, 2027-01-02. Now: current.
+
+*The encoder has a code and a length for each of the 256 literals, 8 times, in 4 bytes each. Is there a cheaper layout? Yes, 2 bytes are enough: 10 bits of code and 6 bits of length. The tables shrink from 47 752 to 43 656 bytes, the
+compressed blocks stay the same. It costs about 120 instructions more per page on x86-64, but neither the VM nor the Mi 9T shows a difference above the noise. Kept for the 4 KiB and not for the swap cost, which does not count the tables and did not get better: a kernel with zram carries the tables also where nobody uses it.* Code: `lit_put()` and `lit_flush()` in
+`src/seqlz_compress_literals.c`, `build_lit()` in `src/seqlz_codes.c`, `LIT_CODE_AT` in `src/seqlz_tables.h`.
+
+**How it works.** The encoder adds the entries of a stream up, and the low bits of the sum are the number of bits waiting to be written. At most 57 wait, so 6 bits are enough for the sum, and the code begins at bit 6 instead of 8. The code of 10 bits just fits above it.
+
+**In the VM**, `MODE=swap`, Linux 4405c18c95d2, gcc 16.2.1, Ryzen 9 7950X at 3.6 GHz, 20 000 pages per set, 3 boots. The swap cost with `lz4` = 100. Each of the two sources was built twice:
+
+| set | 4 bytes | 4 bytes, second build | 2 bytes | 2 bytes, second build |
+| --- | ---: | ---: | ---: | ---: |
+| p3 | 50.54 | 50.50 | 50.62 | 50.43 |
+| phone-mi9t-2026-10-04 | 49.78 | 49.85 | 49.96 | 49.93 |
+| zram0 | 51.15 | 51.27 | 51.41 | 51.22 |
+| zram0-2026-09-24 | 53.96 | 53.78 | 54.06 | 53.92 |
+| geometric mean | 51.33 | 51.33 | 51.49 | 51.35 |
+
+Writes take 0.1% to 0.3% longer with the one build of the 2 bytes, and -0.2% to 0.0% with the other.
+
+**On the Mi 9T**, zram in its own Linux 4.14, `BUS=1`, 6 rounds, mean µs per page:
+
+| | 4 bytes | 4 bytes, second build | 2 bytes |
+| --- | ---: | ---: | ---: |
+| p3, A55 write | 31.19 | 31.26 | 31.20 |
+| p3, A55 cold read | 33.02 | 33.45 | 33.53 |
+| p3, A76 write | 10.89 | 10.91 | 10.89 |
+| p3, A76 cold read | 8.07 | 7.96 | 8.33 |
+| phone-mi9t-2026-10-04, A55 write | 29.26 | 29.31 | 29.28 |
+| phone-mi9t-2026-10-04, A55 cold read | 33.61 | 32.70 | 32.81 |
+| phone-mi9t-2026-10-04, A76 write | 10.36 | 10.41 | 10.45 |
+| phone-mi9t-2026-10-04, A76 cold read | 8.29 | 7.89 | 8.06 |
+
+The decoder is the same code, so the differences of the reads are noise only. The largest difference of a write is the A76 on the second set, 0.4% to 0.9% slower.
+
+Not measured: clang in the VM; whether the 4 KiB help a CPU with a smaller cache than these. Not tried: a rotate instead of the shift by `64 - n` in the flushes inside the loop. By a count on paper it saves 1 to 2 instructions per flush, which is about what the change costs.
