@@ -310,6 +310,13 @@ There is a large gap between them: `zstd` needs about 30% less memory than `lz4`
 three times. seqlz is aimed at this gap. [Chapter 2](#ch-compression--formats) compares how `lz4`,
 `zstd` and seqlz write down the same page.
 
+But how can a slower codec make a program faster? zram takes its room from the same RAM as the programs. When the
+compressed pages are smaller, more pages can stay as they are, and fewer have to be brought back:
+
+@anim room wide A model, not a measurement: two machines with the same RAM do the same work. The sizes and times of a page in zram are those measured on a Ryzen 9 7950X, 2nd January 2027 ([the run](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)). The programs and their order are made up.
+
+This works only while memory is short. When everything has enough room, nothing is swapped, and the codec makes no difference.
+
 ## The score: what is a microsecond worth? {#ch-zram--score}
 
 If one codec is smaller and another one is faster, which is better? That depends on who asks. A phone that is

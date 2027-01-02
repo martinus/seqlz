@@ -1,0 +1,11 @@
+/* two machines with the same RAM, anim/room.js */
+.an-stage .rm-free { fill: var(--paper); stroke: var(--rule); }
+.an-stage .rm-page { fill: var(--sheet); stroke: var(--muted); stroke-width: 0.6; }
+.an-stage .rm-hit { fill: var(--accent); fill-opacity: 0.45; stroke: var(--accent); }
+.an-stage .rm-in { fill: var(--accent); stroke: var(--accent); }
+.an-stage .rm-pool { fill: var(--mark); fill-opacity: 0.3; stroke: var(--mark); stroke-width: 0.6; }
+.an-stage .rm-cut { stroke: var(--mark); stroke-width: 0.8; }
+.an-stage .rm-bar { fill: var(--mark); }
+.an-stage svg text.rm-title, .an-stage svg text.rm-num { font-weight: 600; }
+.an-stage svg text.rm-muted { fill: var(--muted); }
+.an-stage svg text.rm-on { fill: var(--paper); font-weight: 600; }
