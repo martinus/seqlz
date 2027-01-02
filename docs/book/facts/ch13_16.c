@@ -13,34 +13,29 @@
 #include "seqlz_compress_literals.c"
 
 static int ch14_on;
-static unsigned int ch14_seq(unsigned int d,
-                             unsigned int nl,
-                             unsigned int tok,
-                             unsigned int off,
-                             unsigned int skip,
-                             int past_d,
-                             int past_lit,
-                             int past_in);
+static unsigned int ch14_seq(
+    unsigned int d, unsigned int nl, unsigned int tok, unsigned int off, int checked, int room_d, int room_lit, int past_in);
 static void ch14_slow(void);
 
 /*
  * TOK_ML() is used once in seqlz_decompress.c, right before the fast path's condition: the
- * sequence's numbers are there. SEQLZ_LL_CAP is used once there, the first line of the slow path.
+ * sequence's numbers are there. SEQLZ_LL_CAP is in the first line of the slow path. decode_block()
+ * uses it nowhere else, so the function's name tells that use from those of fast_room().
  */
 #undef TOK_ML
-#define TOK_ML(e)                                      \
-    (ch14_on ? ch14_seq((unsigned int)(d - (u8*)dst),  \
-                        nl,                            \
-                        (e),                           \
-                        off,                           \
-                        skip,                          \
-                        d > d_fast,                    \
-                        (unsigned long)lit > lit_fast, \
-                        (unsigned long)br.p > in_fast) \
-             : 0U,                                     \
+#define TOK_ML(e)                                                                 \
+    (ch14_on ? ch14_seq((unsigned int)(d - (u8*)dst),                             \
+                        nl,                                                       \
+                        (e),                                                      \
+                        (unsigned int)off,                                        \
+                        room_for_next,                                            \
+                        fast_room((unsigned long)(d - (u8*)dst), 0, lit_fast, 1), \
+                        fast_room(0, (unsigned long)lit, lit_fast, 1),            \
+                        (unsigned long)br.p > in_fast)                            \
+             : 0U,                                                                \
      ((e) >> TOK_ML_AT) & 63U)
 #undef SEQLZ_LL_CAP
-#define SEQLZ_LL_CAP (ch14_on ? ch14_slow() : (void)0, (1U << SEQLZ_LL_BITS) - 1U)
+#define SEQLZ_LL_CAP (ch14_on && !strcmp(__func__, "decode_block") ? ch14_slow() : (void)0, (1U << SEQLZ_LL_BITS) - 1U)
 
 /*
  * The static_assert of the fast path's room uses SEQLZ_LL_CAP too, which is not a constant here: off
@@ -52,6 +47,9 @@ static void ch14_slow(void);
 #include "seqlz_decompress.c"
 #pragma pop_macro("static_assert")
 #include "seqlz_decompress_literals.c"
+
+/* after seqlz_compress_literals.c, whose functions it calls */
+#include "sample.h"
 
 /* a key made with printf's format */
 static inline const char* key(const char* fmt, ...) {
@@ -104,15 +102,15 @@ static inline void klist(const char* k, const unsigned int* v, unsigned int n, i
 }
 
 /* the literal table chapter 16's page is coded with, checked where the encoder picks it */
-#define CH16_SET 3U
+#define CH16_SET 0U
 
 /* ---- chapter 14's constants */
 
 static void ch14_constants(void) {
-    const struct seqlz_tables* t = fact_tables();
+    const struct seqlz_tables* t = &seqlz_tables;
     unsigned int s, coded = 0, off, len, max_byte = 0, min_step = 8, min_step_off = 0, max_value = 0;
 
-    fact_num("ch13.k.rounds", SEQLZ_LIT_ROUNDS);
+    fact_num("ch13.k.rounds", LIT_ROUNDS);
     fact_num("ch13.k.streams", SEQLZ_LIT_STREAMS);
     fact_num("ch13.k.lit_bits", SEQLZ_LIT_BITS);
     fact_num("ch14.need", SEQLZ_TOKEN_BITS + SEQLZ_BLOCK_BITS);
@@ -130,9 +128,15 @@ static void ch14_constants(void) {
     fact_num("ch14.room.input", FAST_IN_ROOM);
     fact_num("ch14.fast_nl", SEQLZ_LL_CAP - 1);
     fact_num("ch14.fast_len", SEQLZ_ML_CAP - 1 + 4);
-    fact_num("ch14.pf.token", sizeof(t->token.decode) / L1_CACHE_BYTES + 1);
-    fact_num("ch14.pf.len", sizeof(t->ll.decode) / L1_CACHE_BYTES + 1);
-    fact_num("ch14.token_bytes", sizeof(t->token.decode));
+    fact_num("ch14.fast_seq_max", FAST_SEQ_MAX);
+    /* the last place in the block where one sequence has room, and where two have */
+    fact_num("ch14.room.one", SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM);
+    fact_num("ch14.room.two", SEQLZ_BLOCK_SIZE - FAST_BLOCK_ROOM - FAST_SEQ_MAX);
+    fact_num("ch14.esc_bits", SEQLZ_ESCAPE_BITS + SEQLZ_BLOCK_BITS);
+    fact_num("ch14.esc_left", 56 - (SEQLZ_ESCAPE_BITS + SEQLZ_BLOCK_BITS));
+    /* the prefetches of the sequences' tables */
+    fact_num("ch14.pf.decode", sizeof(t->decode) / L1_CACHE_BYTES + 1);
+    fact_num("ch14.token_bytes", sizeof(t->decode.token));
     for (s = 0; s < SEQLZ_TOKEN_SYMBOLS; s++)
         coded += seqlz_default_lengths.token[s] != 0;
     fact_num("ch14.tokens_coded", coded);
@@ -174,10 +178,9 @@ static void ch14_constants(void) {
     fact_num("ch14.cmf.step4", repeat_step[4]);
     fact_num("ch14.cmf.five_stores_8", 4 * 8 + 8);
 
-    /* the largest length value the ml table can give */
-    for (s = 0; s < (1U << SEQLZ_MAX_BITS); s++) {
-        u32 e = t->ml.decode[s];
-        unsigned int v = ((e >> 8) & 0xffffU) + (1U << ((e >> 4) & 15U)) - 1U;
+    /* the largest length value the table can give */
+    for (s = 0; s < (1U << SEQLZ_VALUE_BITS); s++) {
+        unsigned int e = t->decode.value[s], v = 2 * (1U << ((e >> 4) & 15U)) - 1U + (e >> 8) - 1U;
 
         if (v > max_value)
             max_value = v;
@@ -188,30 +191,24 @@ static void ch14_constants(void) {
 }
 
 static struct ch14_rec {
-    unsigned int d, nl, len, off, skip, value_ll, value_ml, past_d, past_lit, past_in, slow;
+    unsigned int d, nl, len, off, checked, value_ll, value_ml, room_d, room_lit, past_in, slow;
 } ch14_recs[SEQLZ_MAX_SEQUENCES];
 static unsigned int ch14_n;
 
-static unsigned int ch14_seq(unsigned int d,
-                             unsigned int nl,
-                             unsigned int tok,
-                             unsigned int off,
-                             unsigned int skip,
-                             int past_d,
-                             int past_lit,
-                             int past_in) {
+static unsigned int ch14_seq(
+    unsigned int d, unsigned int nl, unsigned int tok, unsigned int off, int checked, int room_d, int room_lit, int past_in) {
     struct ch14_rec* r = &ch14_recs[ch14_n++];
 
     r->d = d;
     r->nl = nl;
     r->len = ((tok) >> TOK_ML_AT) & 63U;
     r->off = off;
-    r->skip = skip;
+    r->checked = (unsigned int)checked;
     r->value_ll = nl == 15;
     r->value_ml = r->len == SEQLZ_ML_CAP + 4;
-    r->past_d = past_d;
-    r->past_lit = past_lit;
-    r->past_in = past_in;
+    r->room_d = (unsigned int)room_d;
+    r->room_lit = (unsigned int)room_lit;
+    r->past_in = (unsigned int)past_in;
     r->slow = 0;
     return 0;
 }
@@ -223,35 +220,37 @@ static void ch14_slow(void) {
 /* ---- chapter 13: the literal streams of chapter 11's page */
 
 static void ch13(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS],
-        mine[SEQLZ_SCRATCH];
-    const struct seqlz_tables* t = fact_tables();
-    unsigned int n = fact_compress((letters_page(page), page), src, 1), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
+    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], mine[SEQLZ_MEM_DECOMPRESS];
+    static u64 wrkmem[SEQLZ_MEM_DECOMPRESS / 8];
+    u8* const scratch = (u8*)wrkmem;
+    const struct seqlz_tables* t = &seqlz_tables;
+    unsigned int n = fact_compress((letters_page(page), page), src), n_lit, width, sz[8], i, j, k, rest, steps, r, ks[64],
                  nk = 0, starts[8], round0_bits = 0, last7 = 0;
     const u8 *start[8], *ip[8], *q, *end = src + n, *last = end - LIT_REFILL_ROOM;
     u64 b[8], b_codes = 0;
     unsigned int total;
     const u16* lt;
-    u8 h[SEQLZ_SIZE_BITS_MAX + 4U] = {0};
+    u8 h[SEQLZ_SIZE_BITS + 4U] = {0};
 
     n_lit = get_unaligned_le16(src);
     if (!(n_lit & SEQLZ_LIT_CODED))
         die("letters: not coded");
     n_lit &= SEQLZ_LIT_CODED - 1U;
-    width = SEQLZ_SIZE_BITS_MIN + ((src[2] >> SEQLZ_LIT_WIDTH_AT) & 7U);
+    width = seqlz_size_bits(n_lit);
     q = src + SEQLZ_LIT_HEADER(width);
     lt = t->lit[src[2] & 7U].decode;
     fact_num("ch13.set", src[2] & 7U);
     fact_num("ch13.width", width);
     fact_num("ch13.mask", (1U << width) - 1U);
     fact_hex("ch13.size_hex", src + SEQLZ_LIT_HEADER(0), width);
-    total = lit_stream_sizes(src + SEQLZ_LIT_HEADER(0), width, sz);
-    start[0] = q;
-    for (k = 1; k < 8; k++)
-        start[k] = start[k - 1] + sz[k - 1];
     memcpy(h, src + SEQLZ_LIT_HEADER(0), width);
+    for (k = 0, total = 0; k < 8; k++) {
+        sz[k] = get_unaligned_le32(h + k * width / 8U) >> (k * width % 8U) & ((1U << width) - 1U);
+        start[k] = q + total;
+        total += sz[k];
+    }
     for (k = 0; k < 8; k++) {
-        unsigned int at = k * width / 8U, sh = k * width % 8U, le = get_unaligned_le32(h + at);
+        unsigned int at = k * width / 8U, sh = k * width % 8U, le = get_unaligned_le32(src + SEQLZ_LIT_HEADER(at));
 
         fact_num(key("ch13.sz.%u.bit", k), k * width);
         fact_num(key("ch13.sz.%u.byte", k), at);
@@ -259,17 +258,21 @@ static void ch13(void) {
         kstr(key("ch13.sz.%u.le", k), "0x%08x", le);
         kstr(key("ch13.sz.%u.le_short", k), "0x%x", le);
         fact_num(key("ch13.sz.%u.size", k), sz[k]);
-        /* the zeros at the top of a load are h's when it reaches past the size bytes */
+        /* whether a load reaches past the size bytes, into stream 0: the decoder masks those bits */
         fact_num(key("ch13.sz.%u.past", k), at + 4 > width);
-        if ((le >> sh & ((1U << width) - 1U)) != sz[k])
-            die("ch13: a size");
         starts[k] = (unsigned int)(start[k] - src);
     }
     kstr("ch13.sz.0.low", "0x%02x", h[0]);
     klist("ch13.starts", starts, 8, 1);
     fact_num("ch13.total", total);
-    fact_num("ch13.max_load_byte", 7 * SEQLZ_SIZE_BITS_MAX / 8);
-    fact_num("ch13.max_load_bit", 7 * SEQLZ_SIZE_BITS_MAX);
+    fact_num("ch13.max_load_byte", 7 * SEQLZ_SIZE_BITS / 8);
+    fact_num("ch13.max_load_bit", 7 * SEQLZ_SIZE_BITS);
+
+    /* how many full rounds seqlz_decode_literals() does without a check, and the literals of those it can */
+    fact_num("ch13.refill_max", LIT_REFILL_MAX);
+    fact_num("ch13.unchecked_room", start[7] <= last ? (unsigned int)(last - start[7]) / LIT_REFILL_MAX + 1U : 0);
+    fact_num("ch13.unchecked",
+             start[7] <= last ? min((unsigned int)(last - start[7]) / LIT_REFILL_MAX + 1U, n_lit / LIT_ROUND) : 0);
 
     /* seqlz_decode_literals(), its steps as they are, with the record of stream 0's first two refills */
     for (i = 0; i < 8; i++) {
@@ -378,7 +381,7 @@ static void ch13(void) {
     for (i = 0; i < 8; i++)
         b[i] = lit_decode(&mine[k + i], b[i], lt, (0U - (r > i)) & 63U);
     for (i = 0; i < 8; i++)
-        if (!lit_stream_ends(start[i], sz[i], ip[i], b[i]))
+        if (!lit_stream_ends(start[i] + sz[i], ip[i], b[i]))
             die("ch13: a stream does not end");
 
     /* the same as the real decoder, which then writes zeros behind the literals */
@@ -485,19 +488,19 @@ static void ch13(void) {
 
 /* one of the three tokens of the offset table */
 static void ch14_token(const char* name, unsigned int s, unsigned int off) {
-    const struct seqlz_tables* t = fact_tables();
-    unsigned int cls = s / 512, raw_bits = SEQLZ_RAW_BITS(cls), te = t->token.enc[s], n = te >> TOK_ENC_LEN_AT;
+    const struct seqlz_tables* t = &seqlz_tables;
+    unsigned int cls = s / 512, raw_bits = SEQLZ_RAW_BITS(cls), te = t->enc.token[s], n = te >> ENC_LEN_AT;
     unsigned int ob = cls ? off >> SEQLZ_OFF_SHIFT(cls) : 0, raw, back;
     u32 e;
     u64 bits;
 
-    if (!te)
+    if (!seqlz_default_lengths.token[s])
         die("ch14: a token of the table has no code");
-    e = t->token.decode[(te & TOK_ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n)];
+    e = t->decode.token[(te & ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n)];
     if (e != token_entry(s, n))
         die("ch14: a token's entry");
     /* the code, the offset bits, then 0101... */
-    bits = (u64)(te & TOK_ENC_CODE_MASK) << (64 - n);
+    bits = (u64)(te & ENC_CODE_MASK) << (64 - n);
     if (raw_bits)
         bits |= (u64)ob << (64 - n - raw_bits);
     bits |= 0x5555555555555555ULL >> (n + raw_bits);
@@ -510,7 +513,7 @@ static void ch14_token(const char* name, unsigned int s, unsigned int off) {
     fact_num(key("ch14.tk.%s.ml", name), s / 16 % 32 + 4);
     fact_num(key("ch14.tk.%s.cls", name), cls);
     fact_num(key("ch14.tk.%s.off", name), off);
-    fact_str(key("ch14.tk.%s.code", name), binary(te & TOK_ENC_CODE_MASK, n));
+    fact_str(key("ch14.tk.%s.code", name), binary(te & ENC_CODE_MASK, n));
     fact_num(key("ch14.tk.%s.n", name), n);
     fact_str(key("ch14.tk.%s.ob", name), binary(ob, raw_bits));
     fact_num(key("ch14.tk.%s.raw_bits", name), raw_bits);
@@ -527,13 +530,14 @@ static void ch14_token(const char* name, unsigned int s, unsigned int off) {
     kstr(key("ch14.tk.%s.raw32", name), "0x%08x", (unsigned int)((bits << TOK_N(e)) >> back));
     fact_num(key("ch14.tk.%s.index", name), (unsigned int)(bits >> (64 - SEQLZ_TOKEN_BITS)));
     fact_num(key("ch14.tk.%s.fill", name), 1U << (SEQLZ_TOKEN_BITS - n));
-    fact_num(key("ch14.tk.%s.idx_lo", name), (te & TOK_ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n));
-    fact_num(key("ch14.tk.%s.idx_hi", name), (((te & TOK_ENC_CODE_MASK) + 1) << (SEQLZ_TOKEN_BITS - n)) - 1);
+    fact_num(key("ch14.tk.%s.idx_lo", name), (te & ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n));
+    fact_num(key("ch14.tk.%s.idx_hi", name), (((te & ENC_CODE_MASK) + 1) << (SEQLZ_TOKEN_BITS - n)) - 1);
 }
 
 static void ch14(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
-    const struct seqlz_tables* t = fact_tables();
+    static u8 page[SEQLZ_BLOCK_SIZE], src[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE];
+    static u64 scratch[SEQLZ_MEM_DECOMPRESS / 8];
+    const struct seqlz_tables* t = &seqlz_tables;
     unsigned int n, s, i, fast = 0, slow = 0;
     u32 e;
 
@@ -562,7 +566,7 @@ static void ch14(void) {
         u32 ve;
 
         ab_page(page);
-        n = fact_compress(page, src, 0);
+        n = raw_block(page, src);
         br = (struct seqlz_bit_reader){.p = src + 2 + 2, .end = src + n};
         if (get_unaligned_le16(src) != 2)
             die("ch14: ab has not 2 literals");
@@ -573,13 +577,13 @@ static void ch14(void) {
         fact_num("ch14.ab.count", br.count);
         fact_num("ch14.ab.loads", (unsigned int)(br.p - (src + 4)));
         idx = (unsigned int)(br.bits >> (64 - SEQLZ_TOKEN_BITS));
-        e = t->token.decode[idx];
+        e = t->decode.token[idx];
         fact_str("ch14.ab.idx_bin", binary(idx, SEQLZ_TOKEN_BITS));
         fact_num("ch14.ab.idx", idx);
         kstr("ch14.ab.entry", "0x%08x", e);
         fact_num("ch14.ab.escaped", e >> TOK_ESCAPE_AT);
         if (e >> TOK_ESCAPE_AT) {
-            /* the escape, as lines 605 to 617 take it: drop its code, refill, the token in 12 bits */
+            /* the escape, as the loop takes it: drop its code, refill, the token in 12 bits */
             fact_num("ch14.ab.esc_n", TOK_DROP(e));
             seqlz_br_drop(&br, TOK_DROP(e));
             fact_num("ch14.ab.esc_count", br.count);
@@ -614,12 +618,12 @@ static void ch14(void) {
         fact_num("ch14.ab.count2", br.count);
         fact_num("ch14.ab.readable", n - 2);
         seqlz_br_refill(&br);
-        ve = t->ml.decode[br.bits >> (64U - SEQLZ_MAX_BITS)];
+        ve = t->decode.value[br.bits >> (64U - SEQLZ_VALUE_BITS)];
         vn = ve & 15U;
         vx = (ve >> 4) & 15U;
-        vbase = (ve >> 8) & 0xffffU;
+        vbase = (1U << vx) + (ve >> 8) - 1U;
         fact_str("ch14.ab.vcode", binary(br.bits >> (64 - vn), vn));
-        v = seqlz_br_value(&br, &t->ml);
+        v = seqlz_br_value(&br);
         fact_num("ch14.ab.vsym", seqlz_len_symbol(v, &i));
         fact_num("ch14.ab.vx", vx);
         fact_num("ch14.ab.vextra", v - vbase);
@@ -637,7 +641,7 @@ static void ch14(void) {
 
     /* chapter 16's page, decoded with the sequence loop recording */
     slab_page(page);
-    n = fact_compress(page, src, 1);
+    n = fact_compress(page, src);
     ch14_n = 0;
     ch14_on = 1;
     s = (unsigned int)seqlz_decompress(src, n, out, scratch);
@@ -647,7 +651,7 @@ static void ch14(void) {
     for (i = 0; i < ch14_n; i++) {
         const struct ch14_rec* r = &ch14_recs[i];
         /* the fast path's condition, as a check that the hooks saw the paths the loop took */
-        unsigned int cond = !(r->value_ll || r->value_ml) && !r->past_d && !r->past_lit && !r->past_in;
+        unsigned int cond = !(r->value_ll || r->value_ml) && (r->checked || (r->room_d && r->room_lit && !r->past_in));
 
         if (cond == r->slow)
             die("ch14: the recorded path is not the fast path's condition");
@@ -685,12 +689,12 @@ static void ch14(void) {
                 why = "a match length value follows";
             else if (r->slow && r->past_in)
                 why = "br.p is past in_fast: fewer than 8 bytes of input left";
-            else if (r->slow && r->past_d)
-                why = "d is past d_fast: fewer than 64 bytes of the page left";
+            else if (r->slow && !r->room_d)
+                why = "fewer than 64 bytes of the page left";
             else if (r->slow)
                 why = "lit is past lit_fast";
             else
-                why = r->skip ? "skip=1: no refill" : "skip=0: refill";
+                why = r->checked ? "room_for_next: no check, no refill" : "checks the room, refill";
             snprintf(line,
                      sizeof line,
                      "%s d=%-4u nl=%-2u len=%-2u off=%-5u %s",
@@ -706,7 +710,7 @@ static void ch14(void) {
         {
             static struct seqlz_state st;
             static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-            unsigned int ns = seqlz_find(&st, page, seq, 2), left = seq[ns - 1].literals;
+            unsigned int ns = seqlz_find(&st, page, seq), left = seq[ns - 1].literals;
             char end[32];
 
             if (seq[ns - 1].match || ns != ch14_n + 1)
@@ -775,13 +779,6 @@ static double zs_cost(unsigned int len) {
     return (double)(zs_class(len)->pages * 4096) / zs_class(len)->objs;
 }
 
-/* the bits of a length value */
-static unsigned int value_bits(const struct value_table* vt, unsigned int v) {
-    unsigned int x, s = seqlz_len_symbol(v, &x);
-
-    return (vt->enc[s] >> 16 & 15) + x;
-}
-
 struct ch16_seq {
     unsigned int pos, ll, ml, off, cls, tok, clen, escaped, raw, vbits, bits;
 };
@@ -790,8 +787,8 @@ struct ch16_seq {
 static unsigned int ch16_seqs(const u8* page, struct ch16_seq* out) {
     static struct seqlz_state st;
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    const struct seqlz_tables* t = fact_tables();
-    unsigned int n = seqlz_find(&st, page, seq, 2), i, pos = 0, last = 1;
+    const struct seqlz_tables* t = &seqlz_tables;
+    unsigned int n = seqlz_find(&st, page, seq), i, pos = 0, last = 1;
 
     for (i = 0; i < n; i++) {
         struct ch16_seq* q = &out[i];
@@ -804,15 +801,16 @@ static unsigned int ch16_seqs(const u8* page, struct ch16_seq* out) {
         q->off = seq[i].offset;
         if (!q->ml)
             break;
-        q->cls = seqlz_off_class(q->off, last, &q->raw);
+        q->cls = seqlz_off_class(q->off, last);
+        q->raw = SEQLZ_RAW_BITS(q->cls);
         q->tok = seqlz_token(q->ll, q->ml, q->cls);
-        te = t->token.enc[q->tok];
+        te = t->enc.token[q->tok];
         q->escaped = !seqlz_default_lengths.token[q->tok];
-        q->clen = te >> TOK_ENC_LEN_AT;
+        q->clen = te >> ENC_LEN_AT;
         if (q->ll >= SEQLZ_LL_CAP)
-            q->vbits += value_bits(&t->ll, q->ll - SEQLZ_LL_CAP);
+            q->vbits += value_bits(q->ll - SEQLZ_LL_CAP);
         if (q->ml - 4 >= SEQLZ_ML_CAP)
-            q->vbits += value_bits(&t->ml, q->ml - 4 - SEQLZ_ML_CAP);
+            q->vbits += value_bits(q->ml - 4 - SEQLZ_ML_CAP);
         q->bits = q->clen + q->raw + q->vbits;
         pos += q->ll + q->ml;
         last = q->off;
@@ -820,30 +818,12 @@ static unsigned int ch16_seqs(const u8* page, struct ch16_seq* out) {
     return n;
 }
 
-/* the bits and bytes of the 8 streams of n literals with literal table k */
-static unsigned int stream_bits(const u8* lits, unsigned int n, unsigned int k, unsigned int* bytes, unsigned int* sizes) {
-    const struct seqlz_tables* t = fact_tables();
-    unsigned int j, m, bits = 0;
-
-    *bytes = 0;
-    for (j = 0; j < 8; j++) {
-        unsigned int sb = 0;
-
-        for (m = j; m < n; m += 8)
-            sb += t->lit[k].enc[lits[m]] & 255U;
-        bits += sb;
-        *bytes += (sb + 7) / 8;
-        if (sizes)
-            sizes[j] = (sb + 7) / 8;
-    }
-    return bits;
-}
-
 static void ch16(void) {
     static u8 page[SEQLZ_BLOCK_SIZE], raw[2 * SEQLZ_BLOCK_SIZE], coded[2 * SEQLZ_BLOCK_SIZE];
     static struct ch16_seq q[SEQLZ_MAX_SEQUENCES];
-    static const unsigned int show[] = {0, 1, 2, 5, 6, 7, 8, 11, 12, 13, 24, 98, 99, 177, 178, 179};
-    const struct seqlz_tables* t = fact_tables();
+    static u8 lits[SEQLZ_BLOCK_SIZE], refs[SEQLZ_BLOCK_SIZE];
+    struct sample price;
+    const struct seqlz_tables* t = &seqlz_tables;
     unsigned int n, i, k, n_raw, n_coded, n_lit, bits = 0, tok_bits = 0, off_bits = 0, v_bits = 0, matched = 0;
     unsigned int per_class[SEQLZ_OFF_CLASSES] = {0}, sizes[8], starts[8], best = ~0U, set = 0, bytes, w;
     unsigned int part_seqs[4] = {0}, part_lits[4] = {0}, part_bits[4] = {0}, text_end, c4_offs[16], n_c4 = 0;
@@ -854,6 +834,8 @@ static void ch16(void) {
 
     slab_page(page);
     n = ch16_seqs(page, q);
+    if (n != 128)
+        die("ch16: the page has another number of sequences than the chapter says");
     memcpy(pstart, part_start, sizeof pstart);
     for (text_end = SEQLZ_BLOCK_SIZE; text_end > 0 && !page[text_end - 1]; text_end--)
         ;
@@ -893,7 +875,7 @@ static void ch16(void) {
 
             for (lp = 0; lp < 3 && at >= pstart[lp + 1]; lp++)
                 ;
-            lit_part_bits[lp] += t->lit[CH16_SET].enc[page[at]] & 255U;
+            lit_part_bits[lp] += t->lit[CH16_SET].enc[page[at]] & 63U;
         }
         if (!q[i].ml)
             continue;
@@ -959,12 +941,11 @@ static void ch16(void) {
     kstr("ch16.lit0.text", "%.2f", (double)lit_part_bits[2] / part_lits[2]);
     kstr("ch16.lit0.records", "%.2f", (double)lit_part_bits[1] / part_lits[1]);
     for (i = 128, k = 1; i < 256; i++)
-        k &= (t->lit[CH16_SET].enc[i] & 255U) == 10;
+        k &= (t->lit[CH16_SET].enc[i] & 63U) == 10;
     fact_num("ch16.lit0.high_all10", k);
-    for (k = 0; k < sizeof show / sizeof show[0]; k++) {
-        const struct ch16_seq* s = &q[show[k]];
+    for (i = 0; i < n; i++) {
+        const struct ch16_seq* s = &q[i];
 
-        i = show[k];
         fact_num(key("ch16.s.%u.pos", i), s->pos);
         fact_num(key("ch16.s.%u.ll", i), s->ll);
         fact_num(key("ch16.s.%u.ml", i), s->ml);
@@ -982,43 +963,46 @@ static void ch16(void) {
     }
     fact_num("ch16.s.98_99_bits", q[98].bits + q[99].bits);
     fact_num("ch16.s.prev_off_7", q[6].off);
-    fact_num("ch16.s.177.cand", q[177].pos + q[177].ll + q[177].ml - 2);
+    /* the last match: the one before it ends 2 bytes after the position that it puts into the table */
+    fact_num("ch16.s.125.cand", q[125].pos + q[125].ll + q[125].ml - 2);
     {
-        /* sequence 178's length value */
-        unsigned int v = q[178].ml - 4 - SEQLZ_ML_CAP, x, sym = seqlz_len_symbol(v, &x);
+        /* sequence 126's length value */
+        unsigned int v = q[126].ml - 4 - SEQLZ_ML_CAP, x, sym = seqlz_len_symbol(v, &x);
 
-        fact_num("ch16.v178.value", v);
-        fact_num("ch16.v178.len", 32 - (unsigned int)__builtin_clz(v));
-        fact_num("ch16.v178.top", x);
-        fact_num("ch16.v178.sym", sym);
-        fact_num("ch16.v178.code_len", t->ml.enc[sym] >> 16 & 15);
-        fact_num("ch16.v178.extra", v - (1U << x));
-        fact_num("ch16.v178.top_val", 1U << x);
+        fact_num("ch16.v126.value", v);
+        fact_num("ch16.v126.len", 32 - (unsigned int)__builtin_clz(v));
+        fact_num("ch16.v126.top", x);
+        fact_num("ch16.v126.sym", sym);
+        fact_num("ch16.v126.code_len", t->enc.value[sym] >> ENC_LEN_AT);
+        fact_num("ch16.v126.extra", v - (1U << x));
+        fact_num("ch16.v126.top_val", 1U << x);
     }
-    /* sequence 0's bits, and how encode_emit() writes them */
+    /* sequence 0's bits, and how encode_seq() writes them */
     {
-        unsigned int esc = t->token.enc[SEQLZ_ESCAPE], v = q[0].ml - 4 - SEQLZ_ML_CAP, x, sym = seqlz_len_symbol(v, &x);
-        unsigned int word = (esc & TOK_ENC_CODE_MASK) << SEQLZ_ESCAPE_BITS | q[0].tok;
+        unsigned int esc = t->enc.token[SEQLZ_ESCAPE], v = q[0].ml - 4 - SEQLZ_ML_CAP, x, sym = seqlz_len_symbol(v, &x);
+        unsigned int word = (esc & ENC_CODE_MASK) << SEQLZ_ESCAPE_BITS | q[0].tok;
 
+        if (!q[0].escaped || (t->enc.token[q[0].tok] & ENC_CODE_MASK) != word)
+            die("ch16: the first token is not escaped");
         kstr("ch16.e0.word", "0x%04x", word);
-        fact_num("ch16.e0.word_bits", (esc >> TOK_ENC_LEN_AT) + SEQLZ_ESCAPE_BITS);
+        fact_num("ch16.e0.word_bits", (esc >> ENC_LEN_AT) + SEQLZ_ESCAPE_BITS);
         fact_num("ch16.e0.ml4", q[0].ml - 4);
         fact_num("ch16.e0.value", v);
         fact_num("ch16.e0.sym", sym);
         fact_str("ch16.e0.acc",
                  key("%s %s %s",
-                     binary(esc & TOK_ENC_CODE_MASK, esc >> TOK_ENC_LEN_AT),
+                     binary(esc & ENC_CODE_MASK, esc >> ENC_LEN_AT),
                      binary(q[0].tok, SEQLZ_ESCAPE_BITS),
-                     binary(t->ml.enc[sym] & 0xffff, t->ml.enc[sym] >> 16 & 15)));
+                     binary(t->enc.value[sym] & ENC_CODE_MASK, t->enc.value[sym] >> ENC_LEN_AT)));
         fact_num("ch16.e0.full", q[0].bits / 8);
         fact_num("ch16.e0.left", q[0].bits % 8);
-        kstr("ch16.e0.top", "0x%02x", word >> ((esc >> TOK_ENC_LEN_AT) + SEQLZ_ESCAPE_BITS - 8) & 0xff);
+        kstr("ch16.e0.top", "0x%02x", word >> ((esc >> ENC_LEN_AT) + SEQLZ_ESCAPE_BITS - 8) & 0xff);
         kstr("ch16.e0.next", "0x%02x", word & 0xff);
         fact_num("ch16.e0.lit_end", SEQLZ_HEADER + q[0].ll);
-        fact_num("ch16.e0.room", 2 * SEQLZ_BLOCK_SIZE - SEQLZ_HEADER);
-        fact_num("ch16.enc_min", SEQLZ_HEADER + ENC_ROOM);
+        fact_num("ch16.e0.room", SEQLZ_COMPRESS_BOUND - SEQLZ_HEADER);
+        fact_num("ch16.e0.ref_at", SEQLZ_HEADER + ENC_REF_AT);
         fact_num("ch16.hash_entries", 1U << SEQLZ_HASH_BITS);
-        fact_num("ch16.hash_bytes", sizeof(((struct seqlz_state*)0)->table));
+        fact_num("ch16.hash_bytes", sizeof(u16) << SEQLZ_HASH_BITS);
         fact_num("ch16.byte12", page[12]);
         kstr("ch16.byte12_hex", "0x%02x", page[12]);
         kstr("ch16.byte64_hex", "0x%02x", page[64]);
@@ -1027,32 +1011,34 @@ static void ch16(void) {
     }
 
     /* raw literals */
-    n_raw = fact_compress(page, raw, 0);
+    n_raw = raw_block(page, raw);
     fact_num("ch16.raw.len", n_raw);
     kstr("ch16.raw.pct", "%.1f", 100.0 * n_raw / SEQLZ_BLOCK_SIZE);
     fact_num("ch16.raw.lit_end", SEQLZ_HEADER + n_lit);
     fact_hex("ch16.raw.u16", raw, 2);
     fact_num("ch16.raw.gap", 2 * SEQLZ_BLOCK_SIZE - (bits + 7) / 8 - (SEQLZ_HEADER + n_lit));
-    fact_num("ch16.raw.copies", (bits + 7) / 8 / 8);
-    fact_num("ch16.raw.singles", (bits + 7) / 8 % 8);
+    /* put_bitstream()'s rounds of 8 bytes */
+    fact_num("ch16.raw.copies", ((bits + 7) / 8 + 7) / 8);
     fact_hex("ch16.raw.b4", raw + SEQLZ_HEADER + n_lit, 4);
     fact_num("ch16.raw.buf_start", 2 * SEQLZ_BLOCK_SIZE - (bits + 7) / 8);
     if (n_raw != SEQLZ_HEADER + n_lit + (bits + 7) / 8)
         die("ch16: raw length");
 
     /*
-     * the literal tables weighed on every literal, which gives the stream sizes; level 2 picks from
-     * every LIT_SAMPLE_STEP-th literal, and byte 2 of its page must name the same table
+     * the literal tables weighed on every literal, which gives the stream sizes; the encoder picks from
+     * every LIT_SAMPLE_STEP-th literal, and byte 2 of its block must name the same table
      */
     for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-        unsigned int b = stream_bits(raw + SEQLZ_HEADER, n_lit, k, &bytes, NULL);
+        unsigned int b;
+
+        fact_streams(t->lit[k].enc, raw + SEQLZ_HEADER, n_lit, sizes, &b);
 
         if (b < best) {
             best = b;
             set = k;
         }
     }
-    stream_bits(raw + SEQLZ_HEADER, n_lit, set, &bytes, sizes);
+    bytes = fact_streams(t->lit[set].enc, raw + SEQLZ_HEADER, n_lit, sizes, &k);
     fact_num("ch16.lt.set", set);
     if (set != CH16_SET)
         die("ch16: the page takes another literal table than CH16_SET");
@@ -1071,18 +1057,21 @@ static void ch16(void) {
          sizes[5],
          sizes[6],
          sizes[7]);
-    fact_num("ch16.lt.chunk", SEQLZ_LIT_STREAMS * LIT_COST_RUN);
-    fact_num("ch16.lt.chunks", n_lit / (SEQLZ_LIT_STREAMS * LIT_COST_RUN));
-    fact_num("ch16.lt.chunk_rest", n_lit % (SEQLZ_LIT_STREAMS * LIT_COST_RUN));
-    for (k = 0, w = 1U << (SEQLZ_SIZE_BITS_MIN - 1); k < 8; k++)
-        w |= sizes[k];
-    fact_num("ch16.lt.or", w);
-    fact_str("ch16.lt.or_bin", binary(w, 32 - (unsigned int)__builtin_clz(w)));
-    fact_num("ch16.lt.or_min", 1U << (SEQLZ_SIZE_BITS_MIN - 1));
-    w = 32 - (unsigned int)__builtin_clz(w);
+    /* what the encoder decides by: every LIT_SAMPLE_STEP-th literal, and its delta */
+    if (block_literals(page, lits, refs) != n_lit || memcmp(lits, raw + SEQLZ_HEADER, n_lit))
+        die("ch16: block_literals() has other literals than the block");
+    price = sample_literals(lits, refs, n_lit);
+    fact_num("ch16.lt.chunk", LIT_SAMPLE_STEP * LIT_COST_RUN);
+    fact_num("ch16.lt.chunks", n_lit / (LIT_SAMPLE_STEP * LIT_COST_RUN));
+    fact_num("ch16.lt.chunk_rest", n_lit % (LIT_SAMPLE_STEP * LIT_COST_RUN));
+    fact_num("ch16.lt.sampled", price.sampled);
+    fact_num("ch16.lt.est", price.plain.bytes);
+    fact_num("ch16.lt.est_delta", price.delta.bytes);
+    fact_num("ch16.lt.est_delta_set", price.delta.byte2);
+    w = seqlz_size_bits(n_lit);
     fact_num("ch16.lt.width", w);
     fact_num("ch16.lt.header", SEQLZ_LIT_HEADER(w));
-    fact_num("ch16.lt.rule_l", bytes + SEQLZ_LIT_CODED_MIN);
+    fact_num("ch16.lt.rule_l", price.picked.bytes + LIT_CODED_SAVES);
     fact_num("ch16.lt.n16", n_lit / 16);
     fact_num("ch16.lt.rule_r", n_lit - n_lit / 16);
     fact_num("ch16.lt.more", n_lit / 8 + 1);
@@ -1097,20 +1086,18 @@ static void ch16(void) {
     fact_num("ch16.lt.end", starts[0] + bytes);
 
     /* coded literals */
-    n_coded = fact_compress(page, coded, 1);
+    n_coded = fact_compress(page, coded);
     fact_num("ch16.coded.len", n_coded);
     kstr("ch16.coded.pct", "%.1f", 100.0 * n_coded / SEQLZ_BLOCK_SIZE);
     kstr("ch16.coded.u16", "0x%04x", get_unaligned_le16(coded));
     kstr("ch16.coded.nlit_hex", "0x%04x", get_unaligned_le16(coded) & (SEQLZ_LIT_CODED - 1U));
     fact_hex("ch16.coded.u16_bytes", coded, 2);
     kstr("ch16.coded.byte2", "0x%02x", coded[2]);
-    if ((coded[2] & SEQLZ_LIT_CODE_MASK) != set)
-        die("ch16: level 2's sample picks another table than every literal");
-    fact_num("ch16.coded.wfield", w - SEQLZ_SIZE_BITS_MIN);
+    if (coded[2] != set)
+        die("ch16: the sample picks another table than every literal, or deltas");
     fact_hex("ch16.coded.sizes_hex", coded + SEQLZ_LIT_HEADER(0), w);
     fact_num("ch16.coded.saved", n_raw - n_coded);
-    if (coded[2] != (set | (w - SEQLZ_SIZE_BITS_MIN) << SEQLZ_LIT_WIDTH_AT) || n_coded != starts[0] + bytes + (bits + 7) / 8 ||
-        memcmp(coded + starts[0] + bytes, raw + SEQLZ_HEADER + n_lit, 4))
+    if (n_coded != starts[0] + bytes + (bits + 7) / 8 || memcmp(coded + starts[0] + bytes, raw + SEQLZ_HEADER + n_lit, 4))
         die("ch16: the coded page is not as the chapter says");
     /* the figure of the compressed page, 680 units for its bytes from x = 20 */
     for (k = 0; k <= 9; k++) {
@@ -1144,7 +1131,7 @@ static void ch16(void) {
         fact_num("ch16.d.p_moved", (unsigned int)(br.p - (coded + starts[0] + bytes)));
         fact_num("ch16.d.count", br.count);
         idx = (unsigned int)(br.bits >> (64 - SEQLZ_TOKEN_BITS));
-        e = t->token.decode[idx];
+        e = t->decode.token[idx];
         fact_str("ch16.d.idx_bin", binary(idx, SEQLZ_TOKEN_BITS));
         fact_num("ch16.d.idx", idx);
         kstr("ch16.d.entry", "0x%08x", e);
@@ -1166,7 +1153,7 @@ static void ch16(void) {
         fact_num("ch16.d.m0_stores", (q[0].ml + 7) / 8);
         fact_num("ch16.d.m0_written", (q[0].ml + 7) / 8 * 8);
         fact_num("ch16.d.t1_fill", 1U << (SEQLZ_TOKEN_BITS - q[1].clen));
-        fact_str("ch16.d.t1_code", binary(t->token.enc[q[1].tok] & TOK_ENC_CODE_MASK, q[1].clen));
+        fact_str("ch16.d.t1_code", binary(t->enc.token[q[1].tok] & ENC_CODE_MASK, q[1].clen));
         fact_num("ch16.d.t1_back", 64 - q[1].raw);
     }
 
@@ -1208,78 +1195,20 @@ static void ch16(void) {
         kstr("ch16.zs.saved", "%.1f", zs_cost(n_raw) - zs_cost(n_coded));
     }
 
-    /*
-     * Level 3: the same sequences, then the literals; the table of the page's own priced although
-     * the page has too few literals for one, to say what it would cost
-     */
-    {
-        static u8 p3[SEQLZ_BLOCK_SIZE], d3[2 * SEQLZ_BLOCK_SIZE];
-        static struct seqlz_state st3;
-        static struct seqlz_sequence s3[SEQLZ_MAX_SEQUENCES];
-        struct own_work* ow = state_own_work(&st3);
-        unsigned int n3, pre, delta3, nl3, est3, bits3, set3, sz3[SEQLZ_LIT_STREAMS], fixed3, h3, desc, oc, oh, len3;
-
-        slab_page(p3);
-        n3 = seqlz_find(&st3, p3, s3, SEQLZ_LEVEL_OWN);
-        if (n3 != seqlz_find(&st3, p3, s3, SEQLZ_LEVEL_CODED))
-            die("ch16: levels 2 and 3 find other sequences");
-        pre = compress_own(&st3, p3, d3, sizeof d3, &delta3);
-        nl3 = get_unaligned_le16(d3);
-        set3 = lit_sample(d3 + SEQLZ_HEADER, nl3, OWN_SAMPLE_STEP, &est3);
-        fixed3 = fact_streams(seqlz_tables.lit[set3].enc, d3 + SEQLZ_HEADER, nl3, sz3, &bits3);
-        h3 = SEQLZ_LIT_HEADER(size_width(sz3));
-        if (delta3 || nl3 >= OWN_LITERALS_MIN)
-            die("ch16: at level 3 the page takes deltas or may take a table of its own");
-        /* what a table of its own would take, without its minimum of literals and its estimate */
-        memset(ow->freq, 0, sizeof(ow->freq));
-        lit_count(d3 + SEQLZ_HEADER, nl3, ow->freq);
-        bits3 = 1U << 20;
-        desc = own_code(ow, nl3, &bits3);
-        if (!desc)
-            die("ch16: own_code() builds no table even without a limit");
-        oc = fact_streams(ow->enc, d3 + SEQLZ_HEADER, nl3, sz3, &bits3);
-        oh = SEQLZ_LIT_HEADER(size_width(sz3));
-        if (oc >= fixed3 || desc + oc + OWN_SAVES_MIN <= fixed3)
-            die("ch16: the page's own table is not as the chapter says");
-        len3 = fact_compress_level(p3, d3, SEQLZ_LEVEL_OWN);
-        if (!(get_unaligned_le16(d3) & SEQLZ_LIT_CODED) || (d3[2] & SEQLZ_LIT_CODE_MASK) != set3 ||
-            len3 != h3 + fixed3 + pre - SEQLZ_HEADER - nl3)
-            die("ch16: the level 3 page is not as the chapter says");
-        fact_num("ch16.l3.est", est3);
-        fact_num("ch16.l3.seqs", n3);
-        fact_num("ch16.l3.lits", nl3);
-        fact_num("ch16.l3.raw_len", pre);
-        fact_num("ch16.l3.set", set3);
-        fact_num("ch16.l3.fixed", fixed3);
-        fact_num("ch16.l3.fixed_total", h3 + fixed3);
-        fact_num("ch16.l3.own_desc", desc);
-        fact_num("ch16.l3.own_coded", oc);
-        fact_num("ch16.l3.own_total", oh + desc + oc);
-        fact_num("ch16.l3.own_less", fixed3 - oc);
-        kstr("ch16.l3.own_less_pct", "%.1f", 100.0 * (fixed3 - oc) / fixed3);
-        fact_num("ch16.l3.own_more", oh + desc + oc - (h3 + fixed3));
-        fact_num("ch16.l3.own_needs", h3 + fixed3 - OWN_SAVES_MIN);
-        fact_num("ch16.l3.len", len3);
-        fact_num("ch16.l3.saved", n_coded - len3);
-        fact_num("ch16.l3.zs_class", zs_class(len3)->size);
-        kstr("ch16.l3.zs_cost", "%.1f", zs_cost(len3));
-        kstr("ch16.l3.zs_saved", "%.1f", zs_cost(n_coded) - zs_cost(len3));
-    }
-
     /* the page without its text */
     {
         static struct ch16_seq q2[SEQLZ_MAX_SEQUENCES];
-        unsigned int n2, lits = 0, b2 = 0, best2 = ~0U, set2 = 0, bytes2 = 0, len2, len2c;
+        unsigned int n2, lits_n = 0, b2 = 0, best2 = ~0U, set2 = 0, bytes2 = 0, len2, len2c;
 
         memset(page + pstart[2], 0, SEQLZ_BLOCK_SIZE - pstart[2]);
         n2 = ch16_seqs(page, q2);
         for (i = 0; i < n2; i++) {
-            lits += q2[i].ll;
+            lits_n += q2[i].ll;
             b2 += q2[i].bits;
         }
-        len2 = fact_compress(page, raw, 0);
+        len2 = raw_block(page, raw);
         for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-            unsigned int by, b = stream_bits(raw + SEQLZ_HEADER, lits, k, &by, NULL);
+            unsigned int sz[8], b, by = fact_streams(t->lit[k].enc, raw + SEQLZ_HEADER, lits_n, sz, &b);
 
             if (b < best2) {
                 best2 = b;
@@ -1287,15 +1216,19 @@ static void ch16(void) {
                 bytes2 = by;
             }
         }
-        len2c = fact_compress(page, coded, 1);
-        fact_num("ch16.nt.lits", lits);
+        len2c = fact_compress(page, coded);
+        fact_num("ch16.nt.lits", lits_n);
         fact_num("ch16.nt.bytes", (b2 + 7) / 8);
         fact_num("ch16.nt.len", len2);
         fact_num("ch16.nt.set", set2);
         fact_num("ch16.nt.coded", bytes2);
-        fact_num("ch16.nt.rule_l", bytes2 + SEQLZ_LIT_CODED_MIN);
-        fact_num("ch16.nt.n16", lits / 16);
-        fact_num("ch16.nt.rule_r", lits - lits / 16);
+        block_literals(page, lits, refs);
+        price = sample_literals(lits, refs, lits_n);
+        fact_num("ch16.nt.est", price.picked.bytes);
+        fact_num("ch16.nt.est_delta", (price.picked.byte2 & SEQLZ_LIT_DELTA) != 0);
+        fact_num("ch16.nt.rule_l", price.picked.bytes + LIT_CODED_SAVES);
+        fact_num("ch16.nt.n16", lits_n / 16);
+        fact_num("ch16.nt.rule_r", lits_n - lits_n / 16);
         fact_num("ch16.nt.kept_raw", len2c == len2);
     }
 }

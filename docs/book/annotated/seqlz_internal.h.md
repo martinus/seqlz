@@ -1,66 +1,30 @@
 # src/seqlz_internal.h
 
-What the compressor and the decompressor share, and nobody outside of the codec should see. Most of it
-are constants, and the interesting question for each one is where the number comes from.
+What the compressor and the decompressor share, and nobody outside of the codec should see.
 
 What you find here:
 
-- [the levels](#b17), and which one codes the literals
-- how a sequence becomes [a token](#b45), a [length value](#b57), and an [offset class](#b77)
-- [the memory of the compressor](#b100), which is used for several things one after the other
-- [prefetching](#b126) the decoder's tables
-- the constants of [level 2](#b158) and [level 3](#b208)
+- how a sequence becomes [a token](#b25), a [length value](#b36), and an [offset class](#b57)
+- [the function for the literals](#b73) of the compressor, and [the one](#b112) of the decompressor, with
+  its buffer
+- [prefetching](#b80) the decoder's tables
 
 What the format itself needs is in [`seqlz_format.h`](seqlz_format.h.html), and the tables are described
 in [`seqlz_tables.h`](seqlz_tables.h.html).
-@more {#ch-header--compressor} The three levels side by side
-| level | harness name | matcher | literals |
-| --- | --- | --- | --- |
-| 1 | `seqlz-1` | greedy | raw |
-| 2, `SEQLZ_LEVEL_CODED` | `seqlz-2` | greedy | one of the 8 fixed tables, where it saves enough |
-| 3, `SEQLZ_LEVEL_OWN` | `seqlz-3` | greedy | stored as deltas to earlier bytes of the page where that saves bytes; also a table of the page's own |
-
-All have the same matcher, and the same decoder reads them all. A higher level only does more with the
-literals. Each one is a bit slower and makes the pages a bit smaller. zram can set it for each device
-with `level=` in `/sys/block/zram0/algorithm_params` ([how](#ch-zram-glue--backend)).
-@end
-@intro 2
-Level 2 needs a place where the streams are written, and a buffer for the decoder. Both are here: [a
-second use](#b112) of the compressor's memory, and [the scratch buffer](#b166).
-@intro 3
-For level 3: [when literals are coded](#b209), [the records](#b211) for the deltas, and [yet another
-use](#b116) of the compressor's memory.
 
 ## The head of the file
 
-@@ 1-16
+@@ 1-19
 Only what is really needed. `linux/seqlz.h` is the public interface. It is included here so that the
 numbers in it can be checked against the code.
 
-## The levels
-
-@@ 17-20
-Level 1 has no name. It is just what happens when nothing else is requested.
-
-@@ 21-28
-The code always asks `level >= SEQLZ_LEVEL_CODED`, never `==`. So level 3 gets everything that level 2
-does.
-
-@@ 29-33
-Level 3 is the last one. If somebody adds a level 4, this assert reminds them to look here.
-
-@@ 34-38
+@@ 20-24
 Two checks at compile time. The first is for a number that is written down twice, in different headers.
 The second makes sure that no offset class can go farther back than the size of a page.
 
 ## Tokens, length values, offset classes
 
-@@ 39-44
-How large should the hash table be? With 4096 entries, there is one for each position in a page. A
-larger one finds a few more matches, but it has to be cleared for each page and needs more of the cache.
-The [matcher's notes](book:#ch-matcher--state) have more about that.
-
-@@ 45-56
+@@ 25-35
 Three numbers are packed into one: the literals in the lowest 4 bits, the match length in the next 5,
 and the offset class above.
 
@@ -74,14 +38,12 @@ rest follows as a length value.
 @assert ch06.tok[1].tok == 49 and ch06.tok[3].tok == 2047
 @end
 
-@@ 57-76
+@@ 36-56
 A length value can be anything up to a whole page. One code for each would be too many. So large values
 are grouped: 16 to 31, 32 to 63, and so on. The symbol is the group, and the bits below the highest one
 are sent as they are.
 
-Finding the group means finding the highest bit, and CPUs have an instruction for that. Why
-`__builtin_clz()`, when the kernel has `fls()`? On x86 that one is inline assembly, and the compiler
-can't look inside to optimize the code around it.
+Finding the group means finding the highest bit, and CPUs have an instruction for that.
 @more {#ch-header--len-symbol} Two examples
 - 100 is `{{ch06.lensym.100.bin}}`. The highest bit is bit 6, so the symbol is
   `12 + 6 = {{ch06.lensym.100.sym}}`, the group 64 to 127. The lower 6 bits follow,
@@ -93,7 +55,7 @@ can't look inside to optimize the code around it.
 The numbers 0 to 15 have a symbol each, and no additional bits.
 @end
 
-@@ 77-99
+@@ 57-72
 Which of the 6 classes does an offset belong to? This would be a chain of `if`s. But the offsets in a
 page follow no pattern, so the CPU would often guess wrong.
 
@@ -266,12 +228,13 @@ Offset 8 is in class 4 and not in 2, because 5 bits are better than 8.
 #include "seqlz.h"
 int main(void)
 {
-	unsigned int raw, extra;
-	unsigned int cls = seqlz_off_class(264, 1, &raw);
+	unsigned int extra;
+	unsigned int cls = seqlz_off_class(264, 1);
 	unsigned int sym = seqlz_len_symbol(100, &extra);
 
 	printf("0x%X %u %u\n", SEQLZ_RAW_NIBBLES, SEQLZ_LEN_SYMBOLS, SEQLZ_MAX_ESCAPE_LEN);
-	printf("off 264: class %u, %u bits; v 100: symbol %u, %u bits\n", cls, raw, sym, extra);
+	printf("off 264: class %u, %u bits; v 100: symbol %u, %u bits\n", cls,
+	       SEQLZ_RAW_BITS(cls), sym, extra);
 	return 0;
 }
 ```
@@ -283,42 +246,27 @@ int main(void)
 :::
 @end
 
-## The compressor's state
+## The literals of the compressor
 
-@@ 100-111
-All the memory the compressor has, 8 KiB. It exists once per CPU, and stays allocated for as long as
-zram is in use. So making it larger would cost memory also when nothing is swapped.
+@@ 73-76
+[This function](seqlz_compress_literals.c.html) decides how the literals are stored, and writes them
+together with the header.
 
-It is a `union`: the same bytes have several uses, one after the other. First they are the hash table.
-When the matcher is done with the page nobody needs it any more, and then the literals can use it.
-@more {#ch-header--state} The uses, one after the other
-| when | level 1 | level 2 | level 3 |
-| --- | --- | --- | --- |
-| matching | hash table | hash table | hash table |
-| then | | the slots of the 8 streams | the deltas in the first half, and in the second [what is needed for the page's own table](#ch-literals-enc--own) |
-| then | | | the slots, wherever [there is room left](#ch-literals-enc--asserts3) |
+`refs` are the bytes which the deltas are made with, one for each literal. The encoder collects them
+while it copies the literals, because later nobody knows any more where in the page a literal was. They
+are not needed afterwards, so the function may write its deltas over them.
 
-The compiler checks that it all fits, with a few `static_assert`s in the files that use it.
-@end
-
-@@ 112-115
-The second use, as bytes. The [slots](book:#ch-literals-enc--overview) of level 2 are here.
-
-@@ 116-119
-The third use. `u64` makes sure that the memory is aligned to 8 bytes, because level 3 puts a `struct`
-into it.
-
-@@ 120-125
+@@ 77-79
 Copies of literals nearly always take 16 bytes, also when there is only one. So the buffer for the
 decoded literals has 16 more bytes behind them. For raw literals there is no such buffer, and at the end
-of the input [the copy has to be careful](seqlz_decompress.c.html#b36).
+of the input [the copy has to be careful](seqlz_decompress.c.html).
 
 ## Prefetching the tables
 
-@@ 126-139
+@@ 80-93
 A page is swapped in every now and then, and in between other programs use the cache. So when the
-decoder starts, its tables are probably not in the cache. Each line has to come from memory, which takes
-about as long as 1000 instructions.
+decoder starts, its tables are probably not in the cache. Each line has to come from memory, and in this
+time the CPU could run hundreds of instructions.
 
 The trick is to ask for all lines at once. The memory can deliver many of them at the same time, but
 only if it is asked in time.
@@ -329,19 +277,19 @@ Then the next token needs another line. It waits again. Each of these waits is s
 of them.
 
 `prefetch(p)` tells the CPU "I will need this soon", and returns immediately. The tables are the first
-thing the decoder asks for, before it even looks at the page. When the loop starts, most of it has
-arrived.
+thing the decoder asks for, before it starts with the sequences or the literals. When the loop starts,
+most of it has arrived.
 
 All lines are requested, although a page might not need each of them: {{ch12.lines_raw}} lines for a
 page with raw literals, {{ch12.lines_coded}} with coded ones. Which ones are needed is only known when
 it's too late.
-@assert ch12.lines_coded - ch12.lines_raw == ch12.lit.cachelines
+@assert ch12.lines_coded - ch12.lines_raw == ch12.lit.cachelines and ch12.lines_raw == ch12.tok.cachelines + ch12.val.cachelines
 
 How much it is worth depends on the CPU. A small core waits for each miss, so there it was [one of the
-largest improvements](#ch-decisions--prefetch). A large core can look ahead by itself, and for some time
-only the small ones did the prefetch. Later it was measured again and made no difference there, so now
-all cores do it
+largest improvements](#ch-decisions--prefetch). A large core can look ahead by itself, and there no
+difference was measured
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#the-kernel-copys-choices-measured-in-one-boot-and-on-the-phone--o3-kept-one-decode-loop-prefetch-no-__aligned64-no-load16)).
+All cores do it, so that there is only one version of the code.
 
 ::: why 8 lines per round, not 1
 A simple loop would be: prefetch, add 64, compare, jump back. So of four instructions one does the work.
@@ -350,93 +298,38 @@ With 8 prefetches in a row it's 8 of 11. On the small core this can be measured
 :::
 @end
 
-@@ 140-151
+@@ 94-105
+Two loops, but the compiler unrolls the inner one, as it always has the same number of rounds. So it's 8
+prefetches in a row.
+
 Why the last `prefetch(end - 1)`? A table of 2048 bytes has 32 cache lines, but only if it starts
 exactly at the beginning of one. If it starts in the middle it touches 33, and the loop would miss the
 last.
 @more {#ch-dec-basics--end-line} Can't the tables simply be aligned?
-They could, but it is not enough to align the whole struct. The literal and the length tables don't
-start at a multiple of 64 inside of it, so each of them would need its own padding. One more prefetch
-per table is simpler.
-@assert ch12.ml.mod == ch12.ll.mod and ch12.tok.mod == 0 and ch12.ll.last_entry - ch12.ll.first_extra + 1 == ch12.ll.tail and ch12.lit.last_entry - ch12.lit.first_extra + 1 == ch12.lit.tail and ch12.lit.mod % 8 != 0
+They could, but it is not enough to align the whole struct. The literal tables don't start at a multiple
+of 64 inside of it, so each of them would need its own padding. One more prefetch per table is simpler.
+@assert ch12.val.mod == 0 and ch12.tok.mod == 0 and ch12.lit.last_entry - ch12.lit.first_extra + 1 == ch12.lit.tail and ch12.lit.mod % 8 != 0
 
 It is also not very important. The last entries of a table belong to the longest codes, and these are
-the rarest. For some time this line was missing, and on the PC no difference could be measured.
+the rarest.
 @end
 
-@@ 152-157
+@@ 106-111
 The loop goes in steps of 512 bytes. If a table had another size, it would ask for memory that doesn't
 belong to it. This is harmless, but useless.
 
-@@ 158-158
-From here on, everything is for coded literals.
+`decode` is the tokens' table and the one for the length values right behind it. The decoder needs both
+for each page, so they are next to each other, and one call gets both.
 
-## Coded literals
+## The literals of the decompressor
 
-@@ 159-165
-Coding must save more than that many bytes plus 1/16 of the literals. Otherwise the page is better off
-with raw ones. The number was [found by measuring](book:#ch-literals-enc--51).
-
-E.g. 1000 literals may take at most {{ch11.ex.1000.l2}} bytes when they are coded, and 100 literals at
-most {{ch11.ex.100.l2}}.
-
-@@ 166-177
+@@ 112-119
 The decoder's buffer. The literals of a page are decoded into it first, and then the loop reads them
 from there as if they were raw. So there is no need for a second version of the loop. The price is one
 page of memory for each CPU.
 
 The assert compares it with what the public header tells the caller to allocate.
 
-@@ 178-180
-At level 3 there is also room for [the page's own table](book:#ch-literals-dec--own), behind the
-literals.
-
-@@ 181-183
-Without level 3 this is not needed.
-
-@@ 184-188
-The reason for "5 literals between two refills", which you will find in the encoder and in the decoder.
-The register has 64 bits, but up to 7 can already be used, and one is [the
-marker](book:#ch-literals-dec--sentinel). So 56 are guaranteed, and that's 5 codes with 10 bits.
-
-@@ 189-197
-The largest stream that is possible: 512 literals, all with the longest code. This is 640 bytes and fits
-into the 12 bits that the header can have for a size. So nobody has to check that while a page is
-compressed.
-
-@@ 198-207
-The two functions that connect the main files with the ones for the literals.
-
-## Deltas and a table of the page's own
-
-@@ 208-208
-The rest is for level 3.
-
-@@ 209-210
-The same limit as for level 2, only lower. Whoever selects level 3 wants smaller pages, also if this
-takes a bit more time.
-
-Here 1000 literals may take {{ch11.ex.1000.l3}} bytes instead of {{ch11.ex.1000.l2}}.
-
-@@ 211-221
-To make a delta one has to know where in the page a literal was. The matcher knows, but when it is done
-this is lost: all the literals are packed together. So the encoder writes it down, 6 bytes for each
-sequence.
-
-Where to put these records? The compressor's memory is still the hash table at this time. So they go
-into a part of the output buffer that is [not used yet](seqlz_encoder.h.html#b234).
-@more {#ch-encoder--records} What is in a record
-- **Where the literals start in the page.** To find the bytes before them.
-- **How many there are.**
-- **The offset of the sequence before.** This is needed for `SEQLZ_DELTA_LAST`.
-
-The [page of pointers](#ch-matcher--back) has {{delta.ptr.recs}} of them, together
-{{delta.ptr.rec_bytes}} bytes. They are never part of the compressed page.
-@assert delta.ptr.rec_bytes == delta.rec * delta.ptr.recs
-@end
-
-@@ 222-227
-The two steps of level 3 after the matcher: find a delta, and code the literals.
-
-@@ 228-229
-The end.
+@@ 120-124
+The function that fills this buffer. It returns where the bitstream of the sequences starts, or `NULL`
+when something is wrong with the page.

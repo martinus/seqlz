@@ -73,7 +73,9 @@ def main():
                            "width": "380px" if a.narrow else "calc(100vw - 40px)"}
             page.write_text(html.replace("</body>", js + "</body>"))
             base = [chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--window-size={window}",
-                    "--virtual-time-budget=3000"]
+                    "--virtual-time-budget=3000",
+                    # of its own: runs side by side wait for each other on the default one
+                    f"--user-data-dir={tmp}/profile", "--no-first-run"]
             dom = subprocess.run(base + ["--dump-dom", page.as_uri()], capture_output=True, text=True).stdout
             m = re.search(r'<pre id="M"[^>]*>(.*?)</pre>', dom, re.S)
             if not m:

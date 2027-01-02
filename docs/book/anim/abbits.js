@@ -14,7 +14,7 @@ BookAnim.define('abbits', function (ctx) {
   var FIELDS = (el ? [[0, el, 'code', 'escape', 'esc']] : []).concat([
     [el, tl, el ? 'plain' : 'code', 'token ' + D.tok, 'token ' + D.tok],
     [el + tl, D.rawBits, 'plain', 'off = ' + D.off, 'off ' + D.off],
-    [el + tl + D.rawBits, ml, 'code', 'ML symbol ' + D.mlSym, 'ML ' + D.mlSym],
+    [el + tl + D.rawBits, ml, 'code', 'symbol ' + D.mlSym, 'value ' + D.mlSym],
     [el + tl + D.rawBits + ml, D.extra, 'plain', String(D.extraVal), String(D.extraVal)]
   ]);
   var used = el + tl + D.rawBits + ml + D.extra, left = NBITS - used;
@@ -36,7 +36,7 @@ BookAnim.define('abbits', function (ctx) {
   ]).concat([
     { bytes: [], fields: 2 + E, page: 0, say: 'Class ' + D.cls + ' sends ' + D.rawBits + ' plain bit' + (D.rawBits === 1 ? '' : 's') + ', ' + bitsOf(1) + ', which is ' + D.sent + ': the offset is ' + offIs + '.' },
     { bytes: [], fields: 2 + E, page: D.ll, say: 'll = ' + D.ll + ' is below 15, so no length value for it: the ' + D.ll + ' literals go to the page. The page has ' + D.ll + ' bytes, "ab".' },
-    { bytes: [], fields: 3 + E, page: D.ll, say: 'mlf = ' + D.mlf + ' is the largest the token holds, so a length value follows: its code ' + bitsOf(2) + ' is symbol ' + D.mlSym + ' of the ML table, which means ' + D.mlSym + ' − 12 = ' + D.extra + ' extra bits.' },
+    { bytes: [], fields: 3 + E, page: D.ll, say: 'mlf = ' + D.mlf + ' is the largest the token holds, so a length value follows: its code ' + bitsOf(2) + ' is symbol ' + D.mlSym + ' of the value table, which means ' + D.mlSym + ' − 12 = ' + D.extra + ' extra bits.' },
     { bytes: [], fields: 4 + E, page: D.ll, say: 'The ' + D.extra + ' extra bits ' + bitsOf(3) + ' are ' + D.extraVal + '. The value is 2' + sup(D.extra) + ' + ' + D.extraVal + ' = ' + D.value + ', and ml = 35 + ' + D.value + ' = ' + D.ml + '.' },
     { bytes: [], fields: 4 + E, page: 4096, say: 'The match copies ' + D.ml + ' bytes from ' + D.off + ' back. After ' + D.off + ' bytes it copies what it wrote itself: "abab..." up to byte 4095. The page is full.' },
     { bytes: [], fields: 4 + E, page: 4096, say: '0 literals are left for 0 bytes of the page: the last sequence, which has no token. ' + left + ' bits of B are left' + (left ? ', all 0' : '') + '. The page is valid: 4096 bytes from ' + NB + '.' }

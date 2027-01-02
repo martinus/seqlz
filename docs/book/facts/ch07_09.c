@@ -2,7 +2,7 @@
 /*
  * ch07_09.c: the facts of chapters 7 (seqlz_internal.h), 8 (seqlz_codes.c) and
  * 9 (seqlz_match.h): the entries of the tables as seqlz_tables_build() builds them,
- * first_codes() on the real lengths, the layout of struct seqlz_tables, the
+ * canonical_codes() on the real lengths, the layout of struct seqlz_tables, the
  * files' lines, the counts the tables were trained on, and the matcher's steps
  * on the pages of chapter 9.
  */
@@ -12,8 +12,7 @@
 #include "seqlz_encoder.h" /* the matcher hands its sequences to encode_seq() */
 #include "seqlz_match.h"
 
-/* first_codes() and length_entry() are static: the file is included, and
- * build.py does not link it */
+/* canonical_codes() is static: the file is included, and build.py does not link it */
 #include "seqlz_codes.c"
 
 static char key[96];
@@ -151,15 +150,15 @@ static void fact_u64_bin(const char* k, u64 v, unsigned int n) {
 /* ---- chapter 7: the entries of the tables */
 
 static void token_facts(unsigned int s) {
-    const struct seqlz_tables* t = fact_tables();
+    const struct seqlz_tables* t = &seqlz_tables;
     unsigned int n = seqlz_default_lengths.token[s];
     u32 e = token_entry(s, n);
 
-    fact_fmt(K("ch07.tok.%u.enc", s), "%#llx", t->token.enc[s]);
+    fact_fmt(K("ch07.tok.%u.enc", s), "%#llx", t->enc.token[s]);
     fact_fmt(K("ch07.tok.%u.entry", s), "%#010llx", e);
     fact_u64_bin(K("ch07.tok.%u.bin", s), (u64)e << 32, 32);
     if (n) {
-        unsigned int c = t->token.enc[s] & TOK_ENC_CODE_MASK;
+        unsigned int c = t->enc.token[s] & ENC_CODE_MASK;
 
         fact_num(K("ch07.tok.%u.c", s), c);
         fact_num(K("ch07.tok.%u.first", s), c << (SEQLZ_TOKEN_BITS - n));
@@ -188,7 +187,7 @@ static void token_facts(unsigned int s) {
 
 static void ch07(void) {
     static const unsigned int tokens[] = {34, 49, 1552, 1567, 1797, 2032, 2097, 2098, SEQLZ_ESCAPE};
-    const struct seqlz_tables* t = fact_tables();
+    const struct seqlz_tables* t = &seqlz_tables;
     unsigned int k, j, best = 0, s, c, n;
     u64 sum = t->lit_cost[0] + t->lit_cost[0x65], reg, e;
 
@@ -205,14 +204,14 @@ static void ch07(void) {
     fact_field("ch07.esc1797.bits", 1797, 0, SEQLZ_ESCAPE_BITS);
     /* the decoder's top 11 bits: the escape's code, then the token */
     n = seqlz_default_lengths.token[SEQLZ_ESCAPE];
-    c = (t->token.enc[SEQLZ_ESCAPE] & TOK_ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n) |
+    c = (t->enc.token[SEQLZ_ESCAPE] & ENC_CODE_MASK) << (SEQLZ_TOKEN_BITS - n) |
         1797 >> (SEQLZ_ESCAPE_BITS - (SEQLZ_TOKEN_BITS - n));
     fact_num("ch07.esc1797.index", c);
     fact_field("ch07.esc1797.index_bits", c, 0, SEQLZ_TOKEN_BITS);
 
     /* token 2098's code, then its offset 16 / 8 = 2 in 5 bits, then ones */
     n = seqlz_default_lengths.token[2098];
-    c = t->token.enc[2098] & TOK_ENC_CODE_MASK;
+    c = t->enc.token[2098] & ENC_CODE_MASK;
     reg = (u64)c << (64 - n) | (u64)2 << (64 - n - 5) | ((1ULL << (64 - n - 5)) - 1);
     e = token_entry(2098, n);
     fact_fmt("ch07.reg", "%#llx", reg);
@@ -227,25 +226,28 @@ static void ch07(void) {
     fact_field("ch07.reg_raw_bits", (u32)((reg << TOK_N(e)) >> TOK_BACK(e)), 0, 64 - TOK_BACK(e));
     fact_num("ch07.reg_off", ((reg << TOK_N(e)) >> TOK_BACK(e)) << TOK_SHIFT(e));
 
-    /* symbol 18 of the ll table: values 64 to 127 */
+    /* symbol 18 of the length values' table: the values 64 to 127, with 6 extra bits */
     s = 18;
-    n = seqlz_default_lengths.ll[s];
-    c = t->ll.enc[s] & 0xffffU;
-    fact_num("ch07.ll18.c", c);
-    fact_fmt("ch07.ll18.enc", "%#llx", t->ll.enc[s]);
-    fact_fmt("ch07.ll18.entry", "%#llx", t->ll.decode[c << (SEQLZ_MAX_BITS - n)]);
-    fact_num("ch07.ll18.first", c << (SEQLZ_MAX_BITS - n));
-    fact_num("ch07.ll18.last", ((c + 1) << (SEQLZ_MAX_BITS - n)) - 1);
-    fact_num("ch07.ll18.entries", 1U << (SEQLZ_MAX_BITS - n));
-    fact_num("ch07.len_base_max", length_entry(SEQLZ_LEN_SYMBOLS - 1) >> 8);
+    n = seqlz_default_lengths.value[s];
+    c = t->enc.value[s] & ENC_CODE_MASK;
+    e = t->decode.value[c << (SEQLZ_VALUE_BITS - n)];
+    fact_num("ch07.val18.n", n);
+    fact_num("ch07.val18.c", c);
+    fact_fmt("ch07.val18.enc", "%#llx", t->enc.value[s]);
+    fact_fmt("ch07.val18.entry", "%#llx", e);
+    fact_num("ch07.val18.extra", (e >> 4) & 15);
+    fact_num("ch07.val18.base", e >> 8);
+    fact_num("ch07.val18.first", c << (SEQLZ_VALUE_BITS - n));
+    fact_num("ch07.val18.last", ((c + 1) << (SEQLZ_VALUE_BITS - n)) - 1);
+    fact_num("ch07.val18.entries", 1U << (SEQLZ_VALUE_BITS - n));
 
     /* the letter e in literal table 0, and the space */
     for (k = 0; k < 2; k++) {
         const char* name = k ? "ch07.lit_e" : "ch07.lit_space";
 
         s = k ? 0x65 : 0x20;
-        n = seqlz_lit_sets[0][s];
-        c = t->lit[0].enc[s] >> 8;
+        n = seqlz_default_lengths.lit[0][s];
+        c = t->lit[0].enc[s] >> LIT_CODE_AT;
         fact_num(K("%s.c", name), c);
         fact_num(K("%s.first", name), c << (SEQLZ_LIT_BITS - n));
         fact_num(K("%s.last", name), ((c + 1) << (SEQLZ_LIT_BITS - n)) - 1);
@@ -271,81 +273,87 @@ static void ch07(void) {
         char row[64], *w = row;
 
         for (j = 0; j < SEQLZ_LIT_SETS; j++)
-            w += sprintf(w, j ? "%5u" : "%7u", seqlz_lit_sets[j][0x65]);
+            w += sprintf(w, j ? "%5u" : "%7u", seqlz_default_lengths.lit[j][0x65]);
         fact_str("ch08.lit101_row", row);
     }
     fact_num("ch07.lit_best", best);
     fact_num("ch07.lit_best_bits", (sum >> (8 * best)) & 255);
-    fact_num("ch07.lit_stream_max", LIT_STREAM_MAX);
+    fact_num("ch07.lit_stream_max", SEQLZ_LIT_STREAM_MAX(SEQLZ_BLOCK_SIZE));
 
     /* struct seqlz_tables and its parts */
-    fact_num("ch07.size.value_table", sizeof(struct value_table));
-    fact_num("ch07.size.value_decode", sizeof t->ll.decode);
-    fact_num("ch07.size.value_enc", sizeof t->ll.enc);
-    fact_num("ch07.size.token_decode", sizeof t->token.decode);
-    fact_num("ch07.size.token_enc", sizeof t->token.enc);
-    fact_num("ch07.size.token_enc_u32", 4 * (SEQLZ_TOKEN_SYMBOLS + 1));
+    fact_num("ch07.size.tables", sizeof *t);
+    fact_num("ch07.size.decode", sizeof t->decode);
+    fact_num("ch07.size.enc", sizeof t->enc);
+    fact_num("ch07.size.value_decode", sizeof t->decode.value);
+    fact_num("ch07.size.value_enc", sizeof t->enc.value);
+    fact_num("ch07.size.token_decode", sizeof t->decode.token);
+    fact_num("ch07.size.token_enc", sizeof t->enc.token);
     fact_num("ch07.size.lit_table", sizeof(struct lit_table));
     fact_num("ch07.size.lit_decode", sizeof t->lit[0].decode);
     fact_num("ch07.size.lit_enc", sizeof t->lit[0].enc);
     fact_num("ch07.size.lit", sizeof t->lit);
     fact_num("ch07.size.lit_cost", sizeof t->lit_cost);
-    fact_num("ch07.off.token_enc", offsetof(struct seqlz_tables, token.enc));
+    fact_num("ch07.off.value_decode", offsetof(struct seqlz_tables, decode.value));
+    fact_num("ch07.off.token_enc", offsetof(struct seqlz_tables, enc.token));
+    fact_num("ch07.off.value_enc", offsetof(struct seqlz_tables, enc.value));
     fact_num("ch07.off.lit", offsetof(struct seqlz_tables, lit));
     fact_num("ch07.off.pad", offsetof(struct seqlz_tables, lit) + sizeof t->lit);
     fact_num("ch07.pad", offsetof(struct seqlz_tables, lit_cost) - offsetof(struct seqlz_tables, lit) - sizeof t->lit);
     fact_num("ch07.off.lit_cost", offsetof(struct seqlz_tables, lit_cost));
-    fact_num("ch07.off.own", offsetof(struct seqlz_tables, own));
-    fact_num("ch07.size.own", sizeof t->own);
-    fact_num("ch07.pad_own", offsetof(struct seqlz_tables, ll) - offsetof(struct seqlz_tables, own) - sizeof t->own);
-    fact_num("ch07.off.ll", offsetof(struct seqlz_tables, ll));
-    fact_num("ch07.off.ml", offsetof(struct seqlz_tables, ml));
 }
 
 /* ---- chapter 8: the codes from the lengths */
 
-static void next_facts(const char* name, const u8* len, unsigned int n, unsigned int bits) {
-    unsigned int next[16], l;
+/*
+ * the codes of each length l: how many entries of the decode table they fill, the first of them, which
+ * is canonical_codes()'s k when it comes to l, and the first code itself
+ */
+static void code_facts(const char* name, const u8* len, unsigned int n, unsigned int bits) {
+    static u16 symbol[1U << SEQLZ_TOKEN_BITS];
+    unsigned int k = 0, l;
 
-    if (first_codes(len, n, bits, next)) {
+    if (canonical_codes(len, n, bits, symbol)) {
         fprintf(stderr, "facts/ch07_09.c: %s is no complete code\n", name);
         exit(1);
     }
-    for (l = 1; l <= bits; l++)
-        fact_num(K("ch08.%s.next.%u", name, l), next[l]);
+    for (l = 1; l <= bits; l++) {
+        unsigned int first = k;
+
+        while (k < 1U << bits && len[symbol[k]] == l)
+            k++;
+        fact_num(K("ch08.%s.first.%u", name, l), first);
+        fact_num(K("ch08.%s.fill.%u", name, l), k - first);
+        fact_num(K("ch08.%s.next.%u", name, l), first >> (bits - l));
+    }
 }
 
 static void ch08(void) {
-    static const unsigned int symbols[] = {5, 16, 18, SEQLZ_LEN_SYMBOLS - 1};
-    unsigned int k, j, l, n16 = 0, sum[16] = {0}, min, max, min2 = 0, min34 = 0;
+    unsigned int k, j, n16 = 0, min, max, min2 = 0, min34 = 0;
     char lengths[3 * SEQLZ_LEN_SYMBOLS + 1], *w = lengths;
 
     fact_num("ch08.lines", lines_of("src/seqlz_codes.c"));
-    fact_num("ch08.length_bytes", sizeof(struct seqlz_lengths) + sizeof seqlz_lit_sets + sizeof seqlz_own_lengths);
-    for (k = 0; k < sizeof symbols / sizeof symbols[0]; k++)
-        fact_fmt(K("ch08.le.%u", symbols[k]), "%#llx", length_entry(symbols[k]));
-    fact_num("ch08.le_last_symbol", SEQLZ_LEN_SYMBOLS - 1);
-    fact_num("ch08.le_last_extra", (length_entry(SEQLZ_LEN_SYMBOLS - 1) >> 4) & 15);
+    fact_num("ch08.length_bytes", sizeof(struct seqlz_lengths));
+    fact_num("ch08.val_last_symbol", SEQLZ_LEN_SYMBOLS - 1);
+    fact_num("ch08.val_last_extra", SEQLZ_LEN_SYMBOLS - 1 - SEQLZ_LEN_LOG_BASE);
 
-    /* the ll table: its lengths, the sum k of first_codes(), next[] */
-    for (k = 0; k < SEQLZ_LEN_SYMBOLS; k++)
-        w += sprintf(w, "%s%u", k ? " " : "", seqlz_default_lengths.ll[k]);
-    fact_str("ch08.ll.lengths", lengths);
-    for (k = 0; k < SEQLZ_LEN_SYMBOLS; k++)
-        sum[seqlz_default_lengths.ll[k]] += 1U << (SEQLZ_MAX_BITS - seqlz_default_lengths.ll[k]);
-    for (l = 3; l <= SEQLZ_MAX_BITS; l++)
-        fact_num(K("ch08.ll.fill.%u", l), sum[l]);
-    next_facts("ll", seqlz_default_lengths.ll, SEQLZ_LEN_SYMBOLS, SEQLZ_MAX_BITS);
-    next_facts("tok", seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1, SEQLZ_TOKEN_BITS);
+    /* the decode table's entries of 4 symbols of the length values */
+    for (k = 0; k < 1U << SEQLZ_VALUE_BITS; k++) {
+        static const unsigned int symbols[] = {5, 16, 18, SEQLZ_LEN_SYMBOLS - 1};
 
-    /* the token table: how many entries the codes of each length fill */
-    for (l = 1; l <= SEQLZ_TOKEN_BITS; l++) {
-        unsigned int count = 0;
+        for (j = 0; j < 4; j++) {
+            unsigned int s = symbols[j], n = seqlz_default_lengths.value[s];
 
-        for (k = 0; k <= SEQLZ_TOKEN_SYMBOLS; k++)
-            count += seqlz_default_lengths.token[k] == l;
-        fact_num(K("ch08.tok.fill.%u", l), count << (SEQLZ_TOKEN_BITS - l));
+            if (k == (seqlz_tables.enc.value[s] & ENC_CODE_MASK) << (SEQLZ_VALUE_BITS - n))
+                fact_fmt(K("ch08.val_entry.%u", s), "%#llx", seqlz_tables.decode.value[k]);
+        }
     }
+
+    /* the length values' table, and the token's: their lengths, and where the codes of each length are */
+    for (k = 0; k < SEQLZ_LEN_SYMBOLS; k++)
+        w += sprintf(w, "%s%u", k ? " " : "", seqlz_default_lengths.value[k]);
+    fact_str("ch08.val.lengths", lengths);
+    code_facts("val", seqlz_default_lengths.value, SEQLZ_LEN_SYMBOLS, SEQLZ_VALUE_BITS);
+    code_facts("tok", seqlz_default_lengths.token, SEQLZ_TOKEN_SYMBOLS + 1, SEQLZ_TOKEN_BITS);
     for (k = 0; k < SEQLZ_TOKEN_SYMBOLS; k++)
         n16 += seqlz_default_lengths.token[k] != 0;
     fact_num("ch08.tok.coded", n16);
@@ -354,7 +362,7 @@ static void ch08(void) {
     /* token 49's entries in bytes of the decode table, and in cache lines of 64
      * bytes */
     {
-        unsigned int c = fact_tables()->token.enc[49] & TOK_ENC_CODE_MASK, n = seqlz_default_lengths.token[49];
+        unsigned int c = seqlz_tables.enc.token[49] & ENC_CODE_MASK, n = seqlz_default_lengths.token[49];
         unsigned int first = (c << (SEQLZ_TOKEN_BITS - n)) * 4, end = ((c + 1) << (SEQLZ_TOKEN_BITS - n)) * 4;
 
         fact_num("ch08.tok49.byte_first", first);
@@ -374,8 +382,8 @@ static void ch08(void) {
         min = 99;
         max = 0;
         for (k = 0; k < 256; k++) {
-            min = seqlz_lit_sets[j][k] < min ? seqlz_lit_sets[j][k] : min;
-            max = seqlz_lit_sets[j][k] > max ? seqlz_lit_sets[j][k] : max;
+            min = seqlz_default_lengths.lit[j][k] < min ? seqlz_default_lengths.lit[j][k] : min;
+            max = seqlz_default_lengths.lit[j][k] > max ? seqlz_default_lengths.lit[j][k] : max;
         }
         fact_num(K("ch08.lit.%u.min", j), min);
         fact_num(K("ch08.lit.%u.max", j), max);
@@ -392,7 +400,9 @@ static void ch08(void) {
     fact_num("ch08.inc.tok34_col", 34 % 16 + 1);
     fact_num("ch08.inc.tok49_line", k + 49 / 16);
     fact_num("ch08.inc.esc_line", k + SEQLZ_ESCAPE / 16);
-    k = line_of("src/seqlz_lengths.h", "\t{") + 1;
+    k = line_of("src/seqlz_lengths.h", "\t.value = {") + 1;
+    fact_num("ch08.valinc.line", k);
+    k = line_of("src/seqlz_lengths.h", "\t\t{") + 1;
     fact_num("ch08.litinc.line", k);
     fact_num("ch08.litinc.line20", k + 0x20 / 16);
     fact_num("ch08.litinc.line60", k + 0x60 / 16);
@@ -417,35 +427,37 @@ static void random_page(u8* p) {
 }
 
 /*
- * The loop of seqlz_match_block() again, with what each position sees: its hash,
- * the table's candidate, the repeat offset and the two hits. The sequences it
- * finds must be those of seqlz_find(), or this program fails, so the steps are
- * those of the real matcher.
+ * The loop of seqlz_match_block() again, with what each position it tries sees: its
+ * hash, the table's candidate, the repeat offset, which it tries at pos + 1, and the
+ * two hits. The sequences it finds must be those of seqlz_find(), or this program
+ * fails, so the steps are those of the real matcher.
  */
 struct step {
-    unsigned int h, cand, last, rep_hit, cand_hit;
+    unsigned int tried, h, cand, last, rep_hit, cand_hit;
 };
 
 static void replay(const u8* src, struct step* at) {
     static u16 table[1U << SEQLZ_HASH_BITS];
     static struct seqlz_state st;
     static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
-    unsigned int pos = 1, anchor = 0, last = 1, n = seqlz_find(&st, src, seq, 2), i = 0;
+    const unsigned int limit = SEQLZ_BLOCK_SIZE - 9U;
+    unsigned int pos = 1, anchor = 0, last = 1, n = seqlz_find(&st, src, seq), i = 0;
 
     memset(table, 0, sizeof table);
     memset(at, 0, SEQLZ_BLOCK_SIZE * sizeof *at);
-    while (pos < SEQLZ_BLOCK_SIZE - 8U) {
-        u32 cur = get_unaligned_le32(src + pos);
+    while (pos < limit) {
         unsigned int h = seqlz_hash5(get_unaligned_le64(src + pos)), cand = table[h], m, len;
-        unsigned int rep_hit = get_unaligned_le32(src + pos - last) == cur;
-        unsigned int cand_hit = get_unaligned_le32(src + cand) == cur;
+        unsigned int rep_hit = get_unaligned_le32(src + pos + 1 - last) == get_unaligned_le32(src + pos + 1);
+        unsigned int cand_hit = get_unaligned_le32(src + cand) == get_unaligned_le32(src + pos);
 
-        at[pos] = (struct step){h, cand, last, rep_hit, cand_hit};
+        at[pos] = (struct step){1, h, cand, last, rep_hit, cand_hit};
         table[h] = (u16)pos;
         if (!(rep_hit | cand_hit)) {
             pos++;
             continue;
         }
+        if (rep_hit)
+            pos++;
         m = rep_hit ? pos - last : cand;
         len = 4U + seqlz_match_len(src + pos + 4, src + m + 4, src + SEQLZ_BLOCK_SIZE);
         last = pos - m;
@@ -456,20 +468,20 @@ static void replay(const u8* src, struct step* at) {
         i++;
         pos += len;
         anchor = pos;
-        if (pos < SEQLZ_BLOCK_SIZE - 8U)
+        if (pos < limit)
             table[seqlz_hash5(get_unaligned_le64(src + pos - 2))] = (u16)(pos - 2);
     }
     if (i + 1 != n) {
-        fprintf(stderr,
-                "facts/ch07_09.c: the replay of the matcher found %u sequences, "
-                "not %u\n",
-                i + 1,
-                n);
+        fprintf(stderr, "facts/ch07_09.c: the replay of the matcher found %u sequences, not %u\n", i + 1, n);
         exit(1);
     }
 }
 
 static void step_facts(const char* name, const u8* page, const struct step* at, unsigned int pos) {
+    if (!at[pos].tried) {
+        fprintf(stderr, "facts/ch07_09.c: the matcher does not try position %u of %s\n", pos, name);
+        exit(1);
+    }
     fact_hex(K("%s.%u.bytes", name, pos), page + pos, 5);
     fact_num(K("%s.%u.h", name, pos), at[pos].h);
     fact_num(K("%s.%u.cand", name, pos), at[pos].cand);
@@ -498,7 +510,7 @@ static void hash_facts(const char* name, const u8* bytes) {
 }
 
 static void ch09(void) {
-    static const unsigned int ptr_pos[] = {1, 2, 8, 9, 16, 17, 24, 25};
+    static const unsigned int ptr_pos[] = {1, 2, 8, 9, 16, 24, 120, 121};
     static const unsigned int ptr_seq[] = {0, 1, 13, 14, 15, 29, 30};
     static const u8 h1[8] = {0x10, 0x00, 0x56, 0x34, 0x12, 0x7f, 0, 0}, h2[8] = {0x20, 0x00, 0x56, 0x34, 0x12, 0x7f, 0, 0};
     static const u8 p[] = "ABCDEFGHIJKLMNOP", q[] = "ABCDEFGHIJKxMNOP";
@@ -510,8 +522,8 @@ static void ch09(void) {
     u64 x2 = get_unaligned_le64(p + 8) ^ get_unaligned_le64(q + 8);
 
     fact_num("ch09.lines", lines_of("src/seqlz_match.h"));
-    fact_num("ch09.limit", SEQLZ_BLOCK_SIZE - 8);
-    fact_num("ch09.limit_last", SEQLZ_BLOCK_SIZE - 9);
+    fact_num("ch09.limit", SEQLZ_BLOCK_SIZE - 9);
+    fact_num("ch09.limit_last", SEQLZ_BLOCK_SIZE - 10);
     fact_num("ch09.table_bytes", sizeof(u16) << SEQLZ_HASH_BITS);
     hash_facts("ch09.h1", h1);
     hash_facts("ch09.h2", h2);
@@ -529,7 +541,7 @@ static void ch09(void) {
     for (pos = 3; pos <= 7; pos++)
         cand0 += at[pos].cand != 0 || at[pos].rep_hit || at[pos].cand_hit;
     fact_num("ch09.ptr.miss3to7", cand0);
-    n = seqlz_find(&st, page, seq, 2);
+    n = seqlz_find(&st, page, seq);
     for (k = 0, pos = 0; k < n; k++) {
         unsigned int i;
 
@@ -558,7 +570,7 @@ static void ch09(void) {
     replay(page, at);
     for (pos = 398; pos <= 400; pos++)
         step_facts("ch09.rnd", page, at, pos);
-    n = seqlz_find(&st, page, seq, 2);
+    n = seqlz_find(&st, page, seq);
     for (k = 0, pos = 0; k < n; k++) {
         unsigned int at_match = pos + seq[k].literals;
 

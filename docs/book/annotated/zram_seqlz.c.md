@@ -8,10 +8,10 @@ For zram a compressor is a struct with function pointers ([chapter 1](book:#ch-z
 device, create the work memory once for each CPU, then compress and decompress lots of pages. You find
 all of these here.
 
-- [`compress()`](#b40) and [`decompress_1()`](#b62) do the work for level 1.
-- [`create_cctx()`](#b29) allocates the memory for writing.
-- [`bench_codec_seqlz_1`](#b79) puts it all together.
-- [Levels 2 and 3](#b89) also need memory for reading.
+- [`setup()`](#b9) says what seqlz can't do.
+- [`create_cctx()`](#b22) allocates the memory for writing, and [`create_dctx()`](#b29) the one for reading.
+- [`compress()`](#b42) and [`decompress()`](#b53) do the work.
+- [`bench_codec_seqlz`](#b66) puts it all together.
 
 The panels below are about everything around it: how the code gets into the kernel, what zram calls
 there, and how all of this is tested. You don't need them to understand the code.
@@ -63,12 +63,12 @@ copy.
 
 | file in the tree | from |
 | --- | --- |
-| `include/linux/seqlz.h` | `src/linux/seqlz.h`, without the `#if`s of the levels |
+| `include/linux/seqlz.h` | `src/linux/seqlz.h` |
 | `lib/seqlz/seqlz_format.h`, `seqlz_tables.h`, `seqlz_internal.h` | `src/`, without what only the harness uses |
 | `lib/seqlz/seqlz_compress.c` | `src/seqlz_compress.c`, with `seqlz_encoder.h` and `seqlz_match.h` in place |
 | `lib/seqlz/seqlz_compress_literals.c`, `seqlz_decompress.c`, `seqlz_decompress_literals.c` | `src/` |
 | `lib/seqlz/gen_seqlz_tables.c` | `src/seqlz_codes.c` and `tools/gen-tables/gen_seqlz_tables.c`: a program for the build machine, which writes the tables, `seqlz_tables.c`, when the kernel is built |
-| `lib/seqlz/seqlz_lengths.h` | the code lengths, written in the tree by its `scripts/gen-seqlz-lengths.py` from `lib/seqlz/seqlz_counts.txt`; `src/seqlz_lengths.h` is the same file without `static` |
+| `lib/seqlz/seqlz_lengths.h` | the code lengths, written in the tree by its `scripts/gen-seqlz-lengths.py` from `lib/seqlz/seqlz_counts.txt`; `src/seqlz_lengths.h` is the same |
 | `scripts/gen-seqlz-lengths.py`, `lib/seqlz/seqlz_counts.txt` | `tools/kernel-port/gen-seqlz-lengths.py` and `bench/seqlz_counts.txt` |
 | `lib/seqlz/tests/seqlz_kunit.c` | `tools/kernel-port/seqlz_kunit.c`, with values from `docs/format.md` filled in |
 | `lib/Kconfig`, `lib/Kconfig.debug`, `lib/Makefile`, `lib/seqlz/Makefile` | `CONFIG_SEQLZ`, and `CONFIG_SEQLZ_KUNIT_TEST` with the other KUnit tests of `lib/`; `-O3` as `lib/lz4` |
@@ -82,12 +82,14 @@ Not a lot. `src/` is written like kernel code, so most files are just copied. Th
 because what's tested here should be what runs there. The differences:
 
 - **The matcher and the encoder are put into `seqlz_compress.c`.** Here they are headers, because [the
-  tests need the matcher too](seqlz_harness.c.html#b17). In the kernel there is only one user, and it's
+  tests need the matcher too](seqlz_harness.c.html#b31). In the kernel there is only one user, and it's
   easier to read as a single file.
 - **`seqlz_codes.c` becomes a program** that [runs when the kernel is built](#ch-codes--kernel).
 - **All that's only for tests is gone.**
-- **There is no `#if SEQLZ_LEVELS` any more.** Each patch of the series [has the code for its
-  level](linux-seqlz.h.html#b23), and nothing else.
+
+For the mailing list, `series.sh` makes four patches from it: [one for
+`prefetch()`](#ch-zram-glue--prefetch-patch), then the library, its tests, and zram's backend. After each
+of them the kernel has to compile and work. That way they can be reviewed one after the other.
 
 The script changes text, and that's fragile. If the text it looks for isn't there any more, it stops
 with an error, so that it never silently writes something wrong.
@@ -173,9 +175,9 @@ page is written or read:
     <text x="565" y="63">read_compressed_page()</text>
     <text x="263" y="163">dst: the stream's buffer of 2 pages</text>
     <text x="565" y="163">src: in zsmalloc, or local_copy</text>
-    <text x="263" y="221">wrkmem = ctx->context, params->level</text>
-    <text x="565" y="221">wrkmem = ctx->context</text>
-    <text x="263" y="279">its static seqlz_compress_block()</text>
+    <text x="263" y="221">wrkmem = ctx->context</text>
+    <text x="565" y="221">the page is prefetched first</text>
+    <text x="263" y="279">the matcher and the encoder</text>
     <text x="565" y="279">the decoder itself</text>
   </g>
   <g class="acc">
@@ -191,25 +193,25 @@ page is written or read:
   </g>
   <g font-size="11" text-anchor="middle">
     <text x="263" y="342">the matcher's hash table, {{size.state|grp}} bytes</text>
-    <text x="263" y="357">kmalloc-8k: {{ch15.mem.cctx_gets|grp}} bytes, every level</text>
+    <text x="263" y="357">kmalloc-8k: {{ch15.mem.cctx_gets|grp}} bytes</text>
     <text x="565" y="342">decompression, {{const.MEM_DECOMPRESS|grp}} bytes</text>
-    <text x="565" y="357">kmalloc-8k: {{ch15.mem.dctx_gets|grp}} bytes, levels 2 and 3</text>
+    <text x="565" y="357">kmalloc-8k: {{ch15.mem.dctx_gets|grp}} bytes</text>
   </g>
   <g font-size="12">
-    <text x="118" y="390" class="acc">seqlz-1: {{ch01.cctx_kib}} KiB per CPU, seqlz-2 and seqlz-3: {{ch01.split_kib}} KiB per CPU</text>
-    <text x="118" y="410" class="mut" font-size="11">without the split: one allocation for both, {{ch01.union_kib}} KiB per CPU at every level</text>
+    <text x="118" y="390" class="acc">both together: {{ch01.split_kib}} KiB per CPU</text>
+    <text x="118" y="410" class="mut" font-size="11">without the split: one allocation for both, {{ch01.union_kib}} KiB per CPU</text>
   </g>
 </svg>
 </div>
-<figcaption>A page written and a page read, from zram to the library, and the work memory per CPU that the backend allocates when a CPU comes up, as <code>kmalloc()</code> hands it out; level 1 has no decompression context.</figcaption>
+<figcaption>A page written and a page read, from zram to the library, and the work memory per CPU that the backend allocates when a CPU comes up, as <code>kmalloc()</code> hands it out.</figcaption>
 </figure>
 
 Without the split there is only one context for both directions:
 
 @listing tools/kernel-port/backend_seqlz.c {{ch15.backend.create.a}}-{{ch15.backend.create.b}}
 
-**Why is a single buffer enough?** The compressor needs {{size.state}} bytes, the decompressor
-{{const.MEM_DECOMPRESS}}. The simple solution is a struct with both. But that's more than 8 KiB, and
+**Why is a single buffer enough?** The compressor needs {{size.state|grp}} bytes, the decompressor
+{{const.MEM_DECOMPRESS|grp}}. The simple solution is a struct with both. But that's more than 8 KiB, and
 [the allocator only has fixed sizes](#ch-zram--work-memory), so the next one is 16.
 
 But the two never run at the same time. zram has a lock for each CPU's context, and holds it for the
@@ -221,8 +223,7 @@ And with the split:
 
 @listing tools/kernel-port/backend_seqlz.c {{ch15.backend.split.a}}-{{ch15.backend.split.b}}
 
-Now the two are separate, and there is nothing to share. Levels 2 and 3 need 8 KiB for each direction.
-Level 1 doesn't need anything for reading, so it stays at 8.
+Now the two are separate, and there is nothing to share. It needs 8 KiB for each direction.
 
 Why does it matter at all, on a phone with several GB? It doesn't matter much. But this memory is there
 for each CPU, all the time, even if the phone never swaps. And a compressor that is made to save memory
@@ -238,13 +239,7 @@ Three decisions are in here:
   once more.
 - **A dictionary is an error.** It would be easy to ignore it. But whoever sets one expects that it does
   something.
-- **No level means level 2.** Any other number than 1 to 3 is an error.
-
-You can choose the level for each device:
-
-```text
-echo "algo=seqlz level=1" > /sys/block/zram0/algorithm_params
-```
+- **So is a level.** There is only one way to compress, and a level that does nothing would be a lie.
 
 `ZCOMP_RW_SPLIT` is not a macro of the kernel. `port.py` looks at the version of zram, and keeps only
 the part that fits.
@@ -252,13 +247,14 @@ the part that fits.
 @more {#ch-zram-glue--backend-calls} Compress and decompress in the kernel
 @listing tools/kernel-port/backend_seqlz.c {{ch15.backend.pages.a}}-{{ch15.backend.pages.b}}
 
-Almost nothing to do here, just give everything to the library. There is no prefetch for the page
-either, [unlike in the benchmarks](#ch-zram-glue--prefetch).
+Give everything to the library. The only thing that's done here is [the
+prefetch](#ch-zram-glue--prefetch) of the compressed page. When a page comes back from swap, it was mostly
+written long ago, and has left the cache.
 @end
 @more {#ch-zram-glue--prefetch-patch} A patch for the kernel's `prefetch()`
-The decoder uses `prefetch()` to [load its tables early](#ch-dec-basics--prefetch). On x86-64 this did
-nothing at all when the kernel was compiled with clang, and there was not even a warning ([the whole
-story](#ch-compat--prefetch)). The kernel is built without the SSE instructions, and clang thinks that
+The backend uses `prefetch()` for the page, and the decoder to [load its tables
+early](#ch-dec-basics--prefetch). On x86-64 this does nothing at all when the kernel is compiled with
+clang, and there is not even a warning ([the whole story](#ch-compat--prefetch)). The kernel is built without the SSE instructions, and clang thinks that
 prefetching belongs to these.
 
 Inline assembly in seqlz would be a workaround, but only for seqlz. So there is a small patch for the
@@ -315,9 +311,8 @@ Then there is `stress.sh`, which starts a whole kernel, lets it run out of memor
 page that comes back from the swap.
 @end
 @more {#ch-zram-glue--tests} The tests for this file
-There are two. The first gives a dictionary to the codecs, and checks that it changes nothing. The
-second checks how much memory they allocate, and that level 1 really works without a context for
-reading.
+There are two. The first checks how much memory it allocates for each direction, and what the kernel's
+allocator would make of it. The second checks that a level and a dictionary are refused.
 @end
 @more {#ch-zram-glue--fuzzing} The fuzzers, and a second decoder
 A fuzzer tries random inputs, sees which ones reach new code, and changes these a bit more. Tests only
@@ -325,19 +320,20 @@ find the mistakes that somebody has thought of. A fuzzer finds the others. There
 
 - **Any bytes into the decoder.** It may say that they are wrong, but it must never touch memory that
   isn't its own.
-- **Any page through both.** The same page must come out, and it must fit into two pages.
+- **Any page through both.** The same page must come out, and it must fit into two pages. And the
+  [test functions](seqlz_harness.c.html) must write the same bytes as the compressor.
 - **Any sequences into the encoder.** This one was added after [a bug that the others couldn't
   find](#ch-encoder--raw).
-- **Two decoders against each other.** This is the most interesting one.
+- **Several decoders against each other.** This is the most interesting one.
 - **Valid pages, then damaged.** Random bytes are nearly always wrong right at the start, and then the
   decoder stops. This one writes pages that are correct, with everything the format allows, and breaks
   them afterwards. So it gets much deeper.
 
-What's the second decoder for? If the encoder and the decoder have the same misunderstanding, all tests
+What's a second decoder for? If the encoder and the decoder have the same misunderstanding, all tests
 are fine, because they fit together. So there is another decoder, `tools/seqlz-ref/seqlz_ref.c`, written
 only with the specification. It's slow and simple, reads one bit after the other, and checks each rule.
-When the two don't agree there is a bug in one of them, or a sentence in the specification can be
-understood in two ways. In billions of inputs there was no difference
+And two more were written by AI agents that have never seen the code. When they don't agree there is a bug
+in one of them, or a sentence in the specification can be understood in two ways
 ([format.md](https://github.com/martinus/seqlz/blob/main/docs/format.md#how-this-file-was-checked)).
 
 The fuzzers run for a minute with each change, and for much longer every day.
@@ -347,7 +343,7 @@ Some CPUs store the high byte of a number first. The compressed page must still 
 hashes and tests would mean nothing there. In the beginning this didn't work at all, and on such a CPU
 [no page came back correctly](#ch-compat--endian).
 
-Now a small program compresses {{ch15.endian.runs|grp}} times and calculates a hash of everything. It
+Now a small program compresses {{ch05.endian_pages}} pages and calculates a hash of everything. It
 must be the same on all of them:
 
 ```text
@@ -362,8 +358,8 @@ compare this line.
 | --- | --- |
 | `format` | `clang-format` 21.1.8 on every `.c`, `.h` and `.cpp` |
 | `test` | `seqlz_test` built 3 ways: gcc debug with sanitizers, clang release, gcc release on arm64 |
-| `fuzz` | `fuzz/smoke.sh 60` with ASan and UBSan, also built with only levels 1 and 2, and with MSan |
-| `same-bytes` | `test/seqlz_endian.c` on x86-64, 32-bit x86 and s390x, outputs diffed; the generated tables on s390x; `test/levels.sh` with gcc and clang |
+| `fuzz` | `fuzz/smoke.sh 60` with ASan and UBSan, and once more with MSan |
+| `same-bytes` | `test/seqlz_endian.c` on x86-64, 32-bit x86 and s390x, outputs diffed; the generated tables on s390x; the rules of `tools/swap-cost.py` |
 | `docs` | `tools/seqlz-ref/check.sh` and `tools/check-links.py` |
 | `book` | this book, `docs/book/build.py --check` and `lint.py`; `pages` publishes it from `main` |
 | `kernel-port` | `check.sh` for x86-64 (gcc), arm64, arm and s390 (clang) |
@@ -382,104 +378,89 @@ a virtual machine and on a phone.
 
 ## Setting up
 
-@@ 1-9
+@@ 1-8
 @anchor ch-zram-glue
+Two headers, and they are the two sides that are put together here: seqlz, and the copy of zram's interface.
+
+@@ 9-16
+There is nothing to set up. It only refuses what seqlz doesn't have: pages with another size, a level, and a
+dictionary. The kernel's version [does the same](book:#ch-zram-glue--backend-params).
+
 zram can have a *dictionary* for each device. That's a file with typical data, and `lz4` and `zstd` can
 refer to it from the first byte. For small pages this helps, as normally there is nothing at the start
-of a page that could be repeated.
-
-seqlz doesn't need one: its tables already know what a typical page looks like. Here it's ignored, in
-the kernel [it's an error](book:#ch-zram-glue--backend-params).
+of a page that could be repeated. seqlz doesn't need one: its tables already know what a typical page
+looks like.
 @more {#ch-zram-glue--head} Couldn't a dictionary have better tables?
-That was the idea once. Someone could train tables with the pages from their own phone, and give them to
-zram. But when it was measured, this [saved too
+Someone could train tables with the pages from their own phone, and give them to zram. But when it was
+measured, this [saved too
 little](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are).
 So the tables are fixed, and this has a big advantage: a page can always be read, and nobody has to know
 with which tables it was written.
 @end
 
-@@ 10-17
-There is nothing to set up. It only checks the size of the pages, as the benchmarks can also use pages
-with 16 KiB for the other compressors.
-@more {#ch-zram-glue--setup} It wasn't always this simple
-At first each device had tables of its own, more than 40 KB, and they were calculated right here. But
-they were always the same. The review of the kernel's version asked why, and there was no good answer.
-Now they exist [only once](#ch-zram-glue--init).
-@end
+@@ 17-21
+Nothing to release, because all devices use the same tables, and these are [constants](#ch-zram-glue--init).
 
-@@ 18-28
-Nothing to release. `destroy()` is used for both kinds of context.
+## Work memory
 
-## Work memory and compress
-
-@@ 29-39
+@@ 22-28
 The hash table for the matcher, once for each CPU. `bench_zalloc()` doesn't just allocate. It also
 counts how many bytes the kernel's allocator would really use for it, because [that's often
 more](book:#ch-zram--work-memory) than what you have asked for.
 @more {#ch-zram-glue--cctx} One buffer for different things
-The hash table has {{ch17.hash_slots}} entries with 2 bytes. When the matcher is done, nobody needs them
-any more. So [levels 2 and 3](#ch-literals-enc--in-place) use the same memory again for the literals.
+The hash table has {{ch17.hash_slots|grp}} entries with 2 bytes. When the matcher is done, nobody needs them
+any more. So the encoder uses [the same memory again](#ch-literals-enc--slots) for the literals.
 @assert ch17.hash_slots * 2 == size.state and size.state >= 4096
 @end
 
-@@ 40-54
+@@ 29-35
+For reading a page. Coded literals can't be used directly, as the decoder wants to copy them in pieces of
+any length. So all of them are decoded into this buffer first, and then the page is put together from
+there.
+@more {#ch-zram-glue--fast-lit} Why 16 bytes more than a page?
+The decoder always copies 16 bytes, even if it needs only one, because [this is
+faster](book:#ch-dec-basics). So behind the last literal there must be something that can be read.
+
+In total it's {{const.MEM_DECOMPRESS|grp}} bytes, and together with the hash table the allocator gives
+{{ch15.mem.split_gets|grp}} for each CPU, which is still less than `lz4` takes.
+@assert const.MEM_DECOMPRESS == 4096 + 16
+@end
+
+@@ 36-41
+The same for both kinds of context.
+
+## Compress and decompress
+
+@@ 42-52
 @anchor ch-zram-glue--fast
 `dst_len` is used for two things, as zram wants it. On the way in it's the size of the buffer, on the
 way out it's the size of the page.
 
-@@ 55-61
-zram's function has no parameter for the level, so there is one for each.
+The checks are only for wrong use. `seqlz_compress()` itself [never fails](linux-seqlz.h.html#b28).
 
-@@ 62-78
-Level 1 doesn't have coded literals. The decoder can take them [directly from the compressed
-page](book:#ch-decode--paths) and doesn't need a buffer, so it gets `NULL`. Should there be a page with
-coded literals from another level, it returns an error.
+@@ 53-65
+`bench_prefetch_page()` tells the CPU to load the page now, as it's needed in a moment. The kernel's
+version does it for the compressed page too, but not for the one that is written. So be careful when you
+compare these numbers with the ones from the kernel.
 
-`bench_prefetch_page()` tells the CPU to load the page now, as it's needed in a moment. In the kernel
-this isn't done, so be careful when you compare these numbers with the ones from the kernel.
+Here `seqlz_decompress()` can fail, and then the page is lost. There is nothing else one could do.
 @more {#ch-zram-glue--prefetch} Is it a good idea to prefetch the whole page?
 @listing bench/kernel_codecs/zram_codec.h {{ch15.prefetch_page.a}}-{{ch15.prefetch_page.b}}
 
 A CPU notices when memory is read from front to back, and loads the next part on its own. But the
-decoder reads in many places at once: the literals, the sequences, and with coded literals 8 streams. So
-it could help to tell it in advance.
+decoder reads in many places at once: the sequences, and with coded literals 8 streams. So it helps to
+tell it in advance. The cache misses then all wait at the same time, and not one after the other.
 
-It was tried in the kernel. For the compressed page it was clearly faster, for `lz4` as well
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)).
-But this would be a change in zram, and not in seqlz.
+For the compressed page it's faster on a PC and on a phone, and so [the kernel's
+backend](#ch-zram-glue--backend-calls) does it
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#the-pages-own-prefetch-in-zrams-backend-swap-ins-11-to-21-faster-in-the-vm-and-5-to-8-on-the-mi-9t-kept)).
+`lz4` gets faster with it as well
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/kernel.md#zram-prefetch-the-compressed-data-before-decompression)),
+but for all compressors together it would be a change in zram.
 
 For the page that is *written*, it didn't help. On the phone's large core it even made things slower
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#7-the-phones-module-did-not-prefetch-the-compressed-data-23-µs-faster-warm-reads-on-the-a55)).
 @end
 
-@@ 79-88
-What zram gets to see. There is no `create_dctx`, so there is no memory for reading.
-
-## Levels 2 and 3
-
-@@ 89-99
-Coded literals can't be used directly. All of them are decoded into this buffer first, and then the page
-is put together from there. At level 3 the page's own table is in there as well.
-@more {#ch-zram-glue--fast-lit} Why 16 bytes more than a page?
-The decoder always copies 16 bytes, even if it needs only one, because [this is
-faster](book:#ch-dec-basics). So behind the last literal there must be something that can be read.
-
-In total it's {{const.MEM_DECOMPRESS|grp}} bytes, and together with the hash table
-{{ch15.mem.split_gets|grp}} for each CPU, which is still less than `lz4` takes.
-@end
-
-@@ 100-113
-Two more small functions for the levels.
-@more {#ch-zram-glue--level-3} Doesn't level 3 need more memory?
-It has a lot more to remember: the literals as differences, a table, and where the literals were in the
-page. But at each point some buffer is just not in use. The [records](#ch-encoder--records) are in the
-output buffer behind the page, and the [rest](#ch-literals-enc--the-work-memory) goes into the hash
-table's memory. When there isn't enough room it still works, only without the deltas.
-@end
-
-@@ 114-125
-The same function for both levels. Each page says in its header what it is, so it can read all of them,
-level 1 too.
-
-@@ 126-148
-And two more entries for zram.
+@@ 66-76
+What zram gets to see. In the kernel it's a `const struct zcomp_ops` with the same fields.

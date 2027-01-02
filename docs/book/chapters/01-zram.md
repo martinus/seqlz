@@ -126,8 +126,8 @@ sense when you think of a cold cache. [Chapter 3](#ch-cpu--cache) comes back to 
 
 ::: measured The codec is only half of a swap-in
 A swap-in is more than decompression: the CPU enters the kernel, the kernel finds the swap entry, gets a free page
-and maps it. In a virtual machine on a Ryzen 9 7950X this fixed part is about as long as the
-decompression by `seqlz-2`. So a decoder that takes 40% longer makes the whole swap-in only about 20% longer
+and maps it. In a virtual machine on a Ryzen 9 7950X this fixed part was about as long as the
+decompression by seqlz, 6th October 2026. So a decoder that takes 40% longer makes the whole swap-in only about 20% longer
 ([explored-designs.md, "The whole page fault"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-whole-page-fault-the-kernels-part-is-the-same-for-every-codec-the-gap-to-lz4-about-halves)).
 This also works against us: however fast the decoder gets, that half stays.
 :::
@@ -216,14 +216,13 @@ and its other allocator, `vmalloc()`, to whole pages:
 | `lz4` | 16 416 bytes | 20 KiB |
 | `lzo-rle` | 16 384 bytes | 16 KiB |
 | `zstd` 3 | 186 112 bytes | 188 KiB |
-| `seqlz-1` | {{size.state|grp}} bytes | {{ch01.cctx_kib}} KiB |
-| `seqlz-2`, `seqlz-3` | {{size.state|grp}} bytes to compress, {{const.MEM_DECOMPRESS|grp}} to decompress | {{ch01.cctx_kib}} + {{ch01.dctx_kib}} KiB |
+| `seqlz` | {{size.state|grp}} bytes to compress, {{const.MEM_DECOMPRESS|grp}} to decompress | {{ch01.cctx_kib}} + {{ch01.dctx_kib}} KiB |
 @assert ch01.cctx_kib == ch01.dctx_kib == 8 and ch01.union_kib == 8
 
 This is why the rounding matters: for seqlz a work memory of 8193 bytes would cost twice as much as one of 8192. So the
 matcher's table is exactly 8 KiB, and everything else the compressor needs has to find a place in that table
-once it is not needed any more ([where everything goes](#ch-header--state)). The decoder needs
-no work memory at all at level 1, as it copies the new bytes of the page straight out of the compressed input.
+once it is not needed any more ([where everything goes](#ch-header--state)). The decoder has only one buffer,
+the decoded literals of a page.
 
 The two sizes can also share one allocation, as a CPU never compresses and decompresses at the same time in today's zram. A patch series
 of October 2026 gives zram separate contexts for the two, and then they are two allocations. The backend
@@ -257,12 +256,11 @@ their length, and that is all it can rely on: there is no checksum, no version a
 original. The benchmarks call seqlz through a copy of this interface, and its decompress function shows
 the whole contract:
 
-@listing src/zram_seqlz.c 114-124
+@listing src/zram_seqlz.c 53-64
 
-zram's `params` also carry the compression **level**, which an administrator can set per device. This is how the three
-levels of seqlz are chosen, and 2 is the default. A **dictionary**, sample data that some codecs can be
-given at run time, can be set there as well. seqlz refuses it: its training happened
-long before, and the result is in the tables.
+zram's `params` can also carry a compression **level** and a **dictionary**, sample data that some codecs can be
+given at run time. An administrator sets them per device. seqlz refuses both. There is only one way it compresses a page, and
+its training happened long before, the result is in the tables.
 
 ## The decoder must survive any input {#ch-zram--safety}
 
@@ -308,8 +306,8 @@ choice on phones. Both look for repeated bytes and write down the result in whol
 write, and wastes bits. `zstd` finds about the same repeats and then spends real effort on writing them down
 in as few bits as possible.
 
-There is a large gap between them: `zstd` needs about 30% less memory than `lz4` and takes twice as long per page, on a phone more
-than three times. seqlz is aimed at this gap. [Chapter 2](#ch-compression--formats) compares how `lz4`,
+There is a large gap between them: `zstd` needs about 30% less memory than `lz4` and takes twice as long per page, on a phone almost
+three times. seqlz is aimed at this gap. [Chapter 2](#ch-compression--formats) compares how `lz4`,
 `zstd` and seqlz write down the same page.
 
 ## The score: what is a microsecond worth? {#ch-zram--score}
@@ -337,36 +335,43 @@ $$\text{score} = \text{memory} + \lambda \times \text{time}$$
 The lowest score wins. The animation goes through the exchange rates, from "memory is all that counts" to
 "time is all that counts":
 
-@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 22nd December 2026, without the work memory per CPU.
+@anim score wide Each codec's score at one exchange rate after the other. zram as swap in a virtual machine on a Ryzen 9 7950X, means over four sets of pages from a phone and a desktop, 2nd January 2027, without the work memory per CPU.
 
 What you see there is that some codecs win at some rate, and some never do. Those that can win form the
-lower left edge of the chart, the **hull**. `lz4` and the three levels of seqlz are on it, and each has its own
-range:
+lower left edge of the chart, the **hull**. Three are on it, and each has its own range:
 
 | if one µs per page is worth to you ... | then the lowest score has |
 | --- | --- |
-| more than 1030 bytes | `lz4` |
-| 200 to 1030 bytes | `seqlz-1` |
-| 49 to 200 bytes | `seqlz-2` |
-| less than 49 bytes | `seqlz-3` |
+| more than 685 bytes | `lz4` |
+| 1 to 685 bytes | `seqlz` |
+| less than 1 byte | `zstd` 3 |
 
-`lzo-rle` and `zstd` 3 are not on it: whatever a microsecond is worth, another codec is the better choice. For
-`zstd` this is close, though. On the pages of a desktop alone it takes slightly less memory than `seqlz-3`,
-for almost twice the time. And on the small cores of a phone every codec takes much longer, `seqlz` more so than `lz4`, so there `seqlz-1` starts
-to pay off only below 48 bytes per µs
+`lzo-rle` is not on it: whatever a microsecond is worth, another codec is the better choice. `zstd` 3 stores 0.8% less than
+`seqlz` in twice the time. That is the mean, on the pages of a desktop alone it is about 3% less, and on those of a phone it stores more. On the cores of a phone
+every codec takes longer, and `seqlz` more so than `lz4`. On a Mi 9T `seqlz` has the lowest score only below 200 bytes per µs on a big core and below 36 on a small one
 ([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#3-what-it-buys) has all
 machines).
 
-The hull is also how a change of seqlz is judged. An earlier plan had bars to pass, e.g. "the slowest 1% of reads
-no slower than with `lz4`". That was a mistake: a design that saved 4% of memory failed because
-it was one microsecond above the bar, and nobody had asked what the microsecond was worth. Now the question
-is always how many bytes a change saves for the time it adds, and whether a neighbour on the hull is
-already the cheaper way to get the same.
+## One number to judge a change {#ch-zram--swap-cost}
+
+The score is good for comparing codecs that exist, because everybody can use their own $\lambda$. It is bad for
+improving one. Whoever works on the code needs to know whether a change is good, and "that depends" is not an
+answer. So changes of seqlz are judged with a single number without any $\lambda$ in it, the **swap cost**, and lower is
+better:
+
+$$\text{cost} = \text{bytes}^2 \times (\text{read} + \text{write})$$
+
+Why are the bytes squared? Because larger pages hurt twice. Each one takes more memory, so there is
+less left for the programs, and then more pages have to be swapped. In numbers: 1% fewer bytes are worth 2% less time. This is a
+model. It was checked with slowed down and enlarged variants of seqlz, on app switching on a phone and on a few jobs on a PC that were short of
+memory, and it has most of them in the order of the measured times
+([`docs/swap-cost.md`](https://github.com/martinus/seqlz/blob/main/docs/swap-cost.md#where-the-formula-comes-from)).
+Most of the "not worth it" in this book comes from one of these two numbers.
 
 ::: warn A benchmark that reads each page several times is too kind to the decoder
 Reading a page again and again trains the CPU's branch predictor on that very page ([chapter
 3](#ch-cpu--branches)). In a real swap-in each page is seen once, and when this was found, on 7th
-October 2026, `seqlz-2` guessed about 110 branches more wrong per page ([explored-designs.md, "The
+October 2026, seqlz guessed about 110 branches more wrong per page than in such a loop. Most of these branches are gone by now ([explored-designs.md, "The
 decoder in a fault,
 found"](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides)).
 The times above are of real page faults, so they have this in them. Older numbers in the repository
@@ -389,11 +394,14 @@ often do not.
 
 The goal of the project is to get seqlz merged into Linux as a zram backend. The argument for it is memory at
 a small cost in time. It is not an argument for faster reads: a cold swap-in with
-`seqlz-2` takes longer than with `lz4`, on every machine that was measured.
+seqlz takes longer than with `lz4` on every machine that was measured, 18% longer in the virtual machine on the Ryzen and
+36% on the small cores of a Mi 9T
+([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 2nd January 2027).
 
 Three things are open. The 0.73 reads per write are from one phone and one person. Whether anybody can feel the slower
 reads on the small cores of a phone is not measured; launching apps on a phone with little memory got faster,
 because more of them stayed in memory
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#the-app-test-with-10-runs-per-codec-all-levels-and-lzo-78-cold-launches-of-480-with-seqlz-3-160-with-seqlz-2-163-with-zstd-3-437-with-lz4)).
-And Android is moving to pages of 16 KiB. seqlz would compress such a page as four blocks, which works, but
-wastes some of what a larger block could save.
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#the-app-test-with-the-same-disksize-for-every-codec-seqlz-3-launches-apps-26-faster-than-lz4-with-34-less-memory-as-fast-as-zstd-157-for-10-less-cpu-time-in-the-kernel)).
+And Android is moving to pages of 16 KiB. The format allows blocks of that size, but the code in this book only does 4 KiB. So such a
+page would need four blocks, and a prototype needs 6% to 10% less memory with one
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).

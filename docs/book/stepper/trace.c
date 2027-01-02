@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * trace.c: the pages of chapter 14's step-through, compressed by seqlz_compress_block() and decoded by a
+ * trace.c: the pages of chapter 14's step-through, compressed by seqlz_compress() and decoded by a
  * copy of seqlz_decompress() that records every step (instrument.py). Prints JSON: per page its bytes,
  * the compressed bytes, the literals the decoder reads, and the steps. Fails if a page does not
  * decode to itself.
  *
  * cc -O1 -I<repo>/src -I<dir of dec_inst.c> trace.c
- * <repo>/src/seqlz_{codes,compress,compress_literals,decompress_literals,lengths}.c seqlz_tables.c, the tables
+ * <repo>/src/seqlz_{codes,compress,compress_literals,decompress_literals}.c seqlz_tables.c, the tables
  * tools/gen-tables/gen-tables.sh writes
  */
 #include <stdio.h>
@@ -23,11 +23,11 @@ static void stepper_step(int line,
                          unsigned int tok,
                          unsigned int nl,
                          unsigned int len,
-                         unsigned int off,
-                         unsigned int last,
-                         unsigned int skip);
-#define STEP_OUT() stepper_step(__LINE__, d, lit, &br, tok, 0, 0, 0, last, skip)
-#define STEP_IN() stepper_step(__LINE__, d, lit, &br, tok, nl, len, off, last, skip)
+                         unsigned long off,
+                         unsigned long last,
+                         bool room_for_next);
+#define STEP_OUT() stepper_step(__LINE__, d, lit, &br, tok, 0, 0, 0, last, room_for_next)
+#define STEP_IN() stepper_step(__LINE__, d, lit, &br, tok, nl, len, off, last, room_for_next)
 #include "dec_inst.c"
 #include "pages.h"
 
@@ -41,10 +41,10 @@ static void stepper_step(int line,
                          unsigned int tok,
                          unsigned int nl,
                          unsigned int len,
-                         unsigned int off,
-                         unsigned int last,
-                         unsigned int skip) {
-    printf("%s[%d,%ld,%ld,%ld,%d,%u,%u,%u,%u,%u,%u,%u,%u]",
+                         unsigned long off,
+                         unsigned long last,
+                         bool room_for_next) {
+    printf("%s[%d,%ld,%ld,%ld,%d,%u,%u,%u,%u,%u,%lu,%lu,%d]",
            g_steps++ ? "," : "",
            line,
            (long)(d - g_dst),
@@ -58,27 +58,27 @@ static void stepper_step(int line,
            len,
            off,
            last,
-           skip);
+           room_for_next);
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], comp[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS];
+    static u8 page[SEQLZ_BLOCK_SIZE], comp[SEQLZ_COMPRESS_BOUND], out[SEQLZ_BLOCK_SIZE];
+    static u64 wrkmem[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
     static struct seqlz_state st;
     static const struct {
         const char* id;
         void (*make)(u8*);
-        int coded;
     } pages[] = {
-        {"ab", ab_page, 0},
-        {"slab", slab_page, 1},
+        {"ab", ab_page},
+        {"slab", slab_page},
     };
     unsigned int k;
 
-    printf("{\"consts\":{\"PAGE\":%u,\"SCRATCH\":%u,\"FAST_BLOCK_ROOM\":%u,\"FAST_LIT_ROOM\":%u,"
+    printf("{\"consts\":{\"PAGE\":%u,\"FAST_BLOCK_ROOM\":%u,\"FAST_LL_MAX\":%u,\"FAST_LIT_ROOM\":%u,"
            "\"FAST_IN_ROOM\":%u,\"TOKEN_BITS\":%u,\"LL_CAP\":%u,\"ML_CAP\":%u,\"HEADER\":%u},\"pages\":{",
            SEQLZ_BLOCK_SIZE,
-           SEQLZ_SCRATCH,
            FAST_BLOCK_ROOM,
+           FAST_LL_MAX,
            SEQLZ_LIT_ROOM,
            FAST_IN_ROOM,
            SEQLZ_TOKEN_BITS,
@@ -90,20 +90,18 @@ int main(void) {
         int coded;
 
         pages[k].make(page);
-        n = seqlz_compress_block(&st, page, comp, sizeof(comp), pages[k].coded ? 2U : 1U);
-        if (!n)
-            return 1;
+        n = seqlz_compress(page, comp, &st);
         n_lit = get_unaligned_le16(comp);
         coded = (n_lit & SEQLZ_LIT_CODED) != 0;
         n_lit &= SEQLZ_LIT_CODED - 1U;
         g_dst = out;
         g_src = comp;
-        g_lit = coded ? scratch : comp + SEQLZ_HEADER;
+        g_lit = coded ? (const u8*)wrkmem : comp + SEQLZ_HEADER;
         g_steps = 0;
         memset(out, 0, sizeof(out));
         printf("%s\"%s\":{\"coded\":%d,", k ? "," : "", pages[k].id, coded);
         printf("\"steps\":[");
-        if (seqlz_decompress(comp, n, out, scratch) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
+        if (seqlz_decompress(comp, n, out, wrkmem) || memcmp(out, page, SEQLZ_BLOCK_SIZE)) {
             fprintf(stderr, "trace.c: page %s does not decode to itself\n", pages[k].id);
             return 1;
         }
@@ -115,12 +113,12 @@ int main(void) {
         array("lit", g_lit, n_lit);
         if (coded) {
             /* the length of each literal's code in the page's table, byte 2's low 3 bits */
-            const struct lit_table* lt = &seqlz_tables.lit[comp[2] & 7U];
+            const u16* enc = seqlz_tables.lit[comp[2] & 7U].enc;
             unsigned int j;
 
             printf(",\"litlen\":[");
             for (j = 0; j < n_lit; j++)
-                printf("%s%u", j ? "," : "", lt->enc[g_lit[j]] & 0xffU);
+                printf("%s%u", j ? "," : "", enc[g_lit[j]] & 63U);
             printf("]");
         }
         printf("}");

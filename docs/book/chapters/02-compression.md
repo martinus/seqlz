@@ -147,7 +147,7 @@ Give it this page, and others.
 
 The compressor here is **greedy**: it takes the first match it gets and continues behind it. One can search
 longer, compare several candidates, or look whether the next position has a better match. That makes
-pages smaller and each write slower. seqlz tried several of these and stays with the greedy one, for all three levels
+pages smaller and each write slower. seqlz tried several of these and stays with the greedy one
 ([chapter 6](#ch-decisions--matcher) has why).
 
 ## How many bits does a number need? {#ch-compression--entropy}
@@ -175,8 +175,8 @@ An example from seqlz. It sorts every offset into one of 6 **offset classes**, a
 | 5 | multiple of 8, 256 to 2040 | {{ch02.cls.5.share}}% | {{ch02.cls.5.info}} |
 
 A fixed width needs 3 bits for 6 values. The entropy is {{ch02.cls.entropy}} bits. So there is something to
-gain, when class 0 gets less than 3 bits.
-@assert ch02.cls[0].info < "3" < ch02.cls[1].info
+gain when class 0 gets less than 3 bits, and for that the rare classes may take more.
+@assert ch02.cls[0].info < "2" and "3" < ch02.cls[5].info < ch02.cls[1].info
 
 ## Codes of different lengths need no separator {#ch-compression--prefix-codes}
 
@@ -196,8 +196,8 @@ code, and the depth is the **code length**. Rare symbols are joined early, so th
 
 @anim huffman facts=ch02.cls One join per two steps, then the codes read off the tree. The shares are those of the offset classes above, and the average is computed from them.
 
-Classes 0 and 4 get 2 bits, the others 3.
-@assert [ch02.cls[k].len for k in "012345"] == [2, 3, 3, 3, 2, 3]
+Class 0 gets a single bit, classes 2, 3 and 4 get 3, and the two rarest 4.
+@assert [ch02.cls[k].len for k in "012345"] == [1, 4, 3, 3, 3, 4]
 On average that is {{ch02.cls.avg}} bits, close to the {{ch02.cls.entropy}} of the entropy. The rest is lost because a
 code has a whole number of bits. A symbol that comes up 90% of the time is worth 0.15 bits, and Huffman still has to spend a
 full one.
@@ -231,12 +231,13 @@ lengths from short to long, and just count up. The rule is the same as in deflat
 - The next symbol of the same length gets the next number.
 - When the length goes up, append zeros to the next number until it has that length.
 
-For the offset classes, with lengths 2, 3, 3, 3, 2 and 3:
+For the offset classes, with lengths 1, 4, 3, 3, 3 and 4:
 
 | length | symbols, in order | codes |
 | --- | --- | --- |
-| 2 | class 0, class 4 | `00`, `01` |
-| 3 | class 1, class 2, class 3, class 5 | `100`, `101`, `110`, `111` |
+| 1 | class 0 | `0` |
+| 3 | class 2, class 3, class 4 | `100`, `101`, `110` |
+| 4 | class 1, class 5 | `1110`, `1111` |
 
 This is a **canonical code**. Whoever has the 6 lengths can compute all codes, and gets the same ones as everybody else.
 So seqlz's tables are just lists of lengths, one byte per symbol, and everything else is built from them. In
@@ -261,10 +262,10 @@ way. If the longest code has $L$ bits, take the next $L$ bits as a number, whate
 the index into a table with $2^L$ entries. The entry says which symbol it is and how many bits its code really has. Then drop
 that many bits and look again.
 
-This works because a shorter code simply has several entries. With $L = 3$, class 0 has the code `00`, and
-the bit after it can be anything. So both `000` and `001` say "class 0, 2 bits".
+This works because a shorter code simply has several entries. Here $L$ is 4. Class 4 has the code `110`, and
+the bit after it can be anything. So both `1100` and `1101` say "class 4, 3 bits". And the 8 entries that start with `0` all say "class 0, 1 bit".
 
-@anim table From the code lengths to a decode table and back to symbols: the canonical codes, the 8 entries filled code by code, then four lookups. Every number is computed from the lengths 2, 3, 3, 3, 2, 3.
+@anim table From the code lengths to a decode table and back to symbols: the canonical codes, the 16 entries filled code by code, then four lookups. Every number is computed from the lengths 1, 4, 3, 3, 3, 4.
 
 The table costs memory, $2^L$ entries, and it doubles with every bit that the longest code may have. seqlz's token table has
 {{ch02.tok_entries}} entries of {{ch02.tok_entry_bytes}} bytes, {{ch02.tok_table_kib}} KiB, for codes of up
@@ -286,54 +287,52 @@ a code are next to each other. When it is the lowest bit, they are spread over t
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 230" role="img" aria-label="The 8-entry decode table of the offset classes, filled for bits read most significant first, where each code is one range, and least significant first, where codes are spread.">
-  <g font-size="11" text-anchor="middle">
-    <text x="185" y="30">000</text><text x="255" y="30">001</text><text x="325" y="30">010</text><text x="395" y="30">011</text>
-    <text x="465" y="30">100</text><text x="535" y="30">101</text><text x="605" y="30">110</text><text x="675" y="30">111</text>
-    <text x="185" y="118">000</text><text x="255" y="118">001</text><text x="325" y="118">010</text><text x="395" y="118">011</text>
-    <text x="465" y="118">100</text><text x="535" y="118">101</text><text x="605" y="118">110</text><text x="675" y="118">111</text>
-  </g>
+<svg viewBox="0 0 720 214" role="img" aria-label="The 16-entry decode table of the offset classes, filled for bits read most significant first, where the 8 entries of class 0 are one range, and least significant first, where every second entry is class 0.">
   <g font-size="12">
-    <text x="10" y="58">MSB first</text><text x="10" y="74" font-size="11">seqlz</text>
-    <text x="10" y="146">LSB first</text><text x="10" y="162" font-size="11">deflate</text>
+    <text x="10" y="56">MSB first</text><text x="10" y="72" font-size="11">seqlz</text>
+    <text x="10" y="144">LSB first</text><text x="10" y="160" font-size="11">deflate</text>
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
-    <rect x="150" y="40" width="70" height="40" class="fill-sheet"/><rect x="220" y="40" width="70" height="40" class="fill-sheet"/>
-    <rect x="430" y="40" width="70" height="40" class="fill-sheet"/><rect x="500" y="40" width="70" height="40" class="fill-sheet"/>
-    <rect x="570" y="40" width="70" height="40" class="fill-sheet"/><rect x="640" y="40" width="70" height="40" class="fill-sheet"/>
-    <rect x="150" y="128" width="70" height="40" class="fill-sheet"/><rect x="220" y="128" width="70" height="40" class="fill-sheet"/>
-    <rect x="360" y="128" width="70" height="40" class="fill-sheet"/><rect x="430" y="128" width="70" height="40" class="fill-sheet"/>
-    <rect x="500" y="128" width="70" height="40" class="fill-sheet"/><rect x="640" y="128" width="70" height="40" class="fill-sheet"/>
+    <rect x="430" y="40" width="35" height="36" class="fill-sheet"/><rect x="465" y="40" width="35" height="36" class="fill-sheet"/><rect x="500" y="40" width="35" height="36" class="fill-sheet"/>
+    <rect x="535" y="40" width="35" height="36" class="fill-sheet"/><rect x="570" y="40" width="35" height="36" class="fill-sheet"/><rect x="605" y="40" width="35" height="36" class="fill-sheet"/>
+    <rect x="640" y="40" width="35" height="36" class="fill-sheet"/><rect x="675" y="40" width="35" height="36" class="fill-sheet"/><rect x="185" y="128" width="35" height="36" class="fill-sheet"/>
+    <rect x="255" y="128" width="35" height="36" class="fill-sheet"/><rect x="325" y="128" width="35" height="36" class="fill-sheet"/><rect x="395" y="128" width="35" height="36" class="fill-sheet"/>
+    <rect x="465" y="128" width="35" height="36" class="fill-sheet"/><rect x="535" y="128" width="35" height="36" class="fill-sheet"/><rect x="605" y="128" width="35" height="36" class="fill-sheet"/>
+    <rect x="675" y="128" width="35" height="36" class="fill-sheet"/>
   </g>
   <g class="acc" fill="none" stroke="currentColor" stroke-width="1.6">
-    <rect x="290" y="40" width="70" height="40" class="fill-acc" fill-opacity="0.3"/><rect x="360" y="40" width="70" height="40" class="fill-acc" fill-opacity="0.3"/>
-    <rect x="290" y="128" width="70" height="40" class="fill-acc" fill-opacity="0.3"/><rect x="570" y="128" width="70" height="40" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="150" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="185" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="220" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="255" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="290" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="325" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="360" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="395" y="40" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="150" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="220" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="290" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="360" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="430" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="500" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/><rect x="570" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="640" y="128" width="35" height="36" class="fill-acc" fill-opacity="0.3"/>
   </g>
-  <g font-size="11" text-anchor="middle">
-    <text x="185" y="58">class 0</text><text x="185" y="72">2 bits</text>
-    <text x="255" y="58">class 0</text><text x="255" y="72">2 bits</text>
-    <text x="325" y="58">class 4</text><text x="325" y="72">2 bits</text>
-    <text x="395" y="58">class 4</text><text x="395" y="72">2 bits</text>
-    <text x="465" y="58">class 1</text><text x="465" y="72">3 bits</text>
-    <text x="535" y="58">class 2</text><text x="535" y="72">3 bits</text>
-    <text x="605" y="58">class 3</text><text x="605" y="72">3 bits</text>
-    <text x="675" y="58">class 5</text><text x="675" y="72">3 bits</text>
-    <text x="185" y="146">class 0</text><text x="185" y="160">2 bits</text>
-    <text x="255" y="146">class 1</text><text x="255" y="160">3 bits</text>
-    <text x="325" y="146">class 4</text><text x="325" y="160">2 bits</text>
-    <text x="395" y="146">class 3</text><text x="395" y="160">3 bits</text>
-    <text x="465" y="146">class 0</text><text x="465" y="160">2 bits</text>
-    <text x="535" y="146">class 2</text><text x="535" y="160">3 bits</text>
-    <text x="605" y="146">class 4</text><text x="605" y="160">2 bits</text>
-    <text x="675" y="146">class 5</text><text x="675" y="160">3 bits</text>
+  <g text-anchor="middle">
+    <text x="167.5" y="32" font-size="11">0000</text><text x="167.5" y="63" font-size="13">0</text><text x="202.5" y="32" font-size="11">0001</text><text x="202.5" y="63" font-size="13">0</text>
+    <text x="237.5" y="32" font-size="11">0010</text><text x="237.5" y="63" font-size="13">0</text><text x="272.5" y="32" font-size="11">0011</text><text x="272.5" y="63" font-size="13">0</text>
+    <text x="307.5" y="32" font-size="11">0100</text><text x="307.5" y="63" font-size="13">0</text><text x="342.5" y="32" font-size="11">0101</text><text x="342.5" y="63" font-size="13">0</text>
+    <text x="377.5" y="32" font-size="11">0110</text><text x="377.5" y="63" font-size="13">0</text><text x="412.5" y="32" font-size="11">0111</text><text x="412.5" y="63" font-size="13">0</text>
+    <text x="447.5" y="32" font-size="11">1000</text><text x="447.5" y="63" font-size="13">2</text><text x="482.5" y="32" font-size="11">1001</text><text x="482.5" y="63" font-size="13">2</text>
+    <text x="517.5" y="32" font-size="11">1010</text><text x="517.5" y="63" font-size="13">3</text><text x="552.5" y="32" font-size="11">1011</text><text x="552.5" y="63" font-size="13">3</text>
+    <text x="587.5" y="32" font-size="11">1100</text><text x="587.5" y="63" font-size="13">4</text><text x="622.5" y="32" font-size="11">1101</text><text x="622.5" y="63" font-size="13">4</text>
+    <text x="657.5" y="32" font-size="11">1110</text><text x="657.5" y="63" font-size="13">1</text><text x="692.5" y="32" font-size="11">1111</text><text x="692.5" y="63" font-size="13">5</text>
+    <text x="167.5" y="120" font-size="11">0000</text><text x="167.5" y="151" font-size="13">0</text><text x="202.5" y="120" font-size="11">0001</text><text x="202.5" y="151" font-size="13">2</text>
+    <text x="237.5" y="120" font-size="11">0010</text><text x="237.5" y="151" font-size="13">0</text><text x="272.5" y="120" font-size="11">0011</text><text x="272.5" y="151" font-size="13">4</text>
+    <text x="307.5" y="120" font-size="11">0100</text><text x="307.5" y="151" font-size="13">0</text><text x="342.5" y="120" font-size="11">0101</text><text x="342.5" y="151" font-size="13">3</text>
+    <text x="377.5" y="120" font-size="11">0110</text><text x="377.5" y="151" font-size="13">0</text><text x="412.5" y="120" font-size="11">0111</text><text x="412.5" y="151" font-size="13">1</text>
+    <text x="447.5" y="120" font-size="11">1000</text><text x="447.5" y="151" font-size="13">0</text><text x="482.5" y="120" font-size="11">1001</text><text x="482.5" y="151" font-size="13">2</text>
+    <text x="517.5" y="120" font-size="11">1010</text><text x="517.5" y="151" font-size="13">0</text><text x="552.5" y="120" font-size="11">1011</text><text x="552.5" y="151" font-size="13">4</text>
+    <text x="587.5" y="120" font-size="11">1100</text><text x="587.5" y="151" font-size="13">0</text><text x="622.5" y="120" font-size="11">1101</text><text x="622.5" y="151" font-size="13">3</text>
+    <text x="657.5" y="120" font-size="11">1110</text><text x="657.5" y="151" font-size="13">0</text><text x="692.5" y="120" font-size="11">1111</text><text x="692.5" y="151" font-size="13">5</text>
   </g>
-  <text x="10" y="196" font-size="11">shaded: the entries of class 4, code 01. The index is the next 3 bits as a number:</text><text x="10" y="212" font-size="11">the first bit read is its left digit (MSB first) or its right digit (LSB first).</text>
+  <text x="10" y="188" font-size="11">In each cell its class. Shaded: class 0, code 0. The index above it is the next 4 bits as a number:</text><text x="10" y="204" font-size="11">the first bit read is its left digit (MSB first) or its right digit (LSB first).</text>
 </svg>
 </div>
 <figcaption>The same canonical code in a decode table: read most significant bit first, each code is one range; read least significant bit first, its entries are spread.</figcaption>
 </figure>
 
-With 8 entries nobody cares. But the token table has {{ch02.tok_entries}}, and most sequences use a few
+With 16 entries nobody cares. But the token table has {{ch02.tok_entries}}, and most sequences use a few
 short codes. When their entries lie together, a page needs only a small part of the table, and when the
 table is not in the cache, that means fewer waits for memory ([chapter 3](#ch-cpu--msb-first)).
 
@@ -344,7 +343,7 @@ of 7 bytes from 8 bytes back, the same offset as before.
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 210" role="img" aria-label="One sequence in two formats, without its literal: lz4 takes 8 bits for the token and 16 bits for the offset. seqlz takes 4 bits for one token when the offset repeats, and 4 bits and 5 offset bits when it is new.">
+<svg viewBox="0 0 720 210" role="img" aria-label="One sequence in two formats, without its literal: lz4 takes 8 bits for the token and 16 bits for the offset. seqlz takes 3 bits for one token when the offset repeats, and 5 bits and 5 offset bits when it is new.">
   <g font-size="12">
     <text x="10" y="30" font-weight="700">lz4</text>
     <text x="10" y="92" font-weight="700">seqlz</text><text x="10" y="108" font-size="11">offset as before</text>
@@ -355,24 +354,24 @@ of 7 bytes from 8 bytes back, the same offset as before.
     <path d="M172,42 V48 M194,42 V48 M216,42 V48 M238,42 V48 M260,42 V48 M282,42 V48 M304,42 V48 M348,42 V48 M370,42 V48 M392,42 V48 M414,42 V48 M436,42 V48 M458,42 V48 M480,42 V48 M502,42 V48 M524,42 V48 M546,42 V48 M568,42 V48 M590,42 V48 M612,42 V48 M634,42 V48 M656,42 V48" stroke-width="0.7"/>
   </g>
   <g class="acc" fill="none" stroke="currentColor" stroke-width="1.2">
-    <rect x="150" y="78" width="88" height="34" class="fill-acc" fill-opacity="0.3"/>
-    <rect x="150" y="142" width="88" height="34" class="fill-acc" fill-opacity="0.3"/><rect x="238" y="142" width="110" height="34" class="fill-sheet"/>
-    <path d="M172,106 V112 M194,106 V112 M216,106 V112 M172,170 V176 M194,170 V176 M216,170 V176 M260,170 V176 M282,170 V176 M304,170 V176 M326,170 V176" stroke-width="0.7"/>
+    <rect x="150" y="78" width="66" height="34" class="fill-acc" fill-opacity="0.3"/>
+    <rect x="150" y="142" width="110" height="34" class="fill-acc" fill-opacity="0.3"/><rect x="260" y="142" width="110" height="34" class="fill-sheet"/>
+    <path d="M172,106 V112 M194,106 V112 M172,170 V176 M194,170 V176 M216,170 V176 M238,170 V176 M282,170 V176 M304,170 V176 M326,170 V176 M348,170 V176" stroke-width="0.7"/>
   </g>
   <g font-size="11" text-anchor="middle">
     <text x="238" y="34">ll and ml, 1 byte</text><text x="502" y="34">offset, 2 bytes</text>
-    <text x="194" y="98">token</text><text x="194" y="162">token</text><text x="293" y="162">offset / 8</text>
+    <text x="183" y="98">token</text><text x="205" y="162">token</text><text x="315" y="162">offset / 8</text>
   </g>
   <g font-size="11">
-    <text x="678" y="62" text-anchor="end">24 bits</text><text x="246" y="99">{{tok.len.49}} bits: 1 literal, 7 bytes of match, the same offset</text>
-    <text x="356" y="163">{{tok.len.2097}} + 5 bits</text>
+    <text x="678" y="62" text-anchor="end">24 bits</text><text x="224" y="99">{{tok.len.49}} bits: 1 literal, 7 bytes of match, the same offset</text>
+    <text x="378" y="163">{{tok.len.2097}} + 5 bits</text>
     <text x="150" y="200">one mark per bit; the literal itself comes on top in all three</text>
   </g>
 </svg>
 </div>
 <figcaption>What it takes to say "1 literal, then 7 bytes from 8 back". lz4 has fixed fields of whole bytes, seqlz one short code for the combination.</figcaption>
 </figure>
-@assert tok.len[49] == 4 and tok.len[2097] == 4
+@assert tok.len[49] == 3 and tok.len[2097] == 5
 
 **`lz4` writes bytes.** One byte has `ll` and `ml`, two bytes have the offset, and more follow when a
 length is long. Every field is at a known place, and the decoder just reads it. That is why `lz4` is fast, and
@@ -414,8 +413,8 @@ priced them in several ways:
 
 The largest step is not better matches and not the literals. It is just writing the sequences down in short codes. This is also
 the cheapest step for a decoder, one lookup per sequence, and there are far fewer sequences than
-literals. So that is what level 1 of seqlz does, and it leaves the literals alone. Coding the literals too is the
-next step, and it is level 2.
+literals. So seqlz does this on every page. It gives the literals short codes too, but only on the pages where
+this saves enough to pay for the time ([chapter 5](#ch-format2)).
 
 ### The example page in both formats
 
@@ -431,10 +430,7 @@ for all sequences. `lz4`'s format needs {{ch02.lz4.bytes}} bytes besides the sam
 
 ## The open question of fixed tables {#ch-compression--fixed}
 
-Fixed codes are a bet that other pages look like those they were trained on. On the project's own pages, codes
-fitted to each set of pages would be about 25 bytes per page better, most of it on the desktop
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#how-tight-the-bits-are-ans-would-give-03-at-most-the-offsets-have-2-16-literal-tables-01-to-2)).
-On pages from other programs and devices that the training never saw, tables of their own would save about
+Fixed codes are a bet that other pages look like those they were trained on. On pages from other programs and devices that the training never saw, tables of their own would save about
 1%
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 So far the bet looks good. A workload that looks like none of them was not measured.

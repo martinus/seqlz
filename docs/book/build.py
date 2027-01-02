@@ -21,7 +21,7 @@ Directives, each on a line of its own, outside fenced code:
       facts= adds the facts under those prefixes to the data, as data.facts["ch02.cls.0.share"]
 
   @stepper decode | match
-      the step-through of decode_block(), seqlz_decode()'s body, or seqlz_match_block(): stepper/instrument.py puts hooks
+      the step-through of decode_block(), seqlz_decompress()'s body, or seqlz_match_block(): stepper/instrument.py puts hooks
       into a copy of the real function, stepper/trace.c or trace_match.c records it on the pages,
       stepper/stepper.js or match.js plays it; needs a C compiler. The C programs of anim/ and
       stepper/ get their pages from pages.h
@@ -56,12 +56,16 @@ them at build time (math.mjs, `npm install` in docs/book first), so the page nee
 Fenced code (```c, ```text, ```python) is highlighted the same way, without
 line numbers. Raw HTML (figures with inline SVG) passes through.
 
-python3 build.py [--check] [--out DIR] [--site DIR]
+python3 build.py [--check] [--only FILE]... [--out DIR] [--site DIR]
     --check fails if a line of src/ without notes is in no listing, an id is twice on the page, or a link goes to
     an id that is not, or a link that says 'chapter N' goes into a file of Part II; --out writes the
     two pages into DIR instead of next to this script; --site writes the site of GitHub Pages into DIR
     too: the standalone page as index.html. Both get annotated/<file>.html, where each file of Part II
     had a page of its own until October 2026: a redirect to the same place in the book
+    --only checks one file while others are still broken, e.g. --only 04-format.md or --only
+    annotated/seqlz_match.h.md: its facts, asserts, programs, figures and, for notes, that the blocks
+    cover the file. All programs of facts/ still have to run. The pages have only that file then; links
+    to other files and the lines that no listing shows are not checked
 """
 import atexit
 import base64
@@ -89,6 +93,13 @@ REPO = HERE.parent.parent  # docs/book in the repository
 GITHUB = "https://github.com/martinus/seqlz/blob"
 OUT_DIR = pathlib.Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else HERE
 SITE = pathlib.Path(sys.argv[sys.argv.index("--site") + 1]) if "--site" in sys.argv else None
+# the files of --only, by their names without the directory; empty for the whole book
+ONLY = {pathlib.Path(b).name for a, b in zip(sys.argv, sys.argv[1:]) if a == "--only"}
+
+
+def wanted(name):
+    return not ONLY or name in ONLY
+
 
 # The book describes the code of one commit, "src" in book.json, not the checkout's: a change of the
 # code needs no change of the book until the book is brought up to date on purpose (remap.py <old
@@ -182,44 +193,23 @@ SRC_CACHE = {}
 
 def src_lines(path):
     if path not in SRC_CACHE:
+        if not (REPO / path).exists():
+            sys.exit(f"@listing: the book's commit has no {path}")
         SRC_CACHE[path] = (REPO / path).read_text().split("\n")
     return SRC_CACHE[path]
 
 
 COVERED = {}  # path -> set of line numbers
-# the files of src/ with notes, annotate.py: each is a chapter of Parts II to IV, the code with a note
+# the files of src/ with notes, annotate.py: each is a chapter of Part II, the code with a note
 # next to each block, and every listing of it links to the same lines there
 NOTES = annotate.notes_files(HERE)
-# those files in the order the parts of book.json read them, "code": (group, its title, file, the
-# part's level); a part's chapter {"code": true} is where they go, with the blocks of its level
-CODE = [(g["group"], g["title"], f, part.get("level")) for part in BOOK["parts"] for g in part.get("code", [])
-        for f in g["files"]]
-if set(f for _, _, f, _ in CODE) != set(NOTES):
+# those files in the order book.json reads them, "code": (group, its title, file); a part's chapter
+# {"code": true} is where they go
+CODE = [(g["group"], g["title"], f) for part in BOOK["parts"] for g in part.get("code", []) for f in g["files"]]
+if set(f for _, _, f in CODE) != set(NOTES):
     sys.exit(f"book.json's code and annotated/*.md differ: in book.json only "
-             f"{sorted(set(f for _, _, f, _ in CODE) - set(NOTES))}, "
-             f"with notes only {sorted(set(NOTES) - set(f for _, _, f, _ in CODE))}")
-# the level of each file's first part, and each level's part, for the line that says where the blocks of
-# another level are
-FIRST_LEVEL = {}
-for _, _, f, lv in CODE:
-    FIRST_LEVEL.setdefault(f, lv)
-PART_OF = {p["level"]: f'level {p["level"]}, {p["label"]}' for p in BOOK["parts"] if p.get("level")}
-
-
-def view_id(src, level):
-    """the id of a file's chapter in the part of that level: the file's id in its first part"""
-    fid = annotate.file_id(src)
-    return fid if level == FIRST_LEVEL[src] else f"{fid}-l{level}"
-
-
-def has_blocks(src, level):
-    """whether a file has blocks of that level, so a chapter in its part"""
-    if level is None:
-        return True
-    _, secs, _ = annotate.parse_notes(NOTES[src])
-    blocks = [b for s in secs for b in s["blocks"]]
-    return level in annotate.block_levels(NOTES[src], blocks, annotate.line_levels(src_lines(src)),
-                                          FIRST_LEVEL[src])
+             f"{sorted(set(f for _, _, f in CODE) - set(NOTES))}, "
+             f"with notes only {sorted(set(NOTES) - set(f for _, _, f in CODE))}")
 LISTINGS = []  # (path, first line, last line, id)
 LANG = {".c": "c", ".h": "c", ".inc": "c", ".py": "python", ".sh": "bash", ".patch": "diff", ".cpp": "cpp"}
 
@@ -230,21 +220,16 @@ def notes_href(path, line=None):
 
 
 def render_code_list():
-    """the files of Parts II to IV in their order, by level and group, each with the first sentence of
-    its notes in that level's part"""
+    """the files of Part II in their order, by group, each with the first sentence of its notes"""
     out, group = [], None
-    for g, title, f, lv in CODE:
-        if not has_blocks(f, lv):
-            continue
-        if (g, lv) != group:
-            head = f"Level {lv}: {title}" if lv else title
-            out.append(("</ul>" if group else "") + f'<p class="codegroup">{html.escape(head)}</p><ul class="codelist">')
-            group = (g, lv)
-        intros, *_ = annotate.parse_notes(NOTES[f])
-        intro = intros[0] if lv is None or lv == FIRST_LEVEL[f] else intros.get(lv, "")
+    for g, title, f in CODE:
+        if g != group:
+            out.append(("</ul>" if group else "") + f'<p class="codegroup">{html.escape(title)}</p><ul class="codelist">')
+            group = g
+        intro, *_ = annotate.parse_notes(NOTES[f])
         first = re.split(r"(?<=\.)\s", re.sub(r"\[((?:`[^`]*`|[^]`])*)\]\([^)]*\)", r"\1", intro), maxsplit=1)[0]
-        out.append(f'<li><a href="#{view_id(f, lv) if lv else annotate.file_id(f)}"><code>'
-                   f'{html.escape(f.removeprefix("src/"))}</code></a> {md(first)[3:-4] if first else ""}</li>')
+        out.append(f'<li><a href="#{annotate.file_id(f)}"><code>{html.escape(f.removeprefix("src/"))}</code></a> '
+                   f'{md(first)[3:-4] if first else ""}</li>')
     return "".join(out) + "</ul>"
 
 
@@ -305,16 +290,15 @@ def instance(base, data):
     return fid, DATA_OF.setdefault((base, data), fid)
 
 
-SRC_C = ("codes", "compress", "compress_literals", "decompress", "decompress_literals", "harness", "lengths")
+SRC_C = ("codes", "compress", "compress_literals", "decompress", "decompress_literals", "harness")
 
 
 TABLES = {}
 TABLES_LOCK = threading.Lock()
 
 
-def tables_c(flags=()):
-    """seqlz_tables.c, the codec's tables, which tools/gen-tables/gen-tables.sh generates, once per build;
-    flags, a program's -D flags, do not change them"""
+def tables_c():
+    """seqlz_tables.c, the codec's tables, which tools/gen-tables/gen-tables.sh generates, once per build"""
     with TABLES_LOCK:
         if "c" not in TABLES:
             tmp = tempfile.mkdtemp()
@@ -331,7 +315,7 @@ def run_c(main, include_dirs=(), link=SRC_C, flags=(), extra=()):
     step-throughs record theirs before the function first sets them."""
     text = main.read_text()
     srcs = [str(REPO / f"src/seqlz_{n}.c") for n in link if f'#include "seqlz_{n}.c"' not in text]
-    srcs += [tables_c(flags)] if link else []
+    srcs += [tables_c()] if link else []
     incs = [a for d in [*include_dirs, HERE, REPO / "src"] for a in ("-I", str(d))]
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["cc", "-O1", "-ftrivial-auto-var-init=zero", *flags, *incs, str(main), *srcs, *extra,
@@ -351,7 +335,7 @@ def counted_decoder(path):
     t = (REPO / "src" / "seqlz_decompress.c").read_text()
     for pat, sub in [(r'^#include "seqlz_internal.h"$',
                       '#include "seqlz_internal.h"\nunsigned int n_fast, n_slow;\n#define seqlz_decompress seqlz_decompress_counted'),
-                     (r"^\t\t\ttok = next_token_fast\(", "\t\t\tn_fast++;\n\\g<0>"),
+                     (r"^\t\t\ttok = token_at\(&br\);$", "\t\t\tn_fast++;\n\\g<0>"),
                      (r"^\t\t/\* the slow path: length values, and every check \*/$", "\\g<0>\n\t\tn_slow++;")]:
         t, n = re.subn(pat, sub, t, flags=re.M)
         if n != 1:
@@ -443,8 +427,8 @@ def fact_tree():
             dict.__setitem__(node, parts[-1], v)
 
 
-def facts_of(c, flags=()):
-    out = run_c(c, flags=flags)
+def facts_of(c):
+    out = run_c(c)
     try:
         return json.loads(out)
     except json.JSONDecodeError as e:
@@ -456,9 +440,9 @@ def load_facts(pool):
     FACTS["src.lines"] = sum((REPO / "src" / f.name).read_text().count("\n") for f in (REPO / "src").iterdir()
                              if f.suffix in (".c", ".h"))
     files = sorted((HERE / "facts").glob("*.c"))
-    runs = [(c, "", pool.submit(facts_of, c)) for c in files]
-    for c, prefix, fut in runs:
-        flatten(fut.result(), prefix, FACTS, f"facts/{c.name}")
+    runs = [(c, pool.submit(facts_of, c)) for c in files]
+    for c, fut in runs:
+        flatten(fut.result(), "", FACTS, f"facts/{c.name}")
     fact_tree()
 
 
@@ -470,18 +454,23 @@ def fact_text(v):
 
 def substitute(text, where):
     """{{key}} and {{key|grp}} in a chapter replaced by the facts"""
+    unknown = []
+
     def one(m):
         key, fmt = m.group(1), m.group(2)
         if key not in FACTS:
-            line = text[:m.start()].count("\n") + 1
-            sys.exit(f"{where}:{line}: unknown fact {{{{{key}}}}}")
+            unknown.append(f"{where}:{text[:m.start()].count(chr(10)) + 1}: unknown fact {{{{{key}}}}}")
+            return ""
         v = FACTS[key]
         if fmt == "grp":
             return f"{v:,}".replace(",", " ")
         if fmt:
             sys.exit(f"{where}: unknown format |{fmt}")
         return fact_text(v)
-    return re.sub(r"\{\{([A-Za-z0-9_.-]+)(?:\|(\w+))?\}\}", one, text)
+    out = re.sub(r"\{\{([A-Za-z0-9_.-]+)(?:\|(\w+))?\}\}", one, text)
+    if unknown:
+        sys.exit("\n".join(unknown))
+    return out
 
 
 def check_assert(expr, where):
@@ -532,7 +521,7 @@ def run_trace(kind):
 STEPPERS = {
     "decode": {
         "src": "src/seqlz_decompress.c", "copy": "dec_inst.c", "trace": "trace.c",
-        "link": ("codes", "compress", "compress_literals", "decompress_literals", "lengths"),
+        "link": ("codes", "compress", "compress_literals", "decompress_literals"),
         "pages": [("ab", "ab \u00d7 2048, {{ab.len}} bytes"), ("slab", "chapter {{chapter:ch-trace}}\u2019s page, {{ch16.coded.len}} bytes")],
         "label": "decode_block() step by step", "fn": "decode_block()", "js": "stepper.js",
         "what": "decoding two pages", "seq": "a sequence",
@@ -932,8 +921,8 @@ def chapter_refs(page, labels):
 
 
 # files of src/ that are gone, and where their notes went: their old pages go there, without the line
-MOVED = {"seqlz_compat.h": "ch-linux", "seqlz_default_tables.c": "f-seqlz_lengths-c",
-         "seqlz_lit_sets.c": "f-seqlz_lengths-c", "seqlz_default_tables_4k.inc": "f-seqlz_lengths-h",
+MOVED = {"seqlz_compat.h": "ch-linux", "seqlz_lengths.c": "f-seqlz_lengths-h",
+         "seqlz_default_tables.c": "f-seqlz_lengths-h", "seqlz_lit_sets.c": "f-seqlz_lengths-h", "seqlz_default_tables_4k.inc": "f-seqlz_lengths-h",
          "seqlz_lit_sets_4k.inc": "f-seqlz_lengths-h", "seqlz_default_tables_16k.inc": "f-seqlz_lengths-h",
          "seqlz_lit_sets_16k.inc": "f-seqlz_lengths-h", "seqlz_lengths_16k.h": "f-seqlz_lengths-h"}
 
@@ -958,10 +947,12 @@ def build():
     parts_html, toc = [], []
     labels = chapter_labels()
     files = [(f"chapters/{ch['file']}", (HERE / "chapters" / ch["file"]).read_text()) for part in BOOK["parts"]
-             for ch in part["chapters"] if "file" in ch and (HERE / "chapters" / ch["file"]).exists()]
-    prebuild(files + [(str(NOTES[src].relative_to(HERE)), NOTES[src].read_text()) for src in NOTES])
+             for ch in part["chapters"] if "file" in ch and wanted(ch["file"]) and (HERE / "chapters" / ch["file"]).exists()]
+    files += [(str(f.relative_to(HERE)), f.read_text()) for f in NOTES.values() if wanted(f.name)]
+    if ONLY - {pathlib.Path(name).name for name, _ in files}:
+        sys.exit(f"--only: no chapter of book.json and no notes: {' '.join(sorted(ONLY - {pathlib.Path(name).name for name, _ in files}))}")
+    prebuild(files)
     ids = set()
-    chap_no = 0
     for part in BOOK["parts"]:
         part_items = []
         if part.get("title"):
@@ -970,10 +961,12 @@ def build():
                               f'<p class="partintro">{part.get("intro", "")}</p></div>')
         for ch in part["chapters"]:
             if ch.get("code"):
-                parts_html.append(f"\0code{part.get('level')}\0")
+                parts_html.append("\0code\0")
                 part_items.append(None)
                 continue
             f = HERE / "chapters" / ch["file"]
+            if not wanted(ch["file"]):
+                continue
             if not f.exists():
                 parts_html.append(f'<section class="chapter missing"><h1>{ch["file"]} is not written yet</h1></section>')
                 continue
@@ -988,12 +981,6 @@ def build():
             notes_html = "".join(f'<p class="chapnotes"><a href="{notes_href(path, a)}">This chapter&rsquo;s lines of '
                                  f'<code>{html.escape(pathlib.Path(path).name)}</code> in the code, with a short note '
                                  f'next to each block &rarr;</a></p>' for path, a in notes.items())
-            numbered = ch.get("numbered", True)
-            if numbered:
-                chap_no += 1
-                label = f"Chapter {chap_no}"
-            else:
-                label = ch.get("label", "")
             # the first h1 is the chapter title
             m = re.search(r"<h1([^>]*)>(.*?)</h1>", body, re.S)
             if not m:
@@ -1001,6 +988,7 @@ def build():
             idm = re.search(r'id="([^"]+)"', m.group(1))
             cid = idm.group(1) if idm else slug(m.group(2))
             title = m.group(2)
+            label = f"Chapter {labels[cid]}" if ch.get("numbered", True) else labels[cid]
             body = (body[:m.start()]
                     + f'<header class="chapterhead"><span class="chapno">{label}</span>'
                       f'<h1 id="{cid}">{title}</h1>{notes_html}</header>'
@@ -1027,32 +1015,23 @@ def build():
             refs.setdefault(path, []).append((a, b, f"#{lid}", chapnos[bisect.bisect(chapnos, (pos,)) - 1][1],
                                               heads[bisect.bisect(heads, (pos,)) - 1][1]))
     names = {annotate.link_name(f) for f in NOTES}
-    # each part's files with blocks of its level, in its order
-    order = {}
-    for g, t, f, lv in CODE:
-        if has_blocks(f, lv):
-            order.setdefault(lv, []).append((g, t, f))
-    code_html, file_sections = {}, {}
-    for lv, files in order.items():
-        for k, (g, t, src) in enumerate(files):
-            where = str(NOTES[src].relative_to(HERE))
-            lines = highlight_lines("\n".join(src_lines(src)).rstrip("\n"), LANG.get(pathlib.Path(src).suffix, "text"))
-            near = tuple((view_id(f, lv) if lv else annotate.file_id(f), f.removeprefix("src/")) if f else None
-                         for f in (files[k - 1][2] if k else None, files[k + 1][2] if k + 1 < len(files) else None))
-            view = None if lv is None else {"level": lv, "first": FIRST_LEVEL[src], "fid": view_id(src, lv),
-                                            "levels": annotate.line_levels(src_lines(src)), "parts": PART_OF}
-            body, secs = annotate.render(
-                NOTES[src], substitute(NOTES[src].read_text(), where), src, lines, refs.get(src, []),
-                lambda text, w, first: unstash(md(preprocess(text, w, first))),
-                lambda kind, name, w: render_anim(name, w) if kind == "anim" else render_stepper(name, w),
-                names, t, near, view)
-            vid = view["fid"] if view else annotate.file_id(src)
-            body = add_ids(body, vid)
-            collect_ids(body, where, ids)
-            code_html.setdefault(lv, []).append(body)
-            file_sections[(src, lv)] = secs
-    for lv, bodies in code_html.items():
-        chapters = chapters.replace(f"\0code{lv}\0", "\n".join(bodies))
+    code_html, file_sections = [], {}
+    for k, (g, t, src) in enumerate(CODE):
+        if not wanted(NOTES[src].name):
+            continue
+        where = str(NOTES[src].relative_to(HERE))
+        lines = highlight_lines("\n".join(src_lines(src)).rstrip("\n"), LANG.get(pathlib.Path(src).suffix, "text"))
+        near = tuple((annotate.file_id(f), f.removeprefix("src/")) if f else None
+                     for f in (CODE[k - 1][2] if k else None, CODE[k + 1][2] if k + 1 < len(CODE) else None))
+        body, file_sections[src] = annotate.render(
+            NOTES[src], substitute(NOTES[src].read_text(), where), src, lines, refs.get(src, []),
+            lambda text, w, first: unstash(md(preprocess(text, w, first))),
+            lambda kind, name, w: render_anim(name, w) if kind == "anim" else render_stepper(name, w),
+            names, t, near)
+        body = add_ids(body, annotate.file_id(src))
+        collect_ids(body, where, ids)
+        code_html.append(body)
+    chapters = chapters.replace("\0code\0", "\n".join(code_html))
     allhtml, renumbered = chapter_numbers(chapters, labels)
     if renumbered:
         print(f"{len(renumbered)} links say another chapter number now")
@@ -1060,7 +1039,7 @@ def build():
     # links to ids that do not exist
     bad = sorted({m.group(1) for m in re.finditer(r'href="#([^"]+)"', allhtml)} - ids
                  - {p["id"] for p in BOOK["parts"] if "id" in p})
-    for b in bad:
+    for b in bad if not ONLY else ():
         warn(f"link to missing id #{b}")
     toc_html = []
     for part, items in toc:
@@ -1069,12 +1048,13 @@ def build():
         for item in items:
             if item is None:
                 # the files, the group named at its first one
-                lv = part.get("level")
                 for g in part.get("code", []):
-                    for k, f in enumerate(x for x in g["files"] if (x, lv) in file_sections):
-                        fid = view_id(f, lv) if lv else annotate.file_id(f)
+                    for k, f in enumerate(g["files"]):
+                        if f not in file_sections:
+                            continue
+                        fid = annotate.file_id(f)
                         sub = "".join(f'<li><a href="#{sid}">{html.escape(t)}</a></li>'
-                                      for sid, t in file_sections[(f, lv)])
+                                      for sid, t in file_sections[f])
                         toc_html.append(f'<li class="tocchap tocfile" data-for="{fid}"><a href="#{fid}"><span class="tocno">'
                                         f'{html.escape(g["group"]) if k == 0 else ""}</span><span class="toct">'
                                         f'<code>{html.escape(f.removeprefix("src/")).replace("_", "_<wbr>")}</code></span></a>'
@@ -1088,8 +1068,7 @@ def build():
     # and on the title page, for a reader who wants the code first
     code_first = ""
     if CODE:
-        firsts = [(t, f) for k, (g, t, f, lv) in enumerate(CODE) if lv == CODE[0][3]
-                  and (k == 0 or CODE[k - 1][0] != g)]
+        firsts = [(t, f) for k, (g, t, f) in enumerate(CODE) if k == 0 or CODE[k - 1][0] != g]
         files = ", ".join(f'{html.escape(t)} in <a href="{notes_href(f)}"><code>{html.escape(f.removeprefix("src/"))}</code></a>'
                           for t, f in firsts)
         code_first = (f'<p class="codefirst"><span class="cfhead">Code first</span> Part II is the code of '
@@ -1112,6 +1091,8 @@ def build():
                       + MERMAID_SCRIPT)
     STANDALONE.write_text(page)
     print(f"wrote {STANDALONE}")
+    if ONLY:
+        return
     # the files had pages of their own until October 2026: their addresses go to the same place in the book
     sites = [(OUT_DIR, STANDALONE.name)] + ([(SITE, "")] if SITE else [])
     for d, book in sites:
@@ -1189,6 +1170,6 @@ if __name__ == "__main__":
     if FAILED:
         print("\n".join(FAILED))
         sys.exit(f"{len(FAILED)} @assert false: read those paragraphs again, then fix them or the assert")
-    ok = check_coverage()
-    if "--check" in sys.argv and (not ok or WARNINGS):
+    ok = bool(ONLY) or check_coverage()
+    if ("--check" in sys.argv or ONLY) and (not ok or WARNINGS):
         sys.exit(1)

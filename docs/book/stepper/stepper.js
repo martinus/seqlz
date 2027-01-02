@@ -1,12 +1,12 @@
 /*
  * The step-through of seqlz_decompress(): plays a trace that a copy of the real function recorded at build
  * time (instrument.py, trace.c). Each step is the state in front of one statement: the line, d, lit,
- * the bit reader's p, count and 64 bits, the token's entry, nl, len, off, last and skip.
+ * the bit reader's p, count and 64 bits, the token's entry, nl, len, off, last and room_for_next.
  */
 (function () {
   // the copy of the last sequence's literals, after the loop
   var LAST = 'copy_literals(d, d_end, lit, lit_bound, (unsigned int)';
-  var F = { line: 0, d: 1, lit: 2, p: 3, count: 4, hi: 5, lo: 6, tok: 7, nl: 8, len: 9, off: 10, last: 11, skip: 12 };
+  var F = { line: 0, d: 1, lit: 2, p: 3, count: 4, hi: 5, lo: 6, tok: 7, nl: 8, len: 9, off: 10, last: 11, room: 12 };
 
   function entry(e) {
     return {
@@ -128,12 +128,12 @@
         return 'The header, bytes 0 and 1 little endian: 0x' + hex(h, 4) + '. The top bit is ' + (h >> 15) + ': ' +
           (h >> 15 ? 'the literals are Huffman coded' : 'the literals are raw') + ', and there are ' + (h & 0x7fff) + ' of them.';
       }
-      if (t.indexOf('q = seqlz_decode_literals') === 0) return 'seqlz_decode_literals() decodes the ' + page.nLit + ' coded literals into the scratch buffer, 8 streams side by side (seqlz_decompress_literals.c). The sequences’ bitstream starts right after the streams, at byte ' + page.bitStart + '.';
+      if (t.indexOf('bits = seqlz_decode_literals') === 0) return 'seqlz_decode_literals() decodes the ' + page.nLit + ' coded literals into the scratch buffer, 8 streams side by side (seqlz_decompress_literals.c). The sequences’ bitstream starts right after the streams, at byte ' + page.bitStart + '.';
       if (t.indexOf('lit = scratch') === 0) return 'From now on the literals come from the scratch buffer, and the bit reader starts at byte ' + page.bitStart + '.';
       if (t.indexOf('lit = s + SEQLZ_HEADER') === 0) return 'Raw literals: they are bytes 2 to ' + (C.HEADER + page.nLit - 1) + ', and the bitstream starts after them, at byte ' + page.bitStart + '.';
       if (t.indexOf('end_gap =') === 0) return 'end_gap = d_end − lit_end, as numbers. When d − lit is end_gap, the literals left, lit_end − lit, are exactly the bytes the page still needs, d_end − d: one compare per slow sequence tells the end.';
       if (t.indexOf('if (n_lit == SEQLZ_BLOCK_SIZE)') === 0) return page.nLit === C.PAGE ? 'The page is all literals: no token, straight to the copy at the end.' : page.nLit + ' literals for a page of ' + C.PAGE + ' bytes: there are matches, so the loop over the sequences starts.';
-      if (t.indexOf('d_fast =') === 0) return 'The fast path copies without checks, so it runs only while there is room: d at most ' + (C.PAGE - C.FAST_BLOCK_ROOM) + ' (' + C.FAST_BLOCK_ROOM + ' bytes before the end of the page), ' + C.FAST_LIT_ROOM + ' literal bytes left, ' + C.FAST_IN_ROOM + ' bytes of input left.';
+      if (t.indexOf('lit_fast =') === 0) return 'The fast path copies without checks, so it runs only while there is room: ' + C.FAST_BLOCK_ROOM + ' bytes of the page after d, ' + C.FAST_LIT_ROOM + ' bytes of literals, ' + C.FAST_IN_ROOM + ' bytes of input. lit_fast and in_fast are the last addresses of literals and input with that room.';
       if (t.indexOf('tok = next_token(&br') === 0) {
         var nb = bitsOf(n), idx = Number(nb >> BigInt(64 - C.TOKEN_BITS));
         return 'next_token(): ' + cnt + ' bits in the register' + (cnt < C.TOKEN_BITS + 12 ? ', fewer than ' + (C.TOKEN_BITS + 12) + ', so it refills first; then' : ', enough, no refill;') +
@@ -156,27 +156,27 @@
       if (t.indexOf('off = back ? raw : last') === 0) return e.back ? 'The offset is raw: off = ' + n[F.off] + '.' : 'Class 0: the offset is the one before, last = ' + s[F.last] + '.';
       if (t.indexOf('nl = TOK_LL(tok)') === 0) return 'nl = ' + e.ll + ' literals' + (e.ll === C.LL_CAP ? ', the largest the token holds: a length value adds more.' : '.');
       if (t.indexOf('len = TOK_ML(tok)') === 0) return 'len = ' + e.ml + ' bytes of match' + (e.ml === C.ML_CAP + 4 ? ', the largest the token holds: a length value adds more.' : '.');
-      if (t.indexOf('if (!tok_has_value(tok)') === 0) {
-        var taken = is(n, 'tok = next_token_fast'), why = [];
-        var litFast = page.coded ? page.nLit : page.comp.length - C.HEADER - C.FAST_LIT_ROOM;
-        var inFast = page.comp.length >= C.FAST_IN_ROOM ? page.comp.length - C.FAST_IN_ROOM : 0;
-        if (e.value) why.push('a length value follows');
-        if (d > C.PAGE - C.FAST_BLOCK_ROOM) why.push('d = ' + d + ' is within ' + C.FAST_BLOCK_ROOM + ' bytes of the end');
-        if (s[F.lit] > litFast) why.push('fewer than ' + C.FAST_LIT_ROOM + ' literal bytes are left');
-        if (s[F.p] > inFast) why.push('fewer than ' + C.FAST_IN_ROOM + ' bytes of input are left');
-        return taken ? 'The fast path: no length value, and room for its copies without checks.' : 'Not the fast path: ' + why.join(', ') + '.';
+      if (t.indexOf('if (!(tok & (1U << TOK_VALUE_AT)))') === 0) return e.value ? 'A length value follows this token: the slow path reads it, and checks everything.' : 'No length value follows, so nl is at most ' + C.FAST_LL_MAX + ' and len at most ' + (C.ML_CAP + 3) + ': the fast path, if there is room for its copies.';
+      if (t.indexOf('if (room_for_next)') === 0) return s[F.room] ? 'The sequence before checked the room for two and refilled for two: no check and no refill here.' : 'Nothing is checked ahead for this sequence, so the room is checked now, for two if possible.';
+      if (t.indexOf('if ((unsigned long)br.p > in_fast)') === 0) {
+        var inLeft = page.comp.length - s[F.p];
+        return 'The refill of the fast path loads ' + C.FAST_IN_ROOM + ' bytes without a check: ' + inLeft + ' are left at p' + (is(n, 'room_for_next = fast_room(') ? ', enough.' : ', too few: the slow path.');
       }
-      if (t.indexOf('tok = next_token_fast') === 0) return 'Reads the next token’s entry now, before the copies, so that its load runs while they do. skip = ' + s[F.skip] + ': ' + (s[F.skip] ? 'no refill this time, the last one left enough bits for two sequences.' : 'refill first, without checking the bits left.') + ' The next entry: 0x' + hex(n[F.tok], 8) + '.';
+      if (t.indexOf('room_for_next = fast_room(') === 0) {
+        var where = 'd = ' + d + ', literal ' + s[F.lit] + ' of ' + page.nLit + ': ';
+        return where + (n[F.room] ? 'room for two sequences, so the next one needs no check if it has no length value.' : is(n, 'seqlz_br_refill_8(&br)') ? 'room for one sequence, but not for two: the next one checks again.' : 'not even room for one: the slow path.');
+      }
+      if (t.indexOf('seqlz_br_refill_8(&br)') === 0) return 'Refills without a check, count ' + cnt + ' → ' + n[F.count] + ': enough for two sequences of at most ' + (C.TOKEN_BITS + 12) + ' bits of token and offset.';
+      if (t.indexOf('tok = token_at(&br)') === 0) return 'Reads the next token’s entry now, before the copies, so that its load runs while they do. No length value comes in between, so its code is next: the entry is 0x' + hex(n[F.tok], 8) + '.';
       if (t.indexOf('copy16(d, lit)') === 0) return 'Copies 16 literal bytes to the page at ' + d + ', though only nl = ' + nl + ' of them count: the match overwrites the rest. One copy instead of a loop over nl.';
       if (t.indexOf('d += nl') === 0) return 'd moves on by nl: ' + d + ' → ' + (d + nl) + '.';
       if (t.indexOf('lit += nl') === 0) return 'lit moves on by nl: literal ' + s[F.lit] + ' → ' + (s[F.lit] + nl) + '.';
       if (t.indexOf('last = off') === 0) return 'Remembers the offset, ' + off + ', for a later token of class 0.';
-      if (t.indexOf('if (off - 1U >= (unsigned int)(d - (u8 *)dst)') === 0) return 'The offset must point into what is written: 1 ≤ ' + off + ' ≤ ' + d + '. ' + (off >= 1 && off <= d ? 'It does.' : 'It does not: the page is rejected.');
-      if (t.indexOf('copy_match_fast') === 0) return 'Copies ' + len + ' bytes from ' + off + ' back. ' + (off >= 8 ? 'off ≥ 8: ' + (len > 32 ? 5 : len > 16 ? 4 : 2) + ' copies of 8 bytes, without a loop.' : 'off < 8: the pattern of ' + off + ' bytes is stored 8 bytes at a time.');
+      if (t.indexOf('if ((unsigned long)d - off < (unsigned long)dst ||') === 0) return 'The offset must point into what is written: ' + off + ' ≤ ' + d + (off <= d ? '. It does, so copy_match_fast() copies ' : '. It does not: the page is rejected. Else copy_match_fast() would copy ') + len + ' bytes from ' + off + ' back. ' + (off >= 8 ? 'off ≥ 8: ' + (len > 32 ? 5 : len > 16 ? 4 : 2) + ' copies of 8 bytes, without a loop.' : 'off < 8: the pattern of ' + off + (off === 1 ? ' byte' : ' bytes') + ' is stored 8 bytes at a time. It also refuses an offset of 0.');
       if (t.indexOf('d += len') === 0) return 'd moves on by len: ' + d + ' → ' + (d + len) + '.';
       if (t.indexOf('continue') === 0) return 'Back to the top of the loop, with the next token already read.';
       if (t.indexOf('if (nl == SEQLZ_LL_CAP)') === 0) return 'The slow path. ' + (nl === C.LL_CAP ? 'nl is ' + C.LL_CAP + ': a literal length value follows.' : 'nl < ' + C.LL_CAP + ': no literal length value.');
-      if (t.indexOf('nl += seqlz_br_value(') === 0) return 'Reads the literal length value from the ll table: nl = ' + C.LL_CAP + ' + ' + (n[F.nl] - C.LL_CAP) + ' = ' + n[F.nl] + '.';
+      if (t.indexOf('nl += seqlz_br_value(') === 0) return 'Reads the literal length value: nl = ' + C.LL_CAP + ' + ' + (n[F.nl] - C.LL_CAP) + ' = ' + n[F.nl] + '.';
       if (t.indexOf('if (lit > lit_end') === 0) return 'The literals must be there and fit the page: ' + nl + ' ≤ ' + (page.nLit - s[F.lit]) + ' left, and ' + nl + ' ≤ ' + (C.PAGE - d) + '.';
       if (t.indexOf(LAST) === 0) return 'Sequence ' + seqOf(k) + ', the last: ' + (nl ? 'copy_literals() copies the ' + nl + ' literals left, to the end of the page.' : 'no literals are left, the last match ended at the end of the page: copy_literals() copies nothing.');
       if (t.indexOf('copy_literals(') === 0) return nl ? 'Copies ' + nl + ' literals, checked: 16 bytes at a time where there is room, the rest one by one.' : 'No literals to copy.';
@@ -185,18 +185,18 @@
         return left + ' literals left, ' + room + ' bytes of the page left. ' + (left === room ? 'The same: no match fits any more, the literals left are the last sequence, which has no token.' : 'Not the same, so more sequences with a match follow: read the next token.');
       }
       if (t.indexOf('if (len == ML_VALUE_FOLLOWS)') === 0) return len === C.ML_CAP + 4 ? 'len is ' + len + ': a match length value follows.' : 'len < ' + (C.ML_CAP + 4) + ': no match length value.';
-      if (t.indexOf('len += seqlz_br_value(') === 0) return 'Reads the match length value from the ml table: len = ' + (C.ML_CAP + 4) + ' + ' + (n[F.len] - C.ML_CAP - 4) + ' = ' + n[F.len] + '.';
-      if (t.indexOf('if (off - 1U >= (unsigned int)(d - (u8 *)dst) ||') === 0) return 'The offset must point into the page so far, 1 ≤ ' + off + ' ≤ ' + d + ', and the match must fit: ' + len + ' ≤ ' + (C.PAGE - d) + '.';
+      if (t.indexOf('len += seqlz_br_value(') === 0) return 'Reads the match length value: len = ' + (C.ML_CAP + 4) + ' + ' + (n[F.len] - C.ML_CAP - 4) + ' = ' + n[F.len] + '.';
+      if (t.indexOf('if (off - 1U >= (unsigned long)(d - (u8 *)dst) ||') === 0) return 'The offset must point into the page so far, 1 ≤ ' + off + ' ≤ ' + d + ', and the match must fit: ' + len + ' ≤ ' + (C.PAGE - d) + '.';
       if (t.indexOf('copy_match(') === 0) return 'Copies ' + len + ' bytes from ' + off + ' back, checked, ' + (off < 8 ? 'as a pattern of ' + off + ' bytes.' : '8 bytes at a time.');
-      if (t.indexOf('skip = 0') === 0) return 'After a slow sequence the next fast one refills again.';
+      if (t.indexOf('room_for_next = false') === 0) return s[F.room] ? 'That was for this sequence only: the next one checks again.' : 'After a slow sequence nothing is checked ahead: the next fast one checks its room.';
       if (t.indexOf('return check_block_end') === 0) return 'The page must end where its bits end: every byte read, ' + cnt + ' bits left in the last byte, and those 0. They are, so seqlz_decompress() returns 0: a valid page.';
       return '';
     }
 
     function drawBits(s) {
-      var b = bitsOf(s), e = entry(s[F.tok]), cnt = Math.max(0, s[F.count]), t = at(s);
+      var b = bitsOf(s), e = entry(s[F.tok]), cnt = Math.max(0, s[F.count]);
       // the token's code and offset bits are on top until the drop
-      var mark = /^(if \(tok >> TOK_ESCAPE_AT\)|back = |raw = |seqlz_br_drop\(&br, TOK_DROP)/.test(t) && !e.escape;
+      var mark = (is(s, 'if (tok >> TOK_ESCAPE_AT)') || is(s, 'back = ') || is(s, 'raw = ') || is(s, 'seqlz_br_drop(&br, TOK_DROP')) && !e.escape;
       var nCode = mark ? e.n : 0, nOff = mark && e.back ? 64 - e.back : 0;
       bitsBox.textContent = '';
       for (var k = 0; k < 64; k++) {
@@ -215,12 +215,12 @@
       var e = entry(s[F.tok]);
       var cells = [
         ['d', s[F.d]], ['lit', s[F.lit] < 0 ? '–' : s[F.lit]], ['nl', s[F.nl]], ['len', s[F.len]],
-        ['off', s[F.off]], ['last', s[F.last]], ['skip', s[F.skip]],
+        ['off', s[F.off]], ['last', s[F.last]], ['room_for_next', s[F.room] ? 'true' : 'false'],
         ['tok', '0x' + hex(s[F.tok], 8)]
       ];
       varsBox.textContent = '';
       cells.forEach(function (c) {
-        var w = el('div', 'v'); w.appendChild(el('span', 'vk', c[0])); w.appendChild(el('span', 'vv', String(c[1]))); varsBox.appendChild(w);
+        var w = el('div', c[0].length > 8 ? 'v v-wide' : 'v'); w.appendChild(el('span', 'vk', c[0])); w.appendChild(el('span', 'vv', String(c[1]))); varsBox.appendChild(w);
       });
       var f = el('div', 'v vtok');
       f.appendChild(el('span', 'vk', 'its entry'));
@@ -236,8 +236,8 @@
         kids[k].classList.toggle('b-at', k === p);
       }
       if (p >= 0 && kids[p]) keepVisible(inBox, kids[p]);
-      var l = s[F.lit], lk = litBox.children, t = at(s);
-      var copying = /^(copy16|copy_literals)/.test(t);
+      var l = s[F.lit], lk = litBox.children;
+      var copying = is(s, 'copy16(') || is(s, 'copy_literals(');
       for (var j = 0; j < lk.length; j++) {
         lk[j].classList.toggle('b-used', l >= 0 && j < l);
         lk[j].classList.toggle('b-now', copying && j >= l && j < l + s[F.nl]);
@@ -252,13 +252,14 @@
     }
 
     function drawPage(k) {
-      var s = steps[k], t = at(s), col = colors(), cell = canvas.width / 64;
+      var s = steps[k], col = colors(), cell = canvas.width / 64;
       // a byte final before step k in the colour of what wrote it, else empty
       var ctx = U.cells(canvas, function (b) { return when[b] >= 0 && when[b] < k ? kind[b] : 0; }, [col.empty, col.lit, col.match], col.paper);
       // the bytes the current copy writes, and where a match copies from
       var d = s[F.d], n = 0, src = -1;
-      if (/^(copy16|copy_literals)/.test(t)) n = /^copy16/.test(t) ? 16 : s[F.nl];
-      if (/^copy_match/.test(t)) { n = s[F.len]; src = d - s[F.off]; }
+      if (is(s, 'copy16(')) n = 16;
+      else if (is(s, 'copy_literals(')) n = s[F.nl];
+      if (is(s, 'copy_match(') || is(s, 'if ((unsigned long)d - off')) { n = s[F.len]; src = d - s[F.off]; }
       function outline(a, len, color) {
         ctx.strokeStyle = color; ctx.lineWidth = 1.5;
         for (var q = a; q < a + len && q < C.PAGE; q++) if (q >= 0) ctx.strokeRect((q % 64) * cell + 0.75, Math.floor(q / 64) * cell + 0.75, cell - 2.5, cell - 2.5);

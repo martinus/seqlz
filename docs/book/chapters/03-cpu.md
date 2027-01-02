@@ -1,7 +1,9 @@
 # What makes code slow on a CPU {#ch-cpu}
 
 seqlz's decoder runs about twice as many instructions per page as `lz4`'s. If time were instructions, it would
-take twice as long. In a page fault it takes about 40% longer. Where does the rest go?
+take twice as long. But a whole swap-in takes only 18% longer in a virtual machine on a Ryzen 9 7950X
+([`docs/why.md`](https://github.com/martinus/seqlz/blob/main/docs/why.md#5-objections), 2nd January 2027). Some of that is the
+kernel's own work, which is the same for both. Where does the rest go?
 
 The answer is that a CPU spends a large part of its time waiting, and there are three things it waits for:
 
@@ -46,8 +48,8 @@ A modern core does not run one instruction after the other. It reads far ahead, 
 their inputs, and starts several of them in the same cycle. How many it gets done per cycle on average is
 the **IPC**, instructions per cycle.
 
-On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.3
-([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-numbers-again-with-the-format-as-it-is-now-reads-03-µs-faster-than-on-29th-september)).
+On the Ryzen, `lz4`'s decoder gets 2.4 and seqlz's 3.4
+([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time), 2nd January 2027).
 So seqlz has more to do, but more of it can be done at the same time. That does not happen by itself. The format was made that way:
 the 8 streams of literals do not need anything from each other, and the lookup of the next token does not have to wait for the
 copies of the current one.
@@ -74,8 +76,8 @@ These are the tables, for one page:
 | table | bytes | cache lines | read |
 | --- | ---: | ---: | --- |
 | tokens | {{ch03.tok_dec.bytes}} | {{ch03.tok_dec.lines}} | once per sequence |
-| length values, two tables | {{ch03.len_dec.bytes}} each | {{ch03.len_dec.lines}} each | only for long lengths |
-| literals, one of 8 tables | {{ch03.lit_dec.bytes}} | {{ch03.lit_dec.lines}} | once per literal, at level 2 and 3 |
+| length values | {{ch03.len_dec.bytes}} | {{ch03.len_dec.lines}} | only for long lengths |
+| literals, one of 8 tables | {{ch03.lit_dec.bytes}} | {{ch03.lit_dec.lines}} | once per literal, when they are coded |
 
 An early version of the format had a larger token table, 8 KiB of short entries for codes of up to 12 bits. The pages got smaller, and the slowest
 reads got slower by more than half a microsecond. Going back by one bit of code length fixed it
@@ -99,10 +101,11 @@ table is next depends on the bits after the current code. So the misses would co
 @anim misses A model, not a measurement: 8 lookups in lines that are in no cache, about 100 ns per miss, and 20 ns of work on each entry. The out-of-order core sees 3 lookups ahead. One step is 20 ns.
 
 seqlz's decoder does not know which lines it will need, but it knows that it will need many of them, and the
-tables are small. So before it even looks at the page, it asks for **all** lines of its tables. On the small core of a phone
+tables are small. So before it needs the first entry, it asks for **all** lines of its tables. On the small core of a phone
 this matters a lot: without it, a cold read takes more than 20% longer
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/phones.md#4-prefetching-the-tables-the-a55-needs-it-the-a76-is-faster-without)).
-But it asks only for tables that the page really uses, as every other line would be a load for nothing. So of the 8 literal tables only the one that the page names is loaded.
+But it asks only for tables that the page really uses, as every other line would be a load for nothing. So of the 8 literal tables only the one that the page names is loaded. And a core cannot wait for any number of lines at once. So
+on a page with coded literals the decoder asks for the tables of the sequences in small steps, while it is still busy with the literals.
 
 [`seqlz_prefetch_lines()`](#ch-dec-basics--prefetch) has the loop.
 
@@ -114,11 +117,11 @@ in the token table, a frequent short one and a rare longer one, drawn as the 128
 
 <figure class="diagram">
 <div class="scroll">
-<svg viewBox="0 0 720 230" role="img" aria-label="Two grids of the 128 cache lines of the token table. Read most significant bit first, the 4-bit code of token 49 fills lines 0 to 7 and token 4 one line, 62; read least significant bit first, token 49 has an entry in every line and token 4 in 8 lines" font-size="12">
+<svg viewBox="0 0 720 230" role="img" aria-label="Two grids of the 128 cache lines of the token table. Read most significant bit first, the 3-bit code of token 49 fills lines 0 to 15 and token 4 one line, 54; read least significant bit first, token 49 has an entry in every line and token 4 in 16 lines" font-size="12">
   <text x="186" y="28" text-anchor="middle" font-weight="bold">most significant bit first</text>
   <rect x="50" y="40" width="272" height="120" class="fill-paper"/>
-  <g class="acc"><rect x="50" y="40" width="136" height="15" class="fill-acc" fill-opacity="0.3"/></g>
-  <g class="mark"><rect x="288" y="85" width="17" height="15" class="fill-mark" fill-opacity="0.75"/></g>
+  <g class="acc"><rect x="50" y="40" width="272" height="15" class="fill-acc" fill-opacity="0.3"/></g>
+  <g class="mark"><rect x="152" y="85" width="17" height="15" class="fill-mark" fill-opacity="0.75"/></g>
   <path d="M67,40 V160 M84,40 V160 M101,40 V160 M118,40 V160 M135,40 V160 M152,40 V160 M169,40 V160 M186,40 V160 M203,40 V160 M220,40 V160 M237,40 V160 M254,40 V160 M271,40 V160 M288,40 V160 M305,40 V160 M50,55 H322 M50,70 H322 M50,85 H322 M50,100 H322 M50,115 H322 M50,130 H322 M50,145 H322" fill="none" stroke="currentColor" stroke-width="0.5"/>
   <rect x="50" y="40" width="272" height="120" fill="none" stroke="currentColor" stroke-width="0.5"/>
   <text x="44" y="51" text-anchor="end" class="mut" font-size="11">0</text>
@@ -131,7 +134,7 @@ in the token table, a frequent short one and a rare longer one, drawn as the 128
   <text x="44" y="156" text-anchor="end" class="mut" font-size="11">112</text>
   <text x="546" y="28" text-anchor="middle" font-weight="bold">least significant bit first</text>
   <g class="acc"><rect x="410" y="40" width="272" height="120" class="fill-acc" fill-opacity="0.3"/></g>
-  <g class="mark"><rect x="461" y="40" width="17" height="120" class="fill-mark" fill-opacity="0.75"/></g>
+  <g class="mark"><rect x="461" y="40" width="17" height="120" class="fill-mark" fill-opacity="0.75"/><rect x="597" y="40" width="17" height="120" class="fill-mark" fill-opacity="0.75"/></g>
   <path d="M427,40 V160 M444,40 V160 M461,40 V160 M478,40 V160 M495,40 V160 M512,40 V160 M529,40 V160 M546,40 V160 M563,40 V160 M580,40 V160 M597,40 V160 M614,40 V160 M631,40 V160 M648,40 V160 M665,40 V160 M410,55 H682 M410,70 H682 M410,85 H682 M410,100 H682 M410,115 H682 M410,130 H682 M410,145 H682" fill="none" stroke="currentColor" stroke-width="0.5"/>
   <rect x="410" y="40" width="272" height="120" fill="none" stroke="currentColor" stroke-width="0.5"/>
   <text x="404" y="51" text-anchor="end" class="mut" font-size="11">0</text>
@@ -150,16 +153,16 @@ in the token table, a frequent short one and a rare longer one, drawn as the 128
 </div>
 <figcaption>The 128 cache lines of the token table, 16 per row. Most significant bit first, a code&#39;s entries are one range; least significant bit first, they are spread over the table.</figcaption>
 </figure>
-@assert (ch03.t49.line_first, ch03.t49.line_last, ch03.t4.line_first, ch03.t49.lsb.lines, ch03.t4.lsb.line[0], ch03.t4.lsb.step, ch03.t4.lsb.lines) == (0, 7, 62, 128, 3, 16, 8)
-@assert tok.len[49] == 4 and ch03.t4.line_first == ch03.t4.line_last
+@assert (ch03.t49.line_first, ch03.t49.line_last, ch03.t4.line_first, ch03.t49.lsb.lines, ch03.t4.lsb.line[0], ch03.t4.lsb.step, ch03.t4.lsb.lines) == (0, 15, 54, 128, 3, 8, 16)
+@assert tok.len[49] == 3 and ch03.t4.line_first == ch03.t4.line_last
 
-Read from the top, all uses of the frequent token come back to the same 8 lines. Read from the bottom, each use can
+Read from the top, all uses of the frequent token come back to the same 16 lines. Read from the bottom, each use can
 hit any of the 128, depending on what follows. This is a real page:
 
 @anim lines wide The token lookups of chapter {{chapter:ch-trace}}'s page, found with the real codec, and the line of the token table each one reads: most significant bit first as seqlz reads, and the same bits reversed.
 
-On average a page touches about a quarter fewer lines this way, for the same compressed bytes. The bigger win is one that
-does not show in an average: with the spread codes, the speed of the decoder depended on where in memory the tables happened to be. Two builds of the same
+So a page touches fewer lines this way, for the same compressed bytes. The bigger win is one that
+does not show there: with the spread codes, the speed of the decoder depended on where in memory the tables happened to be. Two builds of the same
 code differed by more than 10% on the phone. With the codes in one range they do not
 ([explored-designs.md](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/format.md#the-sequences-bitstream-most-significant-bit-first-the-token-tables-codes-in-one-range-on-every-cpu-kept)).
 
@@ -195,8 +198,8 @@ codes were, and nobody can guess that. This one question was the most expensive 
 two normal sequences never need more than {{ch03.two_fast}}. So the decoder now refills after every second one, without asking. The branch is still there, but it goes
 yes, no, yes, no, and every predictor learns that ([how](#ch-decode--refill-branch)).
 
-**Ask two questions at once.** At each position the matcher wants to know whether there is a match at the repeat offset, and whether there
-is one at the candidate of the hash table. Both answers look random. So it computes both, and branches once on "is there any"
+**Ask two questions at once.** At each position the matcher wants to know whether there is a match at the candidate of the hash table, and whether
+there is one at the repeat offset, one byte further on. Both answers look random. So it computes both, and branches once on "is there any"
 ([how](#ch-matcher--position)). That is one guess per position and not two.
 
 **Compute instead of branching.** Sometimes the result can be put together from comparisons, without any `if`. The offset class of
@@ -311,8 +314,8 @@ each other. While one waits for its lookup, the other 7 can start theirs:
 <figcaption>Schematic, not to scale: one stream is one chain, lookup then shift then the next lookup. 8 streams are 8 chains that start one or two cycles apart.</figcaption>
 </figure>
 
-What does it cost? The decoder must know where each stream starts, so the header has 8 sizes, 5 to 12 bytes per
-page. This is the kind of trade from [chapter 1](#ch-zram--size-classes): a few bytes that make the decoder faster. 4 streams save 2 of these bytes and are a bit slower to
+What does it cost? The decoder must know where each stream starts, so there are 8 sizes in front of the streams, at most {{ch04.width.4096.w}} bytes per
+page. This is the kind of trade from [chapter 1](#ch-zram--size-classes): a few bytes that make the decoder faster. 4 streams need about half of these bytes and are a bit slower to
 read, so it stayed at 8 ([measured](#ch-literals-dec--cost)).
 
 The sequences are a chain too, and here splitting does not help, because each sequence copies bytes that the ones before have written. So the goal is
@@ -360,8 +363,8 @@ sentinel](#ch-literals-dec--sentinel)).
 The kernel does not allow vector registers, but a normal one can hold 8 small numbers next to each other. One addition then adds all 8, as
 long as none gets so large that it runs into its neighbour. This is called **SWAR**, SIMD within a register.
 
-seqlz has a use for this that fits perfectly. At level 2 it has to find out which of 8 tables codes the literals of a page best. That would be 8 sums over
-all literals. But a table has for each byte value one `u64` with the 8 code lengths in its 8 bytes. So one load and one addition
+seqlz has a use for this that fits perfectly. The compressor has to find out which of 8 tables codes the literals of a page best. That would be 8 sums over
+the literals it looks at. But a table has for each byte value one `u64` with the 8 code lengths in its 8 bytes. So one load and one addition
 per literal give all 8 sums ([the pricing](#ch-literals-enc--lanes)).
 
 ## Copying too much on purpose {#ch-cpu--wild-copy}

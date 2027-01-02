@@ -6,76 +6,61 @@ lot like the header of `lz4`, on purpose, because then everyone who knows that o
 What's *not* here is a function to create or free anything. seqlz never allocates memory, the caller has
 to bring it. For zram this is important. It compresses pages because there is no memory left, and that's
 the worst moment to ask for some.
-@intro 2
-Only the default changes: when level 2 is there, it's the default. And now the decompressor needs
-[memory as well](#b44).
+
+And there is no compression level. The same compromise between size and speed turned out to be the best on a PC
+and on a phone ([plan.md](https://github.com/martinus/seqlz/blob/main/docs/plan.md)). So any other level would
+just be more code to review, and more that can go wrong in the decoder.
 
 ## Blocks, bounds and work memory
 
-@@ 1-12
+@@ 1-11
 @anchor ch-zram-glue--interface
 "Not a stable format" is a promise that is *not* given. That's unusual for a compressor. But a zram page
 lives only in memory, and it's always read by the same kernel that wrote it. So the format can still get
 better later, with no need to read the old one forever ([no version](book:#ch-format--version)).
 
-@@ 13-16
+@@ 12-16
 A block is always 4 KiB, no matter how large a page is. A larger page would need several blocks, but for
 now zram offers seqlz only on systems with 4 KiB pages.
 
 `SEQLZ_COMPRESS_BOUND` is two pages. This is what zram has anyway, and the encoder has a [proof that
 it's always enough](book:#ch-encoder--two-pages).
-@more There were blocks of 16 KiB once
-Until 1st November 2026, but only outside the kernel. [Chapter 6](#ch-decisions--16k) says why they are
-gone.
-@end
 
-@@ 17-22
+@@ 17-27
 Why are these constants, and not calculated from the structs? zram doesn't know the structs, they are
 internal. So the numbers are here, and the compiler [checks that they are right](seqlz_internal.h.html).
 
-It's about half of what `lz4` needs, and it exists [once for each CPU](book:#ch-zram--work-memory), not
-for each page.
+Both directions together are about what `lz4` needs for writing alone, and it exists [once for each
+CPU](book:#ch-zram--work-memory), not for each page.
+@more {#ch-header--state} What the {{size.state|grp}} bytes to compress are used for
+For different things, one after the other:
 
-@@ 23-37
-For the patches to the kernel. Each level is a patch of its own, and after each of them the kernel has
-to compile and work. That way they can be reviewed one after the other, and level 3 could be left out by
-not taking the last patch.
+1. The matcher has its hash table in there, {{ch17.hash_slots|grp}} entries with 2 bytes each. It uses all of
+   the memory.
+2. When the matcher is done, the table is worthless. Now the literals are coded, and the 8 streams [are
+   written into the same bytes](#ch-literals-enc--slots), before they are put together in the page.
+@assert ch17.hash_slots * 2 == size.state
 
-A decoder that only knows level 1 sees coded literals as broken, and says so.
-
-@@ 38-43
-With level 3 a page can have its own literal table, and the decoder has to build it somewhere. It's put
-behind the literals. Why not into the output page, which isn't needed yet? Because [someone else might
-write to it](book:#ch-literals-dec--own-table-memory).
-
-@@ 44-50
-And without level 3. In practice both need the same, because `kmalloc()` rounds up to 8 KiB.
-
-@@ 51-58
-Larger number, smaller pages, more time. It's the same as with most compressors.
-
-@@ 59-60
-Level 2 is a good compromise, so that's [what zram uses](book:#ch-zram-glue--backend-params) if nobody
-says something else.
-
-@@ 61-64
-With only one level there is not much to choose from.
+So nothing has to be larger because of the literals. A single byte more would be expensive, as `kmalloc()`
+would then give us 16 KiB instead of 8.
+@end
 
 ## The two functions
 
-@@ 65-86
+@@ 28-43
 @anchor ch-zram-glue--kerneldoc
 Comments that start with `/**` are for the documentation. The kernel has a script that reads them, and
 complains when a parameter is missing.
+
+"It never fails" is possible because of the two pages at `dst`: there is always enough room, so there is
+nothing that could go wrong. A page that gets larger than before is no error either. zram [looks at the
+length](book:#ch-zram) and stores such a page as it is.
 
 "Any context" means that it can be called from everywhere, even from an interrupt. zram doesn't need
 this. But it costs nothing, because a function that doesn't sleep and doesn't allocate can simply be
 used everywhere.
 
-There is a long explanation about when `-E2BIG` might come too early. For zram [it can't
-happen](book:#ch-encoder--two-pages), but others might use smaller buffers.
-
-@@ 87-115
+@@ 44-70
 @anchor ch-header--encode-decode
 "Safe for any input" is the most important sentence in this file. Why should the input be wrong, when
 the kernel has written it itself? Because memory can fail, and other parts of the kernel have bugs too.
@@ -86,6 +71,3 @@ The paragraph about `O_DIRECT` is about something nasty. A program can read from
 directly into its own memory, and at the same time write to this memory. So what the decoder has just
 written there can be different a moment later. The result may be nonsense then, that's the program's own
 fault. But it must never be a problem for the kernel.
-
-At level 1, `wrkmem` can be `NULL`, because the literals are used [directly from the compressed
-page](book:#ch-zram-glue--backend).

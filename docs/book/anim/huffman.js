@@ -10,8 +10,8 @@ BookAnim.define('huffman', function (ctx) {
   // the sizes of the wide layout, or of the narrow one, one unit about one pixel on a phone, with
   // leaves of two lines more: "class" and its number, and the code without the word
   function sizes(narrow) {
-    if (narrow) { W = 350; H = 326; SL = 55; XL = 10; YC = 182; DY = 56; BW = 51; BH = 64; PW = 46; PH = 20; TY = 258; BY = 250; SC = 55; }
-    else { W = 720; H = 362; SL = 110; XL = 30; YC = 226; DY = 62; BW = 86; BH = 50; PW = 64; PH = 20; TY = 300; BY = 282; SC = 150; }
+    if (narrow) { W = 350; YC = 14 + DEEP * 56; H = YC + 144; SL = 55; XL = 10; DY = 56; BW = 51; BH = 64; PW = 46; PH = 20; TY = YC + 76; BY = YC + 68; SC = 55; }
+    else { W = 720; YC = 40 + DEEP * 62; H = YC + 136; SL = 110; XL = 30; DY = 62; BW = 86; BH = 50; PW = 64; PH = 20; TY = YC + 74; BY = YC + 56; SC = 150; }
   }
 
   // the merges, computed: each joins the two lightest, the lighter one on the left (bit 0)
@@ -33,6 +33,7 @@ BookAnim.define('huffman', function (ctx) {
     var n = nodes[id]; n.depth = depth; n.code = code;
     if (n.kids) { walk(n.kids[0], depth + 1, code + '0'); walk(n.kids[1], depth + 1, code + '1'); }
   })(rootId, 0, '');
+  var DEEP = Math.max.apply(null, SHARE.map(function (w, c) { return nodes['c' + c].depth; }));
   function height(id) { var n = nodes[id]; return n.kids ? 1 + Math.max(height(n.kids[0]), height(n.kids[1])) : 0; }
   var avg = 0, ent = 0;
   for (i = 0; i < SHARE.length; i++) {
@@ -58,7 +59,7 @@ BookAnim.define('huffman', function (ctx) {
       var n = nodes[id], x;
       if (n.leaf) x = XL + (slot++) * SL + SL / 2;
       else x = (place(n.kids[0]) + place(n.kids[1])) / 2;
-      var lvl = byDepth ? 3 - n.depth : height(id);
+      var lvl = byDepth ? DEEP - n.depth : height(id);
       pos[id] = { x: x, y: YC - lvl * DY - (n.leaf ? 10 : 0) };
       return x;
     }
@@ -159,6 +160,22 @@ BookAnim.define('huffman', function (ctx) {
     say(k, L);
   }
 
+  // the classes of each code length, the shortest first
+  function byLength() {
+    var out = [];
+    for (var l = 1; l <= DEEP; l++) {
+      var cls = SHARE.map(function (w, c) { return c; }).filter(function (c) { return nodes['c' + c].depth === l; });
+      if (cls.length) out.push({ len: l, cls: cls });
+    }
+    return out;
+  }
+  function depths() {
+    return byLength().map(function (g, i) {
+      var n = g.cls.length, names = n > 1 ? g.cls.slice(0, -1).join(', ') + ' and ' + g.cls[n - 1] : g.cls[0];
+      return (n > 1 ? 'classes ' : 'class ') + names + (i ? ' ' : n > 1 ? ' are ' : ' is ') + g.len + (i ? '' : g.len > 1 ? ' levels deep' : ' level deep');
+    }).join(', ');
+  }
+
   function say(k, L) {
     if (k === 0) return ctx.say('The six offset classes as nodes, weighted by their share of the sequences and sorted by weight. A fixed width gives each of them 3 bits. Huffman\'s method starts with the two lightest.');
     if (k <= 2 * NM) {
@@ -167,15 +184,16 @@ BookAnim.define('huffman', function (ctx) {
       return ctx.say('They join under a new node of ' + wt(nodes[mg.a].w) + ' + ' + wt(nodes[mg.b].w) + ' = ' + wt(n.w) + ', which goes back into the row by its weight. ' +
         (L.forest.length > 1 ? L.forest.length + ' nodes are left.' : 'One node is left, the root: the tree is done.'));
     }
-    if (k === S_FLIP) return ctx.say('The same tree with each node one level below its parent. A symbol\'s code is the path from the root to its leaf, so its code length is its depth: classes 0 and 4 are 2 levels deep, the other four 3.');
+    if (k === S_FLIP) return ctx.say('The same tree with each node one level below its parent. A symbol\'s code is the path from the root to its leaf, so its code length is its depth: ' + depths() + '.');
     if (k === S_BITS) return ctx.say('Each branch gets a bit: 0 for the left one, here the lighter, 1 for the right. Swapping them at a node gives other codes of the same lengths.');
     if (k < S_AVG) {
       var c = readOrder[k - S_CODE], nd = nodes['c' + c], dirs = nd.code.split('').map(function (b) { return b === '0' ? 'left' : 'right'; });
       return ctx.say('Class ' + c + ', ' + wt(nd.w) + '%: from the root ' + dirs.join(', ') + ', so its code is ' + nd.code + ', ' + nd.code.length + ' bits.');
     }
-    var two = [], three = [];
-    for (var c2 = 0; c2 < SHARE.length; c2++) (nodes['c' + c2].code.length === 2 ? two : three).push(wt(SHARE[c2]) + '%');
-    ctx.say('On average 2 × (' + two.join(' + ') + ') + 3 × (' + three.join(' + ') + ') = ' + avg.toFixed(2) + ' bits per offset class, against 3 for the fixed width. The entropy, ' + ent.toFixed(2) + ' bits, is the least any code can reach.');
+    var sums = byLength().map(function (g) {
+      return g.len + ' × ' + (g.cls.length > 1 ? '(' : '') + g.cls.map(function (c) { return wt(SHARE[c]) + '%'; }).join(' + ') + (g.cls.length > 1 ? ')' : '');
+    });
+    ctx.say('On average ' + sums.join(' + ') + ' = ' + avg.toFixed(2) + ' bits per offset class, against 3 for the fixed width. The entropy, ' + ent.toFixed(2) + ' bits, is the least any code can reach.');
   }
 
   return { steps: S_AVG + 1, draw: draw, interval: 1300, wide: 640 };

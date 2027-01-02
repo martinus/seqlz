@@ -3,12 +3,13 @@
  * ch03_05.c: the facts of chapter 3 (what makes code slow on a CPU) and of src/linux/ (once chapter 5):
  * the tables' sizes in entries, bytes and cache lines, which entries and lines the codes of tokens
  * 49 and 4 fill, the bits the decoder's fast path counts on, and what the chapters count in the
- * files of the repository. Includes seqlz_decompress.c for PREFETCH_STEP.
+ * files of the repository. Includes the files of src/ that have LIT_COST_RUN and LIT_ROUNDS.
  */
 #include <dirent.h>
 #include <stddef.h>
 
 #include "facts.h"
+#include "seqlz_compress_literals.c"
 #include "seqlz_decompress.c"
 #include "seqlz_decompress_literals.c"
 
@@ -135,15 +136,15 @@ int main(void) {
 
     /* chapter 3: the tables, and the code lengths that decide their sizes */
     fact_num("ch03.tok_bits", SEQLZ_TOKEN_BITS);
-    fact_num("ch03.len_bits", SEQLZ_MAX_BITS);
+    fact_num("ch03.len_bits", SEQLZ_VALUE_BITS);
     fact_num("ch03.lit_bits", SEQLZ_LIT_BITS);
     sizes("tok_dec", 1U << SEQLZ_TOKEN_BITS, sizeof(u32));
-    sizes("len_dec", 1U << SEQLZ_MAX_BITS, sizeof(u32));
+    sizes("len_dec", 1U << SEQLZ_VALUE_BITS, sizeof(u16));
     sizes("lit_dec", 1U << SEQLZ_LIT_BITS, sizeof(u16));
-    sizes("tok_enc", SEQLZ_TOKEN_SYMBOLS + 1, sizeof(u16));
-    sizes("hash", sizeof_field(struct seqlz_state, table) / sizeof(u16), sizeof(u16));
-    dec = sizeof_field(struct token_table, decode) + 2 * sizeof_field(struct value_table, decode) +
-          sizeof_field(struct lit_table, decode);
+    sizes("tok_enc", SEQLZ_TOKEN_SYMBOLS + 1, sizeof(u32));
+    sizes("lit_enc", 256, sizeof(u16));
+    sizes("hash", SEQLZ_MEM_COMPRESS / sizeof(u16), sizeof(u16));
+    dec = sizeof(seqlz_tables.decode) + sizeof(seqlz_tables.lit[0].decode);
     fact_num("ch03.dec_kib", (dec + 512) / 1024);
     fact_num("ch03.prefetch_lines", PREFETCH_STEP / L1_CACHE_BYTES);
     /* the literal tables start off a cache line, and all at the same offset in it */
@@ -159,7 +160,7 @@ int main(void) {
     fact_num("ch03.off_max", raw_max);
     fact_num("ch03.refill_at", SEQLZ_TOKEN_BITS + SEQLZ_BLOCK_BITS);
     fact_num("ch03.two_fast", 2 * (SEQLZ_TOKEN_BITS + raw_max));
-    fact_num("ch03.lit_rounds", SEQLZ_LIT_ROUNDS);
+    fact_num("ch03.lit_rounds", LIT_ROUNDS);
     fact_num("ch03.lit_cost_run", LIT_COST_RUN);
     fact_num("ch03.token_ll_max", SEQLZ_LL_CAP - 1);
     fact_num("ch03.token_ml_max", SEQLZ_ML_CAP - 1 + 4);
@@ -206,7 +207,7 @@ int main(void) {
     }
     closedir(d);
     fact_num("ch05.inline_compat", n_inline);
-    fact_num("ch05.endian_pages", (long long)number_after("test/seqlz_endian.c", "printf(\"pages "));
+    fact_num("ch05.endian_pages", (long long)number_after("test/seqlz_endian.c", "#define PAGES "));
     facts_end();
     return 0;
 }

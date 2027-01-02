@@ -1,26 +1,30 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0-only
 /*
- * slots.c: the data of the animation "slots" in the notes of seqlz_compress_literals.c. Compresses
- * chapter 16's page with raw literals, then runs lit_streams() on them again as code_slots() does at
- * level 2, statement by statement with the encoder's own lit_put() and lit_flush(), recording for each
- * run of literals which it reads and where each stream's flush stores in its slot. Prints them as JSON
- * with the layout of dst before and after. Fails if a store leaves its stream's slot, if the streams or
- * the page put together from them are not those of seqlz_compress_block(), or if it does not decode.
+ * slots.c: the data of the animation "slots" in the notes of seqlz_compress_literals.c. Takes the
+ * literals of chapter 16's page and runs lit_streams() on them as code_streams() does, statement by
+ * statement with the encoder's own lit_put() and lit_flush(), recording for each run of literals which
+ * it reads and where each stream's flush stores in its slot. Prints them as JSON with the layout of dst
+ * before and after. Fails if a store leaves its stream's slot, if the streams or the block put together
+ * from them are not those of seqlz_compress(), or if that does not decode.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "pages.h"
+#include "raw.h"
 #include "seqlz_compress_literals.c"
+
+/* after seqlz_compress_literals.c, whose functions it calls */
+#include "facts/sample.h"
 
 static int fail(const char* what) {
     fprintf(stderr, "slots.c: %s\n", what);
     exit(1);
 }
 
-static u8 raw[2 * SEQLZ_BLOCK_SIZE], coded[2 * SEQLZ_BLOCK_SIZE];
-static struct seqlz_state st;
+static u8 raw[SEQLZ_COMPRESS_BOUND], coded[SEQLZ_COMPRESS_BOUND];
+static u64 wrkmem[SEQLZ_MEM_COMPRESS / 8], second[SEQLZ_MEM_COMPRESS / 8];
 static u8 *q[SEQLZ_LIT_STREAMS], *ends[SEQLZ_LIT_STREAMS];
 static unsigned int slot, steps;
 
@@ -35,7 +39,7 @@ static u8* flush(unsigned int j, u8* p, u64 a, unsigned int* b) {
 }
 
 /* lit_streams() again, with a record per run of literals and its flushes */
-static void streams(const u32* enc, const u8* literals, unsigned int n_literals) {
+static void streams(const u16* enc, const u8* literals, unsigned int n_literals) {
     const unsigned int run = LIT_FLUSH_RUN * SEQLZ_LIT_STREAMS;
     unsigned int half, k, j, i, last = 0;
 
@@ -69,31 +73,32 @@ static void streams(const u32* enc, const u8* literals, unsigned int n_literals)
 }
 
 int main(void) {
-    static u8 page[SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], scratch[SEQLZ_MEM_DECOMPRESS], again[2 * SEQLZ_BLOCK_SIZE];
-    u8* real[SEQLZ_LIT_STREAMS];
-    static u8 second[sizeof(st)];
-    unsigned int len, n, n_lit, set, width, header, j, at, sizes[SEQLZ_LIT_STREAMS], est;
+    static u8 page[SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE], again[SEQLZ_COMPRESS_BOUND];
+    static u8 lits[SEQLZ_BLOCK_SIZE], refs[SEQLZ_BLOCK_SIZE];
+    static u64 scratch[(SEQLZ_MEM_DECOMPRESS + 7) / 8];
+    unsigned int real[SEQLZ_LIT_STREAMS];
+    struct sample s;
+    unsigned int len, n, n_lit, set, width, header, j, at, sizes[SEQLZ_LIT_STREAMS];
 
     slab_page(page);
-    len = seqlz_compress_block(&st, page, raw, sizeof raw, 1);
-    n = seqlz_compress_block(&st, page, coded, sizeof coded, 2);
-    if (!len || !n)
-        fail("compress");
-    n_lit = get_unaligned_le16(raw);
+    len = raw_block(page, raw);
+    n = seqlz_compress(page, coded, wrkmem);
+    n_lit = block_literals(page, lits, refs);
+    s = sample_literals(lits, refs, n_lit);
     if (n >= len || !(get_unaligned_le16(coded) & SEQLZ_LIT_CODED))
-        fail("the page's literals are not coded at level 2");
+        fail("the page's literals are not coded");
     if (seqlz_decompress(coded, n, out, scratch) || memcmp(out, page, SEQLZ_BLOCK_SIZE))
         fail("the page does not decode");
-    set = coded[2] & (SEQLZ_LIT_SETS - 1U);
-    if (set != lit_sample(raw + SEQLZ_HEADER, n_lit, LIT_SAMPLE_STEP, &est))
-        fail("the sample takes another table");
-    width = SEQLZ_SIZE_BITS_MIN + (coded[2] >> SEQLZ_LIT_WIDTH_AT & 7U);
+    set = coded[2];
+    if (set >= SEQLZ_LIT_SETS || set != s.picked.byte2)
+        fail("the sample takes another table, or deltas");
+    width = seqlz_size_bits(n_lit);
     header = SEQLZ_LIT_HEADER(width);
     slot = LIT_SLOT(n_lit);
     for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-        q[j] = st.literals + j * slot;
+        q[j] = (u8*)wrkmem + j * slot;
     printf("{\"len\":%u,\"n_lit\":%u,\"set\":%u,\"width\":%u,\"header\":%u,\"coded\":%u,\"slot\":%u,"
-           "\"state\":%u,\"coded_min\":%u,\"head\":[",
+           "\"work\":%u,\"est\":%u,\"bound\":%u,\"ref_at\":%u,\"head\":[",
            len,
            n_lit,
            set,
@@ -101,14 +106,16 @@ int main(void) {
            header,
            n,
            slot,
-           (unsigned int)sizeof st,
-           SEQLZ_LIT_CODED_MIN);
+           (unsigned int)SEQLZ_MEM_COMPRESS,
+           s.picked.bytes,
+           (unsigned int)SEQLZ_COMPRESS_BOUND,
+           SEQLZ_HEADER + ENC_REF_AT);
     for (j = 0; j < header; j++)
         printf("%s%u", j ? "," : "", coded[j]);
     printf("],\"runs\":[");
     streams(seqlz_tables.lit[set].enc, raw + SEQLZ_HEADER, n_lit);
     printf("],\"q\":[");
-    /* the page as code_slots() puts it together: the header, the streams, the bitstream */
+    /* the page as encoder_finish() puts it together: the header, the streams, the bitstream */
     memcpy(again, coded, header);
     for (j = 0, at = header; j < SEQLZ_LIT_STREAMS; j++) {
         sizes[j] = (unsigned int)(ends[j] - q[j]);
@@ -122,10 +129,10 @@ int main(void) {
         fail("the page put together from the slots is another one");
     /* and lit_streams() itself ends its streams at the same places */
     for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-        q[j] = second + j * slot;
+        q[j] = (u8*)second + j * slot;
     lit_streams(seqlz_tables.lit[set].enc, raw + SEQLZ_HEADER, n_lit, q, real);
     for (j = 0; j < SEQLZ_LIT_STREAMS; j++)
-        if ((unsigned int)(real[j] - q[j]) != sizes[j])
+        if (real[j] != sizes[j])
             fail("lit_streams() writes streams of other sizes");
     return 0;
 }
