@@ -57,7 +57,8 @@ is too small to carry tables of its own.
   number like 6 is a number. `read(3)` of the bits 1, 1, 0 is the number 6; the same bits as a code are
   the bit string `110`.
 <!-- not in the kernel's copy -->
-- A *Why:* runs to the end of its paragraph: what follows it there is not part of the format either.
+- A *Why:*, also with a few more words as in *Why 17:*, runs to the end of its paragraph: what follows it
+  there is not part of the format either.
 <!-- end -->
 
 ## Block size
@@ -91,7 +92,7 @@ layouts. So 16 KiB is the largest block size that this header can hold.
 | --- | --- | --- |
 | 0 | 2 | `h`, which is `n` |
 | 2 | `n` | the literals, in block order |
-| `2 + n` | up to `len` | `B`, the bitstream of the sequences |
+| `2 + n` | the rest, up to `len` | `B`, the bitstream of the sequences |
 
 **Coded literals**, `h & 0x8000` is not 0:
 
@@ -101,7 +102,7 @@ layouts. So 16 KiB is the largest block size that this header can hold.
 | 2 | 1 | `t`: which fixed literal table, `t & 7`, and whether the literals are deltas, `e = t >> 3`, see [Literals as deltas](#literals-as-deltas) |
 | 3 | `w` | `s[0]` to `s[7]`, the size of each literal stream, `w` bits each |
 | `3 + w` | `s[0] + ... + s[7]` | the 8 literal streams, one after the other |
-| `3 + w + s[0] + ... + s[7]` | up to `len` | `B`, the bitstream of the sequences |
+| `3 + w + s[0] + ... + s[7]` | the rest, up to `len` | `B`, the bitstream of the sequences |
 
 Literal table `k` has the 256 code lengths at bytes `256 * k` to `256 * k + 255` of `LIT`, see
 [The tables](#the-tables). `t` above 15 is invalid.
@@ -131,7 +132,8 @@ A block is invalid if
 
 - `len < 2`, or `n > BLOCK`;
 - with raw literals `2 + n > len`;
-- with coded literals `len < 17`, `t > 15`, or `3 + w + s[0] + ... + s[7] > len`. *Why 17:* a decoder can
+- with coded literals `len < 17`, also if everything else is right, `t > 15`, or
+  `3 + w + s[0] + ... + s[7] > len`. *Why 17:* a decoder can
   then load each size with a 4-byte load and no other check; with `w = 12` the last load ends at byte 17. The
   compressor never writes one that short.
 
@@ -251,7 +253,7 @@ table indexed by them each code's entries are one range, so a block needs fewer 
 lines; read the other way round, the entries of a code are spread over the whole table.
 
 A valid block ends where its bits end: after the last bit it needs, fewer than 8 bits of `B` are left,
-all in its last byte, and they are 0. A block that needs a bit past the end of `B` is invalid. A decoder
+all in its last byte, and they are 0; if it needs no bits, `B` is empty. A block that needs a bit past the end of `B` is invalid. A decoder
 may read zeros past the end instead of checking at every read, and check at the end that it did not
 need them; `seqlz_decompress()` does that, and the result is the same as checking at every read.
 *Why:* zram stores no checksum, so this is what tells a damaged block from a valid one, at one compare
@@ -305,6 +307,9 @@ if token == 3072:
     if token >= 3072: the block is invalid
 ```
 
+After the token come the offset bits of its class, then a length value if the token's `ll` is 15, then
+one if its `mlf` is 31, see [Decoding](#decoding).
+
 ### Offsets
 
 The offset's class says how it is stored: each class reads its **offset bits** and turns them into
@@ -314,7 +319,7 @@ with 8 the most frequent offset other than the last one, and gets a class of its
 
 | class | offset bits | offset | offsets it can send |
 | --- | --- | --- | --- |
-| 0 | none | the last offset again | the offset of the sequence before |
+| 0 | none | the last offset again | the offset of the sequence before, 1 for the first |
 | 1 | 1 | `read(1) * 2` | 2 |
 | 2 | 8 | `read(8)` | 1 to 255 |
 | 3 | `P` | `read(P)` | 1 to `BLOCK - 1` |
@@ -322,9 +327,9 @@ with 8 the most frequent offset other than the last one, and gets a class of its
 | 5 | 8 | `read(8) * 8` | 8 to 2040, multiples of 8 |
 
 Class 1 stores the offset divided by 2, classes 4 and 5 divided by 8. The last offset starts as 1
-for each block. The last column has the offsets of a valid block: an offset of 0, which classes 1 to 5
-give for offset bits of 0, or one larger than `|out|` after this sequence's literals are copied, makes
-the block invalid, see [Decoding](#decoding).
+for each block. An offset can be sent in any class that holds it, also one with more bits than it needs.
+An offset of 0, which classes 1 to 5 give for offset bits of 0, or one larger than `|out|` after this
+sequence's literals are copied, makes the block invalid, see [Decoding](#decoding).
 
 ## Decoding
 
@@ -372,7 +377,7 @@ before it, and the first match's offset is at most that sequence's `ll`.
 ## Coded literals
 
 Each literal stream is read most significant bit first: bit `i` of stream `j` is bit `7 - (i mod 8)` of
-the block's byte `start[j] + i div 8`. Stream `j` holds literal `j`, `j + 8`, `j + 16`, ... below `n`,
+the compressed block's byte `start[j] + i div 8`. Stream `j` holds literal `j`, `j + 8`, `j + 16`, ... below `n`,
 each as one symbol of the literal table that byte 2 names, one after the other; a code's first bit is
 the first one read.
 
@@ -392,7 +397,7 @@ With `e = 1` each literal was stored as its delta to an earlier byte of the bloc
 two, before it was coded, and `copy()` undoes that. For the literals of one sequence, `q = |out|` is where
 `copy()` starts to write, and `last` the offset of the sequence before, 1 for the first. The distance `x`
 is the same for all of them: `x = last` if `last` is a multiple of 8, else `x = 8`. The literal that
-`copy()` writes to byte `p` of the block is
+`copy()` writes to `out[p]` is
 
 - the stored byte as it is, if `q < 8` and `p < q + 16`;
 - else the stored byte, exclusive or `out[p - x]`.
@@ -445,7 +450,7 @@ with lz4 or zstd. For reference, `seqlz_compress()` writes:
 - each offset with class 0 when it is the last one, else the class with the fewest offset bits that
   holds it;
 - the escape only for a token without a code;
-- coded literals only where they take at least 1/16 of `n` and 35 bytes less than raw ones, by an
+- coded literals only where they take more than `n / 16 + 35` bytes less than raw ones, by an
   estimate from every 7th literal, with the literal table that codes those in the fewest bits. So a block
   has to save enough to be worth decoding its literals. The estimate can be wrong, the few blocks where
   it is stay as they are;
@@ -465,7 +470,7 @@ the format needs a new kernel, not a new algorithm name in zram, which would be 
 `comp_algorithm` and in the Kconfig default. Two things would change that: another user of the codec
 that keeps pages longer, or zram's pages kept across a kexec by live update (`kernel/liveupdate/`),
 which zram does not do. The
-values of byte 2 above 15 are invalid now and free for a format that has to tell itself apart.
+values of byte 2 above 15 are invalid now with coded literals and free for a format that has to tell itself apart.
 
 <!-- not in the kernel's copy -->
 ## How this file was checked
