@@ -36,6 +36,8 @@ TOKENS = 3072
 VALUES = 12 + BLOCK_BITS
 LIT_BITS = 10       # the longest code of a literal
 LIT_SETS = 8
+# the longest code of the escape: a token and its offset take at most 31 bits
+MAX_ESCAPE_BITS = 31 - BLOCK_BITS - ESCAPE_BITS
 
 
 def code_lengths(counts, max_bits):
@@ -79,18 +81,17 @@ def code_lengths(counts, max_bits):
 
 def token_lengths(counts):
     """Codes for the k most frequent tokens and the escape, with k in steps
-    of 64 as it gives the fewest bits. A token and its offset take at most 31
-    bits, also when escaped, which limits the escape's code."""
-    max_escape = 31 - BLOCK_BITS - ESCAPE_BITS
+    of 64 as it gives the fewest bits, and k at the most. A token and its
+    offset take at most 31 bits, also when escaped, which limits the escape's
+    code."""
     order = sorted(range(len(counts)), key=lambda s: -counts[s])
     most = min(len(counts), (1 << TOKEN_BITS) - 1)
     best, best_bits = None, 0.0
-    k = 64
-    while k <= most:
+    for k in sorted({*range(64, most + 1, 64), most}):
         kept = [counts[order[i]] for i in range(k)]
         escaped = 1.0 + sum(counts[order[i]] for i in range(k, len(order)))
         lengths_k = code_lengths(kept + [escaped], TOKEN_BITS)
-        if lengths_k[-1] <= max_escape:
+        if lengths_k[-1] <= MAX_ESCAPE_BITS:
             bits = (escaped - 1.0) * (lengths_k[-1] + ESCAPE_BITS)
             lengths = [0] * (len(counts) + 1)
             for i in range(k):
@@ -99,7 +100,6 @@ def token_lengths(counts):
             lengths[-1] = lengths_k[-1]
             if best is None or bits < best_bits:
                 best, best_bits = lengths, bits
-        k = k + 64 if k + 64 <= most or k == most else most
     return best
 
 
@@ -156,7 +156,7 @@ def initializer(tables):
     # a token without a code is sent as the escape, which must have one that
     # leaves room for the offset
     check("token", token, TOKEN_BITS, False)
-    if not 0 < token[-1] <= 31 - BLOCK_BITS - ESCAPE_BITS:
+    if not 0 < token[-1] <= MAX_ESCAPE_BITS:
         sys.exit("token: the escape has no code, or one too long")
     check("value", value, VALUE_BITS, True)
     # every byte gets a code, the encoder needs one; the first number of a

@@ -63,21 +63,24 @@ struct bufs {
 	void *cmem, *dmem;
 };
 
+/* memory that KUnit frees after the test */
+static void *must_alloc(struct kunit *test, size_t size)
+{
+	void *p = kunit_kmalloc(test, size, GFP_KERNEL);
+
+	KUNIT_ASSERT_NOT_NULL(test, p);
+	return p;
+}
+
 static void get_bufs(struct kunit *test, struct bufs *b)
 {
 	b->test = test;
-	b->block = kunit_kmalloc(test, SEQLZ_BLOCK_SIZE, GFP_KERNEL);
-	b->c = kunit_kmalloc(test, SEQLZ_COMPRESS_BOUND, GFP_KERNEL);
-	b->out = kunit_kmalloc(test, SEQLZ_BLOCK_SIZE, GFP_KERNEL);
-	b->want = kunit_kmalloc(test, SEQLZ_BLOCK_SIZE, GFP_KERNEL);
-	b->cmem = kunit_kmalloc(test, SEQLZ_MEM_COMPRESS, GFP_KERNEL);
-	b->dmem = kunit_kmalloc(test, SEQLZ_MEM_DECOMPRESS, GFP_KERNEL);
-	KUNIT_ASSERT_NOT_NULL(test, b->block);
-	KUNIT_ASSERT_NOT_NULL(test, b->c);
-	KUNIT_ASSERT_NOT_NULL(test, b->out);
-	KUNIT_ASSERT_NOT_NULL(test, b->want);
-	KUNIT_ASSERT_NOT_NULL(test, b->cmem);
-	KUNIT_ASSERT_NOT_NULL(test, b->dmem);
+	b->block = must_alloc(test, SEQLZ_BLOCK_SIZE);
+	b->c = must_alloc(test, SEQLZ_COMPRESS_BOUND);
+	b->out = must_alloc(test, SEQLZ_BLOCK_SIZE);
+	b->want = must_alloc(test, SEQLZ_BLOCK_SIZE);
+	b->cmem = must_alloc(test, SEQLZ_MEM_COMPRESS);
+	b->dmem = must_alloc(test, SEQLZ_MEM_DECOMPRESS);
 }
 
 /*
@@ -87,10 +90,9 @@ static void get_bufs(struct kunit *test, struct bufs *b)
  */
 static int decompress(struct bufs *b, const u8 *src, unsigned int len)
 {
-	u8 *in = kunit_kmalloc(b->test, max(len, 1U), GFP_KERNEL);
+	u8 *in = must_alloc(b->test, max(len, 1U));
 	int ret;
 
-	KUNIT_ASSERT_NOT_NULL(b->test, in);
 	memcpy(in, src, len);
 	memset(b->out, 0xa5, SEQLZ_BLOCK_SIZE);
 	memset(b->dmem, 0xee, SEQLZ_MEM_DECOMPRESS);
@@ -152,7 +154,7 @@ static void make_block(struct rnd_state *rng, unsigned int kind, u8 *p)
 		break;
 	case 1: /* words */
 		for (k = 0; k < SEQLZ_BLOCK_SIZE;)
-			for (w = words[prandom_u32_state(rng) % 8];
+			for (w = words[prandom_u32_state(rng) % ARRAY_SIZE(words)];
 			     *w && k < SEQLZ_BLOCK_SIZE;)
 				p[k++] = *w++;
 		break;
@@ -260,8 +262,10 @@ static void seqlz_test_round_trip(struct kunit *test)
 	for (round = 0; round < 210; round++) {
 		make_block(&rng, round, b.block);
 		round_trip(&b);
-		raw += !lits_coded(b.c);
-		coded += lits_coded(b.c);
+		if (lits_coded(b.c))
+			coded++;
+		else
+			raw++;
 		deltas += lits_delta(b.c);
 	}
 	/* the blocks have to give both layouts, and deltas */
@@ -378,8 +382,7 @@ static void seqlz_test_damaged(struct kunit *test)
 	int round, len, f, ret;
 
 	get_bufs(test, &b);
-	d = kunit_kmalloc(test, SEQLZ_COMPRESS_BOUND + 9, GFP_KERNEL);
-	KUNIT_ASSERT_NOT_NULL(test, d);
+	d = must_alloc(test, SEQLZ_COMPRESS_BOUND + 9);
 	prandom_seed_state(&rng, 43);
 	for (round = 0; round < 1000; round++) {
 		make_block(&rng, round, b.block);
@@ -515,12 +518,10 @@ static struct maker *get_maker(struct kunit *test)
 static void seqlz_test_codes(struct kunit *test)
 {
 	struct maker *m = get_maker(test);
-	struct code *lit = kunit_kmalloc(test, sizeof(*lit), GFP_KERNEL);
 	u32 *want = kunit_kcalloc(test, SEQLZ_TOKEN_SYMBOLS + 1, sizeof(u32),
 				  GFP_KERNEL);
 	unsigned int k, s;
 
-	KUNIT_ASSERT_NOT_NULL(test, lit);
 	KUNIT_ASSERT_NOT_NULL(test, want);
 	/* code | length << ENC_LEN_AT, the escape's for one without */
 	for (s = 0; s <= SEQLZ_TOKEN_SYMBOLS; s++) {
@@ -542,9 +543,9 @@ static void seqlz_test_codes(struct kunit *test)
 			   sizeof(seqlz_tables.enc.value));
 	/* length | code << 8 */
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-		canonical(lit, seqlz_default_lengths.lit[k], 256);
+		canonical(&m->lit, seqlz_default_lengths.lit[k], 256);
 		for (s = 0; s < 256; s++)
-			want[s] = lit->len[s] | lit->code[s] << 8;
+			want[s] = m->lit.len[s] | m->lit.code[s] << 8;
 		KUNIT_EXPECT_MEMEQ_MSG(test, seqlz_tables.lit[k].enc, want,
 				       sizeof(seqlz_tables.lit[k].enc),
 				       "literal table %u", k);

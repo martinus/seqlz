@@ -17,13 +17,12 @@
 static struct seqlz_tables tables;
 
 /*
- * The numbers at p, size bytes in all and each of the given bytes, as an
- * initializer of the field name, in hexadecimal and at most 80 columns wide
+ * The n numbers at p, each of the given bytes, as an initializer of the field
+ * name, in hexadecimal and at most 80 columns wide
  */
-static void print_array(const char *name, const void *p, size_t size,
-			size_t bytes)
+static void print_numbers(const char *name, const void *p, size_t n,
+			  size_t bytes)
 {
-	const size_t n = size / bytes;
 	/* "0x", the digits and ", " in the 64 columns after two tabs */
 	const unsigned int per_line = (64 + 1) / (2 * bytes + 4);
 	size_t k;
@@ -40,6 +39,10 @@ static void print_array(const char *name, const void *p, size_t size,
 	printf("\n\t},\n");
 }
 
+/* the array a as an initializer of the field name */
+#define print_array(name, a) \
+	print_numbers(name, a, sizeof(a) / sizeof((a)[0]), sizeof((a)[0]))
+
 int main(void)
 {
 	char name[64];
@@ -55,25 +58,17 @@ int main(void)
 	       " */\n"
 	       "#include \"seqlz_tables.h\"\n\n"
 	       "const struct seqlz_tables seqlz_tables = {\n");
-	print_array(".decode.token", tables.decode.token,
-		    sizeof(tables.decode.token), sizeof(tables.decode.token[0]));
-	print_array(".decode.value", tables.decode.value,
-		    sizeof(tables.decode.value), sizeof(tables.decode.value[0]));
-	print_array(".enc.token", tables.enc.token, sizeof(tables.enc.token),
-		    sizeof(tables.enc.token[0]));
-	print_array(".enc.value", tables.enc.value, sizeof(tables.enc.value),
-		    sizeof(tables.enc.value[0]));
+	print_array(".decode.token", tables.decode.token);
+	print_array(".decode.value", tables.decode.value);
+	print_array(".enc.token", tables.enc.token);
+	print_array(".enc.value", tables.enc.value);
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
 		snprintf(name, sizeof(name), ".lit[%u].decode", k);
-		print_array(name, tables.lit[k].decode,
-			    sizeof(tables.lit[k].decode),
-			    sizeof(tables.lit[k].decode[0]));
+		print_array(name, tables.lit[k].decode);
 		snprintf(name, sizeof(name), ".lit[%u].enc", k);
-		print_array(name, tables.lit[k].enc, sizeof(tables.lit[k].enc),
-			    sizeof(tables.lit[k].enc[0]));
+		print_array(name, tables.lit[k].enc);
 	}
-	print_array(".lit_cost", tables.lit_cost, sizeof(tables.lit_cost),
-		    sizeof(tables.lit_cost[0]));
+	print_array(".lit_cost", tables.lit_cost);
 	printf("};\n");
 	return 0;
 }

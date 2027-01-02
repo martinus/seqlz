@@ -65,9 +65,9 @@ if [[ -n ${PORT:-} ]]; then
 else
     # seqlz as a zram backend, with lz4's -O3
     z="$work/src/drivers/block/zram"
-    # the codec's files, whether a src/ has it in one seqlz.c or split; not seqlz_harness.c, which only the
-    # tests and tools use
-    codec_objs() { (cd "$1" && ls seqlz*.c | grep -vx seqlz_harness.c | sed 's/\.c$/.o/' | tr '\n' ' '); }
+    # the codec's files, whether a src/ has it in one seqlz.c or split; not seqlz_codes.c, which makes its
+    # tables at build time, nor seqlz_harness.c, which only the tests and tools use
+    codec_objs() { (cd "$1" && ls seqlz*.c | grep -vx -e seqlz_codes.c -e seqlz_harness.c | sed 's/\.c$/.o/' | tr '\n' ' '); }
     cp "$here/backend_seqlz.c" "$here/backend_seqlz.h" "$here/../../src/"seqlz*.c "$here/../../src/"*.h "$z/"
     # the codec's interface, <linux/seqlz.h>; the other headers of src/linux/ are the kernel's own here
     mkdir -p "$z/linux"
@@ -100,10 +100,8 @@ else
             mkdir -p "$d/linux"
             cp "$dir/src/linux/seqlz.h" "$d/linux/"
         fi
-        # its tables, by its own generator; an older src/ builds them at run time, in its own backend
-        if [[ -x $dir/tools/gen-tables/gen-tables.sh ]]; then
-            "$dir/tools/gen-tables/gen-tables.sh" "$d/seqlz_tables.c"
-        fi
+        # its tables, by its own generator
+        "$dir/tools/gen-tables/gen-tables.sh" "$d/seqlz_tables.c"
         sed -i "s/^#define SZ_NAME \"seqlz\"$/#define SZ_NAME \"$name\"/" "$d/backend_seqlz.c"
         grep -q "^#define SZ_NAME \"$name\"$" "$d/backend_seqlz.c" || { echo "variant $name: $bdir/backend_seqlz.c has no SZ_NAME \"seqlz\", it is older than this run.sh" >&2; exit 1; }
         # the global symbols of this build, renamed so that the builds do not clash: the codec's, from nm of

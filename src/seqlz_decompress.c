@@ -11,9 +11,11 @@
 /*
  * Copies of 8 and 16 bytes with __builtin_memcpy(), as lib/lz4's LZ4_memcpy():
  * it is always inlined, memcpy() is not with every CONFIG_FORTIFY_SOURCE, which
- * makes each copy a call. copy8() loads before it stores, so its source may be
- * what an earlier copy8() just wrote, 8 or more bytes before d. copy16() loads
- * both halves first: its source and destination must not overlap.
+ * makes each copy a call. 8 bytes at a time: compilers make a call of 16 bytes
+ * on a CPU without unaligned access. copy8() loads before it stores, so its
+ * source may be what an earlier copy8() just wrote, 8 or more bytes before d.
+ * copy16() loads both halves first: its source and destination must not
+ * overlap.
  */
 static __always_inline void copy8(u8 *d, const u8 *s)
 {
@@ -44,19 +46,20 @@ static __always_inline void copy16(u8 *d, const u8 *s)
 static __always_inline void copy_literals(u8 *d, const u8 *d_end, const u8 *lit,
 					  const u8 *lit_bound, unsigned int nl)
 {
+	/* a 16-byte copy at k fits while k + 16 <= room */
+	const unsigned int room =
+		min((unsigned int)(d_end - d), (unsigned int)(lit_bound - lit));
 	unsigned int k = 0;
 
 	/*
 	 * Most sequences have fewer than 16 literals, so the first 16 bytes are
 	 * one copy without a loop, which could mispredict.
 	 */
-	if ((unsigned int)(d_end - d) >= 16U &&
-	    (unsigned int)(lit_bound - lit) >= 16U) {
+	if (room >= 16U) {
 		copy16(d, lit);
 		k = 16;
 	}
-	while (k < nl && (unsigned int)(d_end - d) >= k + 16U &&
-	       (unsigned int)(lit_bound - lit) >= k + 16U) {
+	while (k < nl && room >= k + 16U) {
 		copy16(d + k, lit + k);
 		k += 16;
 	}
@@ -218,14 +221,14 @@ static __always_inline void undelta8(u8 *p, const u8 *src, unsigned int dist)
  * Turns the nl deltas just copied to d back into literals, see
  * seqlz_delta_dist(), in the block's order: the byte a delta is to is before
  * it, so it is the block's own again by then. 8 bytes at a time, the last ones
- * one by one. last is the offset of the sequence before, at most at, where d is
- * in the block.
+ * one by one. out is the start of the block, and last the offset of the
+ * sequence before, at most d - out.
  */
 static __always_inline void
-undelta_literals(u8 *d, unsigned int at, unsigned int nl, unsigned long last)
+undelta_literals(u8 *d, const u8 *out, unsigned int nl, unsigned long last)
 {
 	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
-	unsigned int k = at >= SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;
+	unsigned int k = d - out >= SEQLZ_DELTA_FROM ? 0 : SEQLZ_DELTA_PLAIN;
 
 	for (; k + 8U <= nl; k += 8)
 		undelta8(d + k, d + k, dist);
@@ -237,12 +240,12 @@ undelta_literals(u8 *d, unsigned int at, unsigned int nl, unsigned long last)
  * The fast path's literals with their deltas undone, always 16 bytes: what this
  * writes past the sequence's literals is written again before it is read.
  */
-static __always_inline void
-copy_undelta_fast(u8 *d, const u8 *lit, unsigned int at, unsigned long last)
+static __always_inline void copy_undelta_fast(u8 *d, const u8 *lit,
+					      const u8 *out, unsigned long last)
 {
 	const unsigned int dist = seqlz_delta_dist((unsigned int)last);
 
-	if (at < SEQLZ_DELTA_FROM) {
+	if (d - out < SEQLZ_DELTA_FROM) {
 		copy16(d, lit);
 	} else {
 		undelta8(d, lit, dist);
@@ -317,12 +320,6 @@ static __always_inline u32 token_at(const struct seqlz_bit_reader *br)
  * is added to it.
  */
 #define ML_VALUE_FOLLOWS (SEQLZ_ML_CAP + SEQLZ_MIN_MATCH)
-
-/* Whether a length value follows the token's entry, see TOK_VALUE_AT. */
-static __always_inline bool tok_has_value(u32 tok)
-{
-	return tok & (1U << TOK_VALUE_AT);
-}
 
 /*
  * The fast path's longest literals and match: a token with ll or ml at its cap
@@ -517,7 +514,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 		 * For one where only one has room, near the end of the block
 		 * or of the literals.
 		 */
-		if (!tok_has_value(tok)) {
+		if (!(tok & (1U << TOK_VALUE_AT))) {
 			if (room_for_next) {
 				room_for_next = false;
 			} else {
@@ -553,9 +550,7 @@ static __always_inline int decode_block(const void *src, unsigned int src_len,
 			 * d_end.
 			 */
 			if (deltas)
-				copy_undelta_fast(d, lit,
-						  (unsigned int)(d - (u8 *)dst),
-						  last);
+				copy_undelta_fast(d, lit, dst, last);
 			else
 				copy16(d, lit);
 			d += nl;
@@ -579,8 +574,7 @@ slow:
 			return -EINVAL;
 		copy_literals(d, d_end, lit, lit_bound, nl);
 		if (deltas)
-			undelta_literals(d, (unsigned int)(d - (u8 *)dst), nl,
-					 last);
+			undelta_literals(d, dst, nl, last);
 		d += nl;
 		lit += nl;
 		if (len == ML_VALUE_FOLLOWS) {
@@ -610,8 +604,7 @@ last_literals:
 	 */
 	copy_literals(d, d_end, lit, lit_bound, (unsigned int)(lit_end - lit));
 	if (deltas)
-		undelta_literals(d, (unsigned int)(d - (u8 *)dst),
-				 (unsigned int)(lit_end - lit), last);
+		undelta_literals(d, dst, (unsigned int)(lit_end - lit), last);
 	return check_block_end(&br);
 }
 

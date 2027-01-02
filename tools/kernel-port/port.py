@@ -46,7 +46,6 @@ import format_rst
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SRC = REPO / "src"
-WIDTH = 80
 
 # what only the harness and the tests of src/ use, left out of the kernel's copy
 HARNESS_ONLY = re.compile(r"\bseqlz_find\b|\bseqlz_encode\b|\bseqlz_sequence\b|\bSEQLZ_MAX_SEQUENCES\b")
@@ -111,44 +110,28 @@ def cut(text, pattern):
     return re.sub(pattern, "", text, flags=re.S)
 
 
-def must(text, a, b, count=1):
-    assert text.count(a) == count, (a, text.count(a))
+def must(text, a, b):
+    assert text.count(a) == 1, (a, text.count(a))
     return text.replace(a, b)
 
 
-def port_interface():
-    """include/linux/seqlz.h: src/linux/seqlz.h"""
-    return (SRC / "linux" / "seqlz.h").read_text()
-
-
-def port_format():
-    """lib/seqlz/seqlz_format.h: the format's numbers; with seqlz_tables.h it builds for the host too, for
-    gen_seqlz_tables, so only headers that tools/include has"""
-    return (SRC / "seqlz_format.h").read_text()
-
-
-def port_tables_h():
-    """lib/seqlz/seqlz_tables.h: the tables' layout, and the tables themselves, generated"""
-    return (SRC / "seqlz_tables.h").read_text()
+def src(name):
+    """src/<name> as it is"""
+    return (SRC / name).read_text()
 
 
 def port_internal():
     """lib/seqlz/seqlz_internal.h: what the codec's files share"""
-    t = (SRC / "seqlz_internal.h").read_text()
+    t = src("seqlz_internal.h")
     # the cast is for C++, which src/ is compiled as too
     t = must(t, "\tconst u8 *q = (const u8 *)p; /* a cast for the C++ of the harness */\n", "\tconst u8 *q = p;\n")
     return t
 
 
-def port_c(name):
-    """lib/seqlz/seqlz_<name>.c from src/"""
-    return (SRC / f"seqlz_{name}.c").read_text()
-
-
 def header_body(name, into):
     """src/<name> without its head and its include guard, what follows its last include, for the file into;
     fails if the header includes a kernel header that into does not"""
-    h = (SRC / name).read_text()
+    h = src(name)
     missing = set(re.findall(r"^#include <.*>$", h, re.M)) - set(re.findall(r"^#include <.*>$", into, re.M))
     assert not missing, (name, missing)
     last = list(re.finditer(r"^#include .*\n", h, re.M))[-1]
@@ -156,7 +139,7 @@ def header_body(name, into):
 
 
 def port_compress():
-    t = (SRC / "seqlz_compress.c").read_text()
+    t = src("seqlz_compress.c")
     # the encoder of seqlz_encoder.h and the matcher of seqlz_match.h in place: the headers are there for
     # seqlz_find() and seqlz_encode() of seqlz_harness.c, which only the harness uses
     t = must(t, '#include "seqlz_encoder.h"\n#include "seqlz_match.h"\n\n',
@@ -169,7 +152,7 @@ def port_compress():
 def port_gen():
     """lib/seqlz/gen_seqlz_tables.c: src/seqlz_codes.c as a program for the build host, which writes the
     codes and decode tables as C, with the program of tools/gen-tables/gen_seqlz_tables.c"""
-    t = (SRC / "seqlz_codes.c").read_text()
+    t = src("seqlz_codes.c")
     t = must(t, "/*\n * The codes and decode tables, built from the code lengths:\n * seqlz_tables_build(). A program "
                 "for the build host prints them as C, see\n * tools/gen-tables/, and every build of seqlz compiles "
                 'that.\n */\n#include <linux/errno.h>\n#include <linux/string.h>\n\n#include "seqlz.h"\n',
@@ -222,7 +205,7 @@ def port_counts():
              if not line.startswith("#") for w in line.split()]
     out, line = [], ""
     for w in words:
-        if line and (w in ("token", "value", "lit") or len(line) + 1 + len(w) > WIDTH):
+        if line and (w in ("token", "value", "lit") or len(line) + 1 + len(w) > format_rst.WIDTH):
             out.append(line)
             line = ""
         line = f"{line} {w}" if line else w
@@ -299,14 +282,15 @@ def apply_patch(tree, path):
 def library():
     """the library's own files, but for the code lengths, see write()"""
     return {
-        "include/linux/seqlz.h": port_interface(),
-        "lib/seqlz/seqlz_format.h": port_format(),
-        "lib/seqlz/seqlz_tables.h": port_tables_h(),
+        "include/linux/seqlz.h": src("linux/seqlz.h"),
+        # with seqlz_tables.h it builds for the host too, for gen_seqlz_tables, so only headers that tools/include has
+        "lib/seqlz/seqlz_format.h": src("seqlz_format.h"),
+        "lib/seqlz/seqlz_tables.h": src("seqlz_tables.h"),
         "lib/seqlz/seqlz_internal.h": port_internal(),
         "lib/seqlz/seqlz_compress.c": port_compress(),
-        "lib/seqlz/seqlz_compress_literals.c": port_c("compress_literals"),
-        "lib/seqlz/seqlz_decompress.c": port_c("decompress"),
-        "lib/seqlz/seqlz_decompress_literals.c": port_c("decompress_literals"),
+        "lib/seqlz/seqlz_compress_literals.c": src("seqlz_compress_literals.c"),
+        "lib/seqlz/seqlz_decompress.c": src("seqlz_decompress.c"),
+        "lib/seqlz/seqlz_decompress_literals.c": src("seqlz_decompress_literals.c"),
         "lib/seqlz/gen_seqlz_tables.c": port_gen(),
         "lib/seqlz/seqlz_counts.txt": port_counts(),
         "lib/seqlz/Makefile": MAKEFILE,

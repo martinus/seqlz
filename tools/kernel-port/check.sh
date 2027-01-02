@@ -17,6 +17,15 @@ trap 'rm -rf "$work"' EXIT
 margs=("$@")
 kmake=(make -C "$work/src" O="$work/build" "$@")
 
+# config <.config> <CONFIG_X=y>...: stops unless each option of the list is set as it says
+config() {
+    local f=$1 c
+    shift
+    for c in "$@"; do
+        grep -q "^CONFIG_$c" "$f" || { echo "CONFIG_$c not set" >&2; exit 1; }
+    done
+}
+
 # a make whose output goes to $work/build.log; stops the script on a failed build or a warning, printing
 # them. Not "make | grep && exit 1": with pipefail a failed make fails the pipe, the exit never runs, and
 # set -e does not stop at a command before && either
@@ -51,9 +60,7 @@ configure() {
 }
 
 configure "$work/build" defconfig
-for c in ZRAM_BACKEND_SEQLZ=y SEQLZ_KUNIT_TEST=m; do
-    grep -q "^CONFIG_$c" "$work/build/.config" || { echo "CONFIG_$c not set" >&2; exit 1; }
-done
+config "$work/build/.config" ZRAM_BACKEND_SEQLZ=y SEQLZ_KUNIT_TEST=m
 build "${kmake[@]}" -j"$(nproc)" W=1 KCFLAGS=-fstack-usage lib/seqlz/ drivers/block/zram/
 ls "$work/build/lib/seqlz/seqlz_decompress.o" "$work/build/lib/seqlz/tests/seqlz_kunit.o" \
     "$work/build/drivers/block/zram/backend_seqlz.o" >/dev/null || exit 1
@@ -66,9 +73,7 @@ if grep -q '^CONFIG_X86_64=y' "$work/build/.config"; then
     o="$work/build-modpost"
     configure "$o" tinyconfig --enable 64BIT --enable MODULES --enable BLOCK --enable SYSFS --enable BLK_DEV \
         --enable RUNTIME_TESTING_MENU
-    for c in SEQLZ=y ZRAM_BACKEND_SEQLZ=y SEQLZ_KUNIT_TEST=m; do
-        grep -q "^CONFIG_$c" "$o/.config" || { echo "tinyconfig: CONFIG_$c not set" >&2; exit 1; }
-    done
+    config "$o/.config" SEQLZ=y ZRAM_BACKEND_SEQLZ=y SEQLZ_KUNIT_TEST=m
     make -C "$work/src" O="$o" "$@" -j"$(nproc)" >"$work/modpost.log" 2>&1 ||
         { grep -E 'ERROR|error:' "$work/modpost.log" >&2; echo "kernel build failed" >&2; exit 1; }
     ls "$o/lib/seqlz/tests/seqlz_kunit.ko" >/dev/null || exit 1
@@ -109,8 +114,7 @@ if grep -q '^CONFIG_ARM64=y' "$work/build/.config"; then
     for pages in 16K 64K; do
         o="$work/build-$pages"
         configure "$o" defconfig --disable ARM64_4K_PAGES --enable "ARM64_${pages}_PAGES"
-        grep -q "^CONFIG_ARM64_${pages}_PAGES=y" "$o/.config" && grep -q '^CONFIG_SEQLZ_KUNIT_TEST=m' "$o/.config" ||
-            { echo "$pages pages: CONFIG_ARM64_${pages}_PAGES or CONFIG_SEQLZ_KUNIT_TEST not set" >&2; exit 1; }
+        config "$o/.config" "ARM64_${pages}_PAGES=y" SEQLZ_KUNIT_TEST=m
         ! grep -q '^CONFIG_ZRAM_BACKEND_SEQLZ=y' "$o/.config" ||
             { echo "$pages pages: CONFIG_ZRAM_BACKEND_SEQLZ is set" >&2; exit 1; }
         build make -C "$work/src" O="$o" "$@" -j"$(nproc)" W=1 lib/seqlz/

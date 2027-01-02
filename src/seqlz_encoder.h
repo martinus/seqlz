@@ -47,14 +47,6 @@ static_assert(7U + SEQLZ_SEQ_BITS + ENC_VALUE_BITS < 64U,
 	      "a token, its offset and a length value fit the accumulator");
 
 /*
- * SEQLZ_OFF_SHIFT(), but 15 for class 0: an offset is below 1 << 15, so its
- * shifted bits are 0 there, as class 0 sends none, without a test of the class
- */
-#define ENC_SHIFT(cls) (((SEQLZ_SHIFT_NIBBLES | 15U) >> (4U * (cls))) & 15U)
-static_assert(SEQLZ_BLOCK_SIZE <= 1U << 15 && SEQLZ_OFF_SHIFT(0) == 0U,
-	      "class 0's offset shifted by 15 is 0");
-
-/*
  * appends the n bits of v, which has no higher bits set. The caller keeps
  * n < 64 - cnt; the mask only shows the compiler that the shift is below 64.
  */
@@ -99,12 +91,17 @@ static __always_inline void put_len_value(struct seqlz_encoder *e,
 }
 
 /*
- * An offset class's SEQLZ_RAW_BITS() | ENC_SHIFT() << 8, both in one load. 8
- * entries for the 6 classes, for the mask of the index.
+ * An offset class's SEQLZ_RAW_BITS() | its shift << 8, both in one load. The
+ * shift of class 0 is 15, not SEQLZ_OFF_SHIFT(0): an offset is below 1 << 15,
+ * so its shifted bits are 0, and class 0 sends none without a test of the
+ * class. 8 entries for the 6 classes, for the mask of the index.
  */
-#define ENC_CLASS(cls) (SEQLZ_RAW_BITS(cls) | ENC_SHIFT(cls) << 8)
+#define ENC_CLASS(cls) \
+	(SEQLZ_RAW_BITS(cls) | ((cls) ? SEQLZ_OFF_SHIFT(cls) : 15U) << 8)
 static const u16 enc_class[8] = { ENC_CLASS(0), ENC_CLASS(1), ENC_CLASS(2),
 				  ENC_CLASS(3), ENC_CLASS(4), ENC_CLASS(5) };
+static_assert(SEQLZ_BLOCK_SIZE <= 1U << 15,
+	      "class 0's offset shifted by 15 is 0");
 
 /*
  * The bytes that the literals' deltas are to, see seqlz_delta_dist(), go this
@@ -183,7 +180,7 @@ static __always_inline void encode_seq(struct seqlz_encoder *e, const u8 *in,
 	/*
 	 * Token and offset in one put: classes 1 to 5 send off >>
 	 * SEQLZ_OFF_SHIFT(cls), below 1 << raw_bits, in raw_bits bits. Class 0
-	 * sends none, ENC_SHIFT() shifts its offset to 0.
+	 * sends none: its shift of 15 makes the offset 0.
 	 */
 	enc_put(e, (u64)code << raw_bits | off >> (class_bits >> 8 & 31U),
 		tlen + raw_bits);

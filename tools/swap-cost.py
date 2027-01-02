@@ -193,7 +193,7 @@ def check(tree, base):
     kernel = kernel_files(tree)
     for c in kernel + [src / n for n in NOT_KERNEL]:
         obj = o / (c.stem + ".o")
-        run(["gcc", *CFLAGS, "-ffreestanding", "-fno-common", "-O2", "-Wall", "-Werror", "-mno-sse", "-Wframe-larger-than=1024", f"-I{src}", "-c", c, "-o", obj])
+        run(["gcc", *CFLAGS, "-ffreestanding", "-fno-common", "-O2", "-Wall", "-Werror", "-mno-sse", *(["-Wframe-larger-than=1024"] if c in kernel else []), f"-I{src}", "-c", c, "-o", obj])
         for s, n in sections(obj).items():
             text += n * (c in kernel and s.startswith(".text"))
             rodata += n * (c in kernel and s.startswith((".rodata", ".data.rel.ro")))

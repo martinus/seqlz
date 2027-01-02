@@ -16,7 +16,9 @@ P = 12
 
 class Invalid(Exception):
     pass
-# of each offset class: the bits after its token, and what they count
+
+
+# "Offsets": of each offset class, the bits after its token and what they count
 OFFSET_BITS = [0, 1, 8, P, 5, 8]
 OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 

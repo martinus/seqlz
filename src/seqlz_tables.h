@@ -96,15 +96,6 @@ struct lit_table {
 	u32 enc[256]; /* code length | code << 8, see lit_put() */
 };
 
-/*
- * To pick the literal table that codes a block's literals in the fewest bits,
- * the encoder sums their code lengths in all 8 tables. lit_cost has, for each
- * byte value, its code length in all 8 tables in one u64, 8 bits each: one add
- * per literal. A lane overflows after LIT_COST_RUN literals of 10 bits; then
- * the sums move to wider lanes.
- */
-#define LIT_COST_RUN (255U / SEQLZ_LIT_BITS) /* 25 */
-
 struct seqlz_tables {
 	struct {
 		u32 token[1U << SEQLZ_TOKEN_BITS]; /* token_entry() */
@@ -120,6 +111,10 @@ struct seqlz_tables {
 		u32 value[ENC_LEN_SYMBOLS];
 	} enc; /* the same symbols' codes, for the encoder */
 	struct lit_table lit[SEQLZ_LIT_SETS];
+	/*
+	 * A byte's code length in all 8 literal tables, 8 bits each, table 0 in
+	 * the lowest: the encoder sums them, one add per literal for 8 tables.
+	 */
 	u64 lit_cost[256];
 };
 

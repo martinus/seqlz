@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /*
- * seqlz as a zram backend calls it, for the benchmarks. It has no levels and
- * takes no dictionary, as the kernel's backend, backend_seqlz.c.
+ * seqlz as a zram backend calls it, for the benchmarks: with the default level
+ * only and no dictionary, as the kernel's backend, backend_seqlz.c.
  */
 #include "seqlz.h"
 #include "zram_codec.h"

@@ -1,11 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only OR MIT */
 /*
- * seqlz: compression of single blocks of 4 KiB, for zram, where a block is one
- * memory page with 4 KiB pages. An LZ format whose sequences and literals are
- * Huffman coded with tables that are part of the format.
- * Documentation/staging/seqlz.rst specifies the format. It is not a stable
- * format: a compressed block is for in-memory use by the kernel that wrote it,
- * as in zram, not for storage.
+ * seqlz: compression of single blocks of 4 KiB, for zram with 4 KiB pages. An
+ * LZ format whose sequences and literals are Huffman coded with tables that are
+ * part of the format. Documentation/staging/seqlz.rst specifies the format. It
+ * is not a stable format: a compressed block is for in-memory use by the kernel
+ * that wrote it, as in zram, not for storage.
  */
 #ifndef _LINUX_SEQLZ_H
 #define _LINUX_SEQLZ_H

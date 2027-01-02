@@ -36,8 +36,8 @@
  *
  * An ll of 15 or more is followed by ll - 15 as a length value, an ml - 4 of 31
  * or more by ml - 4 - 31. A length value below 16 is its own symbol. A larger
- * one is sent as the position of its highest bit, symbol 12 + fls(v) - 1,
- * followed by the bits below that one as they are.
+ * one is sent as the position b of its highest bit, symbol 12 + b, followed by
+ * the b bits below that one as they are.
  *
  * Everything goes into one bitstream, most significant bit first: per sequence
  * the token, the offset's bits, then the length values. A block does not store
@@ -114,8 +114,8 @@
 /* the u16 at the start of every block */
 #define SEQLZ_HEADER 2U
 /*
- * Set in that u16 when the literals are Huffman coded. A block has at most 4 KiB
- * of literals, so the top bit is free.
+ * Set in that u16 when the literals are Huffman coded. A block has at most 4
+ * KiB of literals, so the top bit is free.
  */
 #define SEQLZ_LIT_CODED 0x8000U
 
