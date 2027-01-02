@@ -169,7 +169,7 @@ What is in it, and nothing else:
 | file | D, W, I | R |
 | --- | --- | --- |
 | the specification | `format.md`, as it is in the commit under test | `seqlz.rst`, from `tools/kernel-port/port.py` |
-| the tables | `tables/TOK.bin`, `LL.bin`, `ML.bin`, `LIT.bin`, `OWN.bin` | the same |
+| the tables | `tables/TOK.bin`, `VAL.bin`, `LIT.bin` | the same |
 | the brief | `BRIEF.md`, its role's text from [step 2](#step-2-the-briefs) | the same |
 
 Each `.bin` holds one row of format.md's table of SHA-256: the code lengths as bytes in symbol order,
@@ -239,10 +239,10 @@ needed. Sentences marked "Why:" explain a choice and are not part of the format.
 
 What to write, in C11 with only the C standard library:
 
-    int cr_decode(const unsigned char *src, size_t len, unsigned char *out);
+    int cr_decode(const unsigned char *src, size_t len, unsigned char *out, unsigned int p);
 
-It returns 0 if src[0..len) is a valid compressed block, out then holds the 4096 bytes of the block;
-it returns -1 if the block is not valid, out is undefined then. It must return for every input, of any
+p is 12 or 14, the log2 of the block size, for the two block sizes of the format. It returns 0 if
+src[0..len) is a valid compressed block, out then holds the 2^p bytes of the block; it returns -1 if the block is not valid, out is undefined then. It must return for every input, of any
 length, and must not read outside src[0..len) or write outside out, also for invalid input. It will
 run under AddressSanitizer, UndefinedBehaviorSanitizer, MemorySanitizer and a fuzzer, at least ten
 thousand blocks per second. It may build its codes on the first call. The tables go into the sources,
@@ -286,17 +286,18 @@ allows, not the small ones.
 What to write, in C11 with only the C standard library:
 
     size_t cr_write(const unsigned char *choices, size_t n, unsigned char *dst, size_t cap,
-                    unsigned char *block);
+                    unsigned char *block, unsigned int p);
 
-It reads choices[0..n) in order, 0 after the end, and each byte it reads decides one choice the
-format leaves open. It writes a valid compressed block to dst and the 4096 bytes it decodes to into
+p is 12 or 14, the log2 of the block size, for the two block sizes of the format. It reads
+choices[0..n) in order, 0 after the end, and each byte it reads decides one choice the
+format leaves open. It writes a valid compressed block to dst and the 2^p bytes it decodes to into
 block, and returns the compressed length, or 0 if cap is too small; say in a comment how large cap has
 to be. Every choice the format allows should be reachable
 from some choice bytes, rare ones as easily as frequent ones: which literals, where matches go and how
 long they are, how each length and offset is coded, which token codes, the layout and every value of
 its fields, and so on. Any choice bytes must give a valid block.
 
-Also write cr-gen <seed> <count> <dir>: writes count blocks from random choice bytes, each as
+Also write cr-gen <p> <seed> <count> <dir>: writes count blocks from random choice bytes, each as
 <k>.z and <k>.block, and prints how often each item of FEATURES.md occurred.
 
 Write FEATURES.md: every choice the format allows, each with the section of format.md that allows it
@@ -304,7 +305,7 @@ and how the choice bytes pick it. Write QUESTIONS.md while you work, not at the 
 you had to choose between two readings, or where format.md does not say whether a block is valid. For
 each: the heading of the section, the sentence quoted, the readings, the one you took and why.
 
-At the end, report: the files, how to build, the counts of cr-gen for 100000 blocks, the number
+At the end, report: the files, how to build, the counts of cr-gen for 100000 blocks of each size, the number
 of questions.
 ```
 
