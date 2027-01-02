@@ -341,3 +341,35 @@ bytes per page:
 take 1005 bytes on the phone, the average page read 884.
 
 The times of such a run are not to be used, every page is copied under a lock. The pages can hold passwords and stay out of the repository. One run, offline, 24 apps. Not measured: the same online; tables trained with it.
+
+## The swap cost's bytes without the partly empty zspages, which moved two codecs by up to 1.3% by chance, kept
+
+Status: kept, 2027-01-02. Now: current.
+
+*`swap-cost.py final` took its bytes from zram's `mem_used`. zsmalloc puts pages of about the same size together into blocks, the zspages, and the last one of each size class is partly empty. With 20 000 pages that
+is 5% to 7% of the memory, and how much exactly is chance. So a version of `seqlz` that stores 0.6% less came out at 0.2% less on one set and at 0.7% more on another. Now every page counts with its share of a full zspage, and a sample of 20 000 pages gives the same difference as
+the whole dump.* Code: `object_bytes()` in `tools/zram-vm/init.c`, `read_vm()` in `tools/swap-cost.py`, `CONFIG_ZSMALLOC_STAT` in `tools/zram-vm/run.sh`.
+
+**How it was found.** Two trial versions of `seqlz` wrote nearly the same number of compressed bytes, 2 per page apart on zram0. zram took 10 bytes per page more for one of them. The second build of `main` in every run cannot show this: it
+writes the same blocks, so it gets the same memory to the byte.
+
+Memory per page of one trial version against `main` of 259770a, calculated with the harness's model, same-filled pages left out:
+
+| set | 20 000 pages, `mem_used` | 20 000 pages, full zspages | about 90 000 to 150 000 pages, full zspages |
+| --- | ---: | ---: | ---: |
+| p3 | -0.34% | -0.52% | -0.51% |
+| p5 | +0.72% | -0.55% | |
+| phone-mi9t-2026-10-04 | -0.18% | -0.56% | -0.58% |
+| zram0 | -1.46% | -1.04% | -1.05% |
+| zram0-2026-09-24 | -1.34% | -1.14% | -1.14% |
+| zram0-2026-10-22 | -0.84% | -1.21% | |
+
+The bytes count squared, so in the swap cost the error is twice as large.
+
+**How it counts now.** The VM's kernel has `CONFIG_ZSMALLOC_STAT`, and `init.c` reads `/sys/kernel/debug/zsmalloc/zram<n>/classes` after the first run of swap-outs: for each class the objects times the size of a zspage by the objects that fit into one. That is
+the kernel's own count, so it works for every codec. It agrees with the model within 0.3 bytes per page on zram0 and p5. `swap-cost.py quick` always had the model's number.
+
+**Older numbers.** The swap costs from 31 Dec to 2 Jan still have the error. Differences below about 2% between codecs with other blocks are not safe there. Where the blocks are the same it does not matter. On zram0 `lz4` now
+has 4% fewer bytes and `seqlz` 6%, so its cost is 51.2 instead of 53.2. Compare only costs of the same kind.
+
+Not counted: the holes that freed pages leave in a zram in use. They depend on the order of the writes and frees, and `mem_used` of a new device does not have them either.

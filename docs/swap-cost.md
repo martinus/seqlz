@@ -18,7 +18,7 @@ compressed and stay in RAM. A program that needs such a page again waits until i
 
 | | what it is |
 | --- | --- |
-| `bytes` | the memory that zram takes per page it stores, all of zsmalloc's rounding included |
+| `bytes` | the memory that zram takes per page it stores, with zsmalloc's rounding to a size class. The last block of memory of each class is partly empty, and this part is left out: with 20 000 pages it moves the number by up to 1.3% by chance ([why](explored-designs/measuring.md#the-swap-costs-bytes-without-the-partly-empty-zspages-which-moved-two-codecs-by-up-to-13-by-chance-kept)) |
 | `write` | the time to swap a page out, in µs, the mean over the pages |
 | `read` | the time to swap a page in, the page fault, with the compressed data not in the cache, in µs |
 
