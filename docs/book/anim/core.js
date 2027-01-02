@@ -97,6 +97,7 @@
     });
     var ctx = {
       stage: stage, el: el, svg: svg,
+      plural: function (n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); },
       data: dataEl ? JSON.parse(dataEl.textContent) : null,
       say: function (t) { sayEl.textContent = t; },
       // an element that stays from step to step, so that CSS transitions move it

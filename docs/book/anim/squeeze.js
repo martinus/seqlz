@@ -84,7 +84,7 @@ BookAnim.define('squeeze', function (ctx) {
     var run = Math.min(n, COLS - a % COLS);
     return [L.PX + (a % COLS + run / 2) * L.C, L.PY + (Math.floor(a / COLS) + 0.5) * L.C];
   }
-  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  var plural = ctx.plural;
 
   function say(k, j) {
     if (k === 0) return 'A page of 4096 bytes: a header, 48 records of 32 bytes, a text, and zeros. Grey is a byte that is not zero.';

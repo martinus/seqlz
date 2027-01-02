@@ -88,9 +88,9 @@ BookAnim.define('room', function (ctx) {
     text(x0, y1 + 54, 'time spent in zram: ' + Math.round(s.us) + ' µs', 'rm-num');
   }
 
-  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  var plural = ctx.plural;
   function say(k) {
-    if (!k) return 'Two machines, each with room for ' + RAM + ' pages. The only difference is the codec: a page in zram takes 36.5% of its size with lz4, and 25.5% with seqlz.';
+    if (!k) return 'Two machines, each with room for ' + RAM + ' pages. The only difference is the codec: a page in zram takes ' + 100 * M[0].size + '% of its size with lz4, and ' + 100 * M[1].size + '% with seqlz.';
     var p = letter(order[k - 1].p), a = T[0][k - 1], b = T[1][k - 1], t;
     if (k <= PROGS) {
       t = 'Program ' + p + ' starts and needs ' + PAGES + ' pages. ';
