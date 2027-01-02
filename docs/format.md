@@ -487,13 +487,9 @@ after the last sequence that are not 0, e.g. a token. `test/seqlz_rules_test.cpp
 clean-room list of rules.
 
 The reference decoders changed with `src/` in the same commits, so [format-check.md](format-check.md)
-checks this file again with programs written in a clean room, by agents that never saw `src/`. On 2nd
-November 2026 two decoders, one from this file and one from the kernel's copy, and a writer that makes
-every block this file allows, against `seqlz_decompress()` and `seqlz_ref.c`: 25 billion inputs on
-x86-64, 32-bit x86 and s390x, no difference. On the way 26 places of this file changed, none of them the
-format. [format-check-results.md](format-check-results.md) has the numbers. That was the format before
-1st January 2027, when the rule for the deltas changed, and the format lost a block's own literal table,
-the second table of length values and the field for `w`. On 2nd January the length values got two more
-symbols, for blocks of 16 KiB, and a block with coded literals at least 17 bytes. The clean-room programs, for blocks of 4 KiB, were
-changed by hand for both, from this file, and no new clean room has read it yet.
+checks this file again with programs written in a clean room, by agents that never saw `src/`, last on 2nd January
+2027: two decoders, one from this file and one from the kernel's copy, and a writer that makes
+every block this file allows, against `seqlz_decompress()` and `seqlz_ref.c`: 4.6 billion inputs on
+x86-64, 32-bit x86 and s390x, no difference. On the way, and in November 2026 for the format before, 37 places of this file changed, none of them the
+format. [format-check-results.md](format-check-results.md) has the numbers.
 <!-- end -->

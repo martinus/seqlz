@@ -3,8 +3,8 @@
 [format.md](format.md) says that a decoder can be written from it alone, and that it says which
 compressed blocks are valid. This file is the procedure that checks both claims, written so that
 anyone can run it again: who writes what, from which files, what runs against what, and when the check
-has passed. The first check ran on 1st and 2nd November 2026 and passed: the result is in
-[format-check-results.md](format-check-results.md), each number in [Runs](#runs) at the end. Its tools are
+has passed. It ran on 1st and 2nd November 2026 and on 2nd January 2027, for the format of today, and passed both
+times: the result is in [format-check-results.md](format-check-results.md), each number in [Runs](#runs) at the end. Its tools are
 in [`tools/format-check/`](../tools/format-check), `fuzz/` and `test/`, with the last round's code in
 [`tools/format-check/cleanroom/`](../tools/format-check/cleanroom).
 
@@ -122,7 +122,7 @@ directory but its own empty one, wrote `hello.txt` into its room, and `audit.txt
 The tools of steps 4 to 11 (`all-decoders`, `claims.py`, `fuzz/seqlz_gen_fuzz.c`,
 `test/seqlz_rules_test.cpp`, the decoders added to the `diff` target) come after phase 1, once
 format.md no longer changes: they link D's, R's and W's code and are built from I's lists, and each
-change of format.md in phase 1 replaces all of those. They exist for the code of 2nd November; a new
+change of format.md in phase 1 replaces all of those. They exist for the code of 2nd January 2027; a new
 phase 1 replaces that code and the lists, and the tools follow, as ordinary changes of the repository,
 made and reviewed as such.
 
@@ -361,7 +361,8 @@ block. The decoders: `seqlz_decompress()`, `seqlz_ref.c`, D's, R's, and `seqlz_r
 as it is slow. `seqlz-all-decoders <pages>...` ([`tools/format-check/all_decoders.c`](../tools/format-check/all_decoders.c),
 built when the fuzz targets are not) compresses each page of each file and holds the
 four C decoders of `fuzz/decoders.h` against the page and each other, on the blocks as written and
-damaged as below. A difference prints the file, the page and the damage, never the page's
+damaged as below. With `-w <count>` it does the same with as many blocks of W for each block size; those of 16 KiB go to the
+three decoders from format.md, as `src/` has none. A difference prints the file, the page and the damage, never the page's
 bytes.
 
 The blocks:
@@ -385,7 +386,7 @@ runner states the count.
 ## Step 5: valid blocks by construction
 
 W's `cr_write()` makes a valid block and the block it decodes to from any bytes, which turns it into a
-fuzz target: `fuzz/seqlz_gen_fuzz.c` takes the input as choice bytes, has W write a block, and checks
+fuzz target: `fuzz/seqlz_gen_fuzz.c` takes the first byte as the block size and the rest as choice bytes, has W write a block, and checks
 that every decoder accepts it and gives W's block. Then the last three bytes of the input damage the
 block at one place, a bit flipped or a cut, and it checks that the decoders agree on the damaged one. It starts in step 4's run with `cr-gen`'s blocks, and runs in step 7 with the other
 targets.
@@ -396,6 +397,8 @@ the same format.md, see [What a difference means](#what-a-difference-means).
 W's `FEATURES.md` should have at least the items below; the runner adds what is missing and has W add
 it in a second round, in the same clean room. A missing item counts as a question of kind B if W
 could not tell from format.md that the choice is allowed.
+
+For blocks of 4 and of 16 KiB:
 
 - Layout: raw and coded literals; `n` = 1, 7, 8, 9, `BLOCK - 4`, `BLOCK`; coded literals with each
   `t` 0 to 15, each width of a stream's size that an `n` gives, streams with no literal (`n < 8`), a stream that ends at each of the
@@ -414,7 +417,8 @@ could not tell from format.md that the choice is allowed.
 - Bits: `B` that ends at each of the 8 bit positions of its last byte; a block whose `B` is empty.
 
 [`tools/format-check/writer_items.py`](../tools/format-check/writer_items.py) counts the items on the
-blocks of W's `cr-gen`, parsed as `seqlz_ref.py` parses them, and names those below 100.
+blocks of W's `cr-gen`, parsed as `seqlz_ref.py` parses them, and names those below 100, for 16 KiB with
+`--block-bits 14`.
 
 ## Step 6: one valid and one invalid block per rule
 
@@ -509,13 +513,13 @@ open. `tools/seqlz-ref/check.sh` runs it, so CI holds the claims on every push. 
 - the table of tables: the symbols of each table, its longest code, and that every table is complete;
 - "only 2048 codes of 11 bits, fewer than the 3072 tokens": the number of tokens with a code of their
   own;
-- `w` 5 to 12 holds every stream: at most `BLOCK * 10 / 64` bytes, 640, which needs `w = 10`;
-- the largest length value, `2^P - 1`, and `BLOCK - 19` as the largest one a block needs;
+- `w` holds every stream: at most `BLOCK * 10 / 64` bytes, 640 and 2560, which needs `w = 10` and 12;
+- the largest length value, 16383, and `BLOCK - 19` as the largest one a block needs;
 - at most `BLOCK / 4 + 1` sequences, also for invalid blocks;
 - "a valid block has `n >= 1`" and "the first match's offset is at most that sequence's `ll`";
 - the `x` of the deltas for each `last`;
 - the example, bit by bit, as its table says;
-- the numbers in "Why:" sentences, e.g. "0.4 to 0.5 bytes per byte value with a code": measured again,
+- the numbers in "Why:" sentences, e.g. "0.6 bytes per block" for `w`: measured again,
   or the sentence changed. What only pages can tell,
   [`tools/format-check/measure_claims.py`](../tools/format-check/measure_claims.py) counts on the
   compressor's blocks of the samples, locally; `claims.py` names its numbers, or the entry of
@@ -796,3 +800,60 @@ round only for the parts outside the kernel's copy, and now says the same for a 
 number, as such a sentence is no rule. With that every item of
 [When the check has passed](#when-the-check-has-passed) holds, and
 [format-check-results.md](format-check-results.md) has the result in one place.
+
+### 2nd January 2027: one format for 4 and 16 KiB, and a new clean room for it
+
+Commit `2c7fca2` (`b278c19` in the notes, before a rebase), format.md of `692fe81`, claude 2.1.358, image `a99f0519cda1`. D, W and I ran on `claude-opus-5-6`, R on
+`claude-sonnet-5-6`, 5.3 to 23.8 min each, round `2027-01-02-0719Z`. All four runs count: the audit marked 2 calls, both D's, which read the
+container's `/proc/loadavg` and the CPU's name for a speed test. The briefs ask for both block sizes since this round.
+
+50 questions: D 11, R 6, W 9, I 24. Of kind B 11, all of them changes of the text, e.g. that `len < 17` holds also if the
+rest of the block is right (asked by three), that an offset may be sent in any class that holds it, and the order of the
+offset bits and length values, which only the pseudocode had. None of kind C or D, and no two readings of a
+question give a block different verdicts, so phase 1 ends with this round
+([notes](../tools/format-check/runs/2027-01-02-0719Z-notes.md)). The sentences changed in `0902465`.
+
+Step 4: the ten samples of 20 000 pages, 200 000 blocks, 33 257 962 decodes by every decoder, no difference, 71 s with
+one process per file on a Ryzen 9 7950X. 3000 blocks of W for each block size, as written and damaged:
+6000 blocks, 7 445 117 decodes, none either. The agents' own tests, rebuilt with the changed format.md: D's with ASan, UBSan and MSan,
+R's 434 250 checks, W's 20 000 random blocks and 50 966 damaged ones that were still valid, all pass.
+
+Step 5: 300 000 blocks of 4 KiB and 72 000 of 16 KiB. Each of the 113 and 123 items of the list is in at least 100 of
+them, each of the 576 tokens with a code was sent with it and escaped, and the other 2496 escaped. In November three items were too
+rare; this W has styles that make the corners frequent.
+
+Step 6: 16 test cases, 1824 assertions, each rule that can be broken alone for both block sizes, every decoder gives the
+list's verdict. Step 8: each of the 14 places where `seqlz_decompress()` rejects a block is a rule of I's list, and each of the 19 rules
+has a place. Coverage, clang with `-fprofile-instr-generate -fcoverage-mapping`, over `seqlz_test` and 1200 blocks of two samples and of W:
+`seqlz_decompress.c` all 285 lines and 118 branches, `seqlz_decompress_literals.c` all 145 lines and 51 of 52 branches, `seqlz_ref.c` 188
+of 191 lines, D 166 of 166, R 189 of 192, W 324 of 328.
+
+Step 9, 30 mutants: 22 found by the rule pairs and `seqlz-all-decoders` on 600 pages, 5 more by 20 s of `diff` and `gen` with ASan and
+UBSan, one of them, the streams one byte past `len`, only after 150 s: it reads a byte too far and rejects the block all the same. Left were the two with `n` above `BLOCK`, which are equivalent, and the escaped token of 3072. In `src/` of today it would be a token
+without bits and with `ml = 0`, so a block is valid for that mutant only if it is right without the token. R7's pair has such a block
+now, and one for `ml = 4`, and finds it.
+
+Step 10: I's 93 claims, 46 hold by the program, 35 by an argument or another step, 12 measured, none open, none wrong as the sentences
+are now. The compressor's blocks of 20 000 pages have no token with a longer class than needed, and none escaped that
+has a code, of 3.5 million.
+
+Step 11: 32-bit x86 1208 blocks and 860 755 decodes, s390x under qemu 708 blocks and 308 569, no difference, and the rule pairs and
+`test/seqlz_ref_test.cpp`, 28 test cases, pass on both.
+
+Step 7, `fuzz/afl.sh`, AFL++ with `afl-clang-lto`, 15 instances, 3 on each of the 5 targets, of this commit and the encoder's smaller
+literal tables: 8 h 2 min, stopped 224 min after the last new edge, no crash and no hang. AFL++ 5.04a, per target a main instance, one with CMPLOG and
+one with ASan and UBSan; the edges are of the main one, whose map the ASan build does not share:
+
+| target | inputs | edges | queue |
+| --- | --- | --- | --- |
+| `decode` | 7.27 billion | 523 of 625 | 771 |
+| `encode` | 7.58 billion | 687 of 921 | 851 |
+| `diff` | 4.41 billion | 1271 of 1681 | 1235 |
+| `roundtrip` | 1.11 billion | 732 of 969 | 674 |
+| `gen` | 0.21 billion | 1816 of 2337 | 1931 |
+
+20.6 billion inputs, of which `diff` and `gen`, 4.6 billion, go through all decoders. The sum of 25 billion that the docs had for
+November counted `decode` and `roundtrip` too, which only run `seqlz_decompress()`: there it was 10.2 billion. Then 1 hour of `fuzz/smoke.sh` with MSan, 499 million inputs, none either. The
+final queue again, all instances: `diff` on the queues of `decode` and `diff`, 5404 blocks, which `seqlz_ref.py` decodes the
+same as `seqlz_decompress()` too, `gen`, `roundtrip` and `encode` on their own, and the 1680 different pages of `roundtrip`'s queue through
+`seqlz-all-decoders`, 359 851 decodes, no difference.

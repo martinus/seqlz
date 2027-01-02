@@ -46,7 +46,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 - **A decoder for untrusted input.** zram feeds the decoder only what its own compressor wrote, but a
   decoder in `lib/` has to be safe on any input: it never reads or writes outside its buffers and
   ends in bounded time. It is fuzzed in CI and continuously (ClusterFuzzLite), with ASan, UBSan and MSan;
-  two decoders written in a clean room from [format.md](format.md) alone decode 25 billion inputs the
+  two decoders written in a clean room from [format.md](format.md) alone decode 4.6 billion inputs the
   same as `seqlz_decompress()` ([format-check-results.md](format-check-results.md)). KUnit tests, and a
   swap thrash of 73.3 million pages under KASAN, lockdep and UBSan without a report
   ([plan.md §9](plan.md#9-where-the-project-stands-and-the-next-actions)). The deepest stack frame is
