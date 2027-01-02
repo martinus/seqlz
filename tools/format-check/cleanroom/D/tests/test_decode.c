@@ -297,7 +297,7 @@ static void build_invalid(const char *what, const opts *op, const seq *s, int ns
 
 /* ---- the tests ------------------------------------------------------------------------------ */
 
-static const unsigned char example[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+static const unsigned char example[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0x60};
 
 static void test_example(void)
 {
@@ -380,16 +380,16 @@ static void test_header(void)
     /* coded: too short */
     expect_invalid("coded, len 2", (const unsigned char *)"\x00\x90", 2);
     {
-        /* n = 4096: w = 10, and 16 bytes at least */
-        unsigned char b[16] = {0x00, 0x90, 0x00};
-        expect_invalid("coded, len < 16", b, 15);
-        expect_invalid("coded, n = 4096, no streams", b, 16);
+        /* n = 4096: w = 10, and 17 bytes at least */
+        unsigned char b[17] = {0x00, 0x90, 0x00};
+        expect_invalid("coded, len < 17", b, 16);
+        expect_invalid("coded, n = 4096, no streams", b, 17);
     }
     {
-        /* a whole block below 16 bytes: 1 literal, its stream and the sequence */
+        /* a whole block below 17 bytes: 1 literal, its stream and the sequence */
         seq s = {1, BLOCK - 1, 1, 2, 0, 0};
         o = coded(7);
-        build_invalid("coded, n = 1, len < 16", &o, &s, 1, lits, 1);
+        build_invalid("coded, n = 1, len < 17", &o, &s, 1, lits, 1);
     }
 
     /* coded, literals only, each fixed table, and n > BLOCK */
@@ -472,7 +472,7 @@ static void test_streams(void)
         }
     }
     /* n < 8: streams n to 7 have no literals and s[j] must be 0; 9 escaped sequences, as a block with coded
-     * literals has at least 16 bytes */
+     * literals has at least 17 bytes */
     {
         seq s[9];
         for (int i = 0; i < 9; i++)
@@ -883,8 +883,8 @@ static void test_random(int count, double *blocks_per_sec)
             exit(2);
         }
         size_t len = build(&o, s, ns, stored, n, blk);
-        if (o.coded && len < 16) {
-            expect_invalid("random block, coded, len < 16", blk, len);
+        if (o.coded && len < 17) {
+            expect_invalid("random block, coded, len < 17", blk, len);
             continue;
         }
         int r = decode(blk, len, got);

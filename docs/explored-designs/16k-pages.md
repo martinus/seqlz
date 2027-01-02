@@ -121,7 +121,7 @@ behind it. Mutations, each caught: the fast path with 16 bytes of room to the li
 page).
 ## 16 KiB pages as four blocks of 4 KiB: 7.0% to 8.6% more memory than one block of 16 KiB, measured
 
-Status: measurement, 2026-10-23. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)): on four adjacent pages of a mapping four blocks cost 10.9% to 11.7%; one block of 16 KiB with the 4 KiB tables, 29 Nov: 0.5% to 2.2% more than with the 16 KiB tables ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
+Status: measurement, 2026-10-23. Now: again with the single level on 2 Jan 2027 ([one format](#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)); the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)): on four adjacent pages of a mapping four blocks cost 10.9% to 11.7%; one block of 16 KiB with the 4 KiB tables, 29 Nov: 0.5% to 2.2% more than with the 16 KiB tables ([4 KiB tables on 16 KiB blocks](#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
 
 *The question of [plan.md §3.5](../plan.md#35-page-size-is-not-always-4-kib) for a second
 series: on a kernel with 16 KiB pages, does zram's backend cut each page into four blocks of 4 KiB,
@@ -195,7 +195,7 @@ them; the instruction counts with the same files built with the kernel's flags.
 
 ## 16 KiB blocks with the 4 KiB tables: 0.5% to 2.2% more memory than tables trained for them, measured
 
-Status: measurement, 2026-11-29. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)); corrected 22 Dec 2026: level 3 on the emulator with two pages of room for the block, most pages of `resident-16k` are training pages of the 4 KiB tables, the commands.
+Status: measurement, 2026-11-29. Now: done for the format on 2 Jan 2027, with one table for both lengths ([one format](#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)); the emulator's 16 KiB pages are four swap slots of 4 KiB, 28 Dec ([entry](#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)); corrected 22 Dec 2026: level 3 on the emulator with two pages of room for the block, most pages of `resident-16k` are training pages of the 4 KiB tables, the commands.
 
 *Can 16 KiB blocks come back without tables of their own, so that one table set serves every block
 size? The format depends on the block size in four places: class 3's raw bits, the 12 + P symbols of
@@ -505,3 +505,54 @@ tables on the emulator's dump hold for groups of swap slots only. The emulator's
 Not measured: a page of a kernel with 16 KiB pages. `resident-16k` is small, 2052 pages, from one desktop,
 and resident, not swapped out. 97% of its 4 KiB parts are training pages of the 4 KiB tables, which favours
 the four blocks. Also no times.
+
+## One format and one set of tables for blocks of 4 and 16 KiB: nothing lost at 4 KiB, 16 KiB 6% to 10% smaller than four blocks, kept
+
+Status: kept, 2027-01-02. Now: current.
+
+*Martin asked, before the format is frozen: can one format serve pages of 4 and of 16 KiB? Yes. Two details were in the way, both only in the format for 4 KiB: the table of the length values ended at 4095,
+and a block with coded literals had to have 16 bytes, one less than a decoder needs to load the last stream size of a 16 KiB block. With 26 instead of 24 symbols and 17 bytes, 4 KiB pages take 0.01 to 0.03 bytes more, with the same
+instructions and code size. Blocks of 16 KiB with the same tables take 5.9% to 9.6% less memory than four blocks of 4 KiB, and 0.6% to 3.6% more than `zstd` 3. Kept for the format; `src/` does blocks of 4 KiB as before.*
+Code: `SEQLZ_MAX_BLOCK_BITS` in `src/seqlz_format.h`, `docs/format.md`, `tools/seqlz-ref/` for both sizes. The prototype of the codec with 16 KiB blocks is not committed.
+
+**What depends on the block size now**: the offset bits of class 3, 12 or 14, and the decoder's bounds. The header fits as it is: the number of literals has 15 bits, so 16 KiB is the largest block it can hold, and the width of the
+stream sizes follows from the number of literals, at most 12 bits. A kernel has one page size, so its decode table, which holds class 3's bits, is generated for that one.
+
+**4 KiB**, against `main` at `cbdcdb3`, 20 000 pages each, compressed bytes per page, a page above 3264 bytes counted as 4096:
+
+| sample | before | now |
+| --- | ---: | ---: |
+| p3 | 895.30 | 895.33 |
+| p5 | 859.96 | 859.98 |
+| phone-mi9t-2026-10-04 | 822.77 | 822.80 |
+| zram0 | 941.79 | 941.80 |
+| zram0-2026-09-24 | 1172.47 | 1172.48 |
+| zram0-2026-10-22 | 1217.83 | 1217.84 |
+
+Instructions per page with the kernel's flags, gcc 16.2.1, the first 4000 pages: p3 49 555 to compress and 21 040 to decompress, zram0-2026-09-24 52 565 and 20 664, before and now the same. The shortest block the compressor codes
+literals in has 24 bytes, computed from its rule and the shortest codes (`tools/format-check/claims.py`, N3), so the 17 bytes never refuse one of its blocks.
+
+**16 KiB**, zsmalloc cost of `bench/zsmalloc_cost.cpp` with `page_size = 16384`, bytes per page. `phone-16k` is aligned 16 KiB of a program's memory on the Mi 9T whose four pages were all in swap, two days; `emu-a17-16k-b` and `resident-16k` as above.
+Four blocks have 2 bytes each for their lengths. The hash table has 8 KiB as at 4 KiB, or 16 KiB:
+
+| sample | pages | four blocks | one block | one block, 16 KiB hash table | `zstd` 3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| phone-16k-2026-12-30-a | 18 474 | 3930.5 | 3596.3, -8.5% | 3587.0 | 3469.7 |
+| phone-16k-2026-12-31-b | 17 555 | 3472.9 | 3140.3, -9.6% | 3133.0 | 3069.8 |
+| emu-a17-16k-b | 20 000 | 2888.4 | 2717.6, -5.9% | 2713.7 | 2701.9 |
+| resident-16k | 2052 | 4280.2 | 3873.3, -9.5% | 3859.0 | 3846.3 |
+
+**Tables of their own for 16 KiB** save little: trained on phone-16k-2026-12-30-a 0.6% on -b, trained on `emu-a17-16k-a-train` 1.6% on emu-a17-16k-b. The token and length tables trained on both block sizes together save 0.1% to 0.3% at 16 KiB and cost up to
+0.2% on the desktop's 4 KiB pages. So the tables stay those of 4 KiB.
+
+**Time**, x86-64 userspace with the kernel's flags, Ryzen 9 7950X at up to 3.9 GHz, 2000 pages in turn, the fastest of 11 rounds each, TSC ticks per 16 KiB, two runs:
+
+| | four blocks, write | one block, write | four blocks, read | one block, read |
+| --- | ---: | ---: | ---: | ---: |
+| phone-16k-2026-12-31-b | 53 345 | 47 665 to 47 720 | 24 550 | 20 893 to 20 918 |
+| resident-16k | 94 231 to 94 256 | 88 827 to 89 129 | 33 004 to 33 080 | 29 909 to 30 589 |
+
+**Checked**: 1500 blocks of 16 KiB each of phone-16k-2026-12-31-b, emu-a17-16k-b and resident-16k from the prototype decode to the page with `seqlz_ref.c`, and for 18 000 damaged ones it and the prototype's decoder say the same, with ASan and UBSan.
+In the repository, `test/seqlz_ref_test.cpp` has blocks of 16 KiB made by hand for the reference decoder, and `test/seqlz_rules_test.cpp` and KUnit have 4 KiB blocks with the two new symbols, which every decoder refuses.
+
+Not measured: a kernel with 16 KiB pages and real pages of one; any time on a phone; page faults. The prototype needs 20.5 KiB to compress, for the slots of the literal streams, and 16 KiB to decompress, more than the 8 + 8 KiB of today's limit.

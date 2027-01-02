@@ -49,12 +49,12 @@ whole. It was one file until 28 Dec 2026, too large for GitHub to show.
 
 ## Current state
 
-As of 1 Jan 2027.
+As of 2 Jan 2027.
 
 - One level since 1 Jan 2027, `seqlz`, the former `seqlz-2` ([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)); the commit before is the tag
   `three-levels`. One of 8 fixed literal tables per page, picked from every 7th literal; the literals' XOR with an earlier byte of the page instead
   where that saves 12 bytes ([deltas](explored-designs/literals.md#literals-as-xor-deltas-to-the-last-offset-or-8-bytes-back-at-level-2-too-the-swap-cost-31-lower-in-the-vm-and-32-to-59-on-the-mi-9t-5-to-9-more-time-there-kept)); literals coded where the sample says
-  that saves 1/16 of them and 35 bytes more. Format: `docs/format.md` of 1 Jan 2027, blocks of 4 KiB only since 1 Nov; tables trained on `train-mix-1012`, last on 1 Jan.
+  that saves 1/16 of them and 35 bytes more. Format: `docs/format.md` of 2 Jan 2027, for blocks of 4 and 16 KiB, `src/` does 4 KiB; tables trained on `train-mix-1012`, last on 1 Jan.
 - The former levels, in entries and below: `seqlz-1` raw literals, `seqlz-3` a literal table of the page's own where it saves 32 bytes.
   On 1 Jan 2027 the same blocks became faster to write and read, 2.3% lower in the VM and 5.3% to 5.7% on
   the Mi 9T ([the decoder](explored-designs/decoder.md#the-decoder-checks-its-room-for-two-sequences-at-once-and-prefetches-in-steps-the-swap-cost-23-lower-in-the-vm-and-53-to-57-on-the-mi-9t-the-same-format-kept)).
@@ -99,9 +99,8 @@ As of 1 Jan 2027.
 - Known open costs: a cold swap-in of seqlz takes 0.57 µs more than `lz4`'s in the VM run above,
   mostly branch mispredictions that a decode of the same page before hides
   ([found](explored-designs/page-fault.md#the-decoder-in-a-fault-found-110-branch-mispredictions-per-page-that-a-decode-of-the-same-page-before-hides));
-  16 KiB pages have no format since 1 Nov 2026: the library compresses blocks of 4 KiB with any
-  page size, and the 16 KiB tables are in git history only (last in `9ce7148`); with the 4 KiB
-  tables 16 KiB blocks would take 0.5% to 2.2% more than with those (29 Nov, [4 KiB tables on 16 KiB blocks](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured));
+  16 KiB pages have no code since 1 Nov 2026: the library compresses blocks of 4 KiB with any
+  page size. The format has them since 2 Jan 2027, with the same tables ([one format](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept));
   recompression is on the hull only at a low weight, see above.
 
 ## Names
@@ -197,6 +196,8 @@ table in 10 bits again" are 24 and 28 Sep. "desktop 2" in "Levels 3 and 4" is 28
 - 1 Jan 2027, later: one level, the former level 2. No literal table of a page's own, one table for both length values, the width of the stream
   sizes from the number of literals, coded or raw by the sample alone ([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). 0.1% smaller to 0.02% larger, each block with
   coded literals is different.
+- 2 Jan 2027: 26 symbols for the length values instead of 24, a block with coded literals has at least 17 bytes instead of 16, so that
+  the format is the same for blocks of 16 KiB ([one format](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)). 4 KiB: at most 0.03 bytes per page more, blocks with a length value of 512 or more are different.
 
 ## Machines and terms
 
@@ -478,6 +479,7 @@ One line per entry, by area, newest first: date measured, verdict, link, result,
 
 **16 KiB pages**
 
+- 2027-01-02 **kept** [One format and one set of tables for 4 and 16 KiB blocks](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept): the length values get 26 symbols instead of 24, a block with coded literals at least 17 bytes, class 3 has 12 or 14 bits. 4 KiB: +0.00 to +0.03 bytes per page, the same instructions and code size. A prototype of `src/` with 16 KiB blocks, zsmalloc bytes per page against four blocks of 4 KiB: phone-16k -8.5% and -9.6%, emu-a17-16k-b -5.9%, resident-16k -9.5%; +0.6% to +3.6% against `zstd` 3; x86-64 userspace writes -5% to -11%, reads -8% to -15%. Own tables for 16 KiB: -0.6% and -1.6%. Work memory 20.5 + 16 KiB. Code: `SEQLZ_MAX_BLOCK_BITS` in `src/seqlz_format.h`, the reference decoders for both sizes; the 16 KiB codec not committed. Now: current. Untried: a kernel with 16 KiB pages, a phone's times, less work memory.
 - 2026-12-28 **measurement** [The emulator's 16 KiB pages are not 16 KiB pages](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured): x86-64 only simulates them, the kernel swaps 4 KiB pages: a page of emu-a17-16k-a/-b is four neighbouring swap slots, 30% of -b's have an empty one. Four blocks of 4 KiB against one of 16 KiB, zsmalloc cost at levels 1 to 3: resident-16k (four adjacent pages of a mapping, desktop) +11.7% / +10.9% / +11.6%, `zstd` 3 +15.5%, `lz4` +11.2%; emu-a17-16k-b +7.7% / +8.5% / +6.5%. Level 3 against `zstd` 3 on the whole page, resident-16k: -2.4% as one block, +8.8% as four. Code: not committed. Now: current. Untried: pages of a kernel with 16 KiB pages (arm64: a phone, a Pi 5); times.
 - 2026-11-29 **measurement** [16 KiB blocks with the 4 KiB tables](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured): `9ce7148` with `SEQLZ_PAGE_BITS=14`, tables from its `bench/seqlz_counts_4k.txt` with ll and ml padded to 26 symbols (token, literal and own tables as today; +0.03 bytes per 4 KiB page). Zsmalloc cost against the 16 KiB tables, levels 1 to 3: emu-a17-16k-b +0.54% / +2.18% / +0.76%, resident-16k +0.46% / +0.77% / +0.51%, 97% of it training pages of the 4 KiB tables (four blocks of 4 KiB: 7.0% to 8.6%). Token and length tables 0.4% to 0.6% on both; literal tables 1.6% at level 2 on the emulator the 16 KiB ones were trained on, 0.3% on the desktop pages the 4 KiB ones were trained on. One table set is enough for 16 KiB blocks; the format's only table change is 26 length symbols. Code: not committed, program in the entry. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB (28 Dec); corrected 22 Dec. Untried: times; a phone or Pi 5 with 16 KiB pages; 8 KiB blocks; tables trained on 4 and 16 KiB pages together.
 - 2026-11-29 **not built** [16 KiB blocks with only an own literal table](explored-designs/16k-pages.md#16-kib-blocks-with-only-a-literal-table-of-their-own-09-more-memory-at-level-3-the-fixed-tables-stay-not-built): emu-a17-16k-b, `9ce7148` at 16 KiB: level 3 without the fixed tables +1.2% (2617.5 against 2587.6; +0.4% with 4096 bytes more state, so that blocks above 12 288 literals may have an own table), +2.1% compress, +1.1% decode instructions; 46% of its blocks take a fixed table (1611 literals on average, own 3251), raw literals 31% to 43%. Level 2 with an own table too -2.0% (2756.7 against 2813.4) for +14% / +8% instructions, only an own table -1.3%. The fixed tables stay. Code: `OWN_ONLY`, `L2OWN` in a copy of `9ce7148`, not committed. Now: the emulator's 16 KiB pages are four swap slots of 4 KiB (28 Dec); corrected 22 Dec, it said +0.9%. Untried: times; 4 fixed tables; another 16 KiB population.

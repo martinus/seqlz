@@ -27,7 +27,7 @@ escape; the literals of the last sequence.
 | item | how it is picked | counted as |
 | --- | --- | --- |
 | raw literals | `pick(2) = 0` | `layout.raw` |
-| coded literals | `pick(2) = 1`, and raw ones again if the block would have fewer than 16 bytes | `layout.coded` |
+| coded literals | `pick(2) = 1`, and raw ones again if the block would have fewer than 17 bytes | `layout.coded` |
 | literal table 0 to 7 | `pick(8)` | `table.0` .. `table.7` |
 | `e = 0` or `e = 1`, literals as they are or as deltas (*Literals as deltas*) | `pick(2)` | `e.0`, `e.1` |
 | `w`, the bits of a stream size, 2 to 10 | follows from `n` | `w.2` .. `w.10` |

@@ -9,10 +9,10 @@
 
 #include <string.h>
 
-#define MAX_CODE 15U /* longer than the codes of any table, see "The tables" */
-#define TOKENS 3072U /* "Tokens": 16 * 32 * 6, the escape is the symbol after them */
-#define P 12U        /* "Block size": log2 of the block size */
-#define BLOCK (1U << P)
+#define MAX_CODE 15U         /* longer than the codes of any table, see "The tables" */
+#define TOKENS 3072U         /* "Tokens": 16 * 32 * 6, the escape is the symbol after them */
+#define MAX_BLOCK (1U << 14) /* "Block size": P is 12 or 14 */
+#define LEN_SYMBOLS 26U
 
 /* "Prefix codes", rules 1 to 3; 0, or -1 if the lengths are no complete prefix code */
 static int make_code(struct seqlz_ref_code* c, const unsigned char* len, unsigned int n) {
@@ -39,10 +39,13 @@ static int make_code(struct seqlz_ref_code* c, const unsigned char* len, unsigne
     return space == 1UL << MAX_CODE ? 0 : -1;
 }
 
-int seqlz_ref_init(struct seqlz_ref* r, const struct seqlz_ref_tables* t) {
+int seqlz_ref_init(struct seqlz_ref* r, const struct seqlz_ref_tables* t, unsigned int block_bits) {
     unsigned int k;
 
-    if (make_code(&r->tok, t->tok, TOKENS + 1U) || make_code(&r->val, t->val, 12U + P))
+    if (block_bits != 12U && block_bits != 14U)
+        return -1;
+    r->block_bits = block_bits;
+    if (make_code(&r->tok, t->tok, TOKENS + 1U) || make_code(&r->val, t->val, LEN_SYMBOLS))
         return -1;
     for (k = 0; k < 8U; k++)
         if (make_code(&r->lit[k], t->lit[k], 256U))
@@ -143,7 +146,8 @@ static void copy(
 }
 
 int seqlz_ref_decode(const struct seqlz_ref* r, const unsigned char* src, size_t len, unsigned char* out) {
-    unsigned char lits[BLOCK];
+    const unsigned int P = r->block_bits, BLOCK = 1U << P;
+    unsigned char lits[MAX_BLOCK];
     /* "Offsets": the offset bits of each class, and what the number read is multiplied by */
     const unsigned int class_bits[6] = {0, 1, 8, P, 5, 8};
     const unsigned int class_scale[6] = {0, 2, 1, 1, 8, 8};
@@ -167,7 +171,7 @@ int seqlz_ref_decode(const struct seqlz_ref* r, const unsigned char* src, size_t
         unsigned int t, m, w = 0, j;
         size_t sizes[8], start, total = 0;
 
-        if (len < 16U)
+        if (len < 17U)
             return -1;
         t = src[2];
         if (t > 15U)
@@ -179,7 +183,7 @@ int seqlz_ref_decode(const struct seqlz_ref* r, const unsigned char* src, size_t
         while (1U << w <= m)
             w++;
         /* S is the 8 * w bits from byte 3 on, little endian, s[j] = (S >> (j * w)) & ((1 << w) - 1):
-         * bit q of S is bit q mod 8 of byte 3 + q div 8. Bit by bit, as S has up to 80 bits. */
+         * bit q of S is bit q mod 8 of byte 3 + q div 8. Bit by bit, as S has up to 96 bits. */
         for (j = 0; j < 8U; j++) {
             unsigned int x = 0, i;
 

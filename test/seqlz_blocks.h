@@ -30,7 +30,10 @@ int cr_decode_r(unsigned char const* src, std::size_t len, unsigned char* out);
 using octets = std::vector<unsigned char>;
 
 // docs/format.md's example, ab 2048 times
-inline octets const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+inline octets const example = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0x60};
+
+// and its example of a block of 16 KiB, ab 8192 times
+inline octets const example_16k = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xff, 0x6c};
 
 inline octets example_page() {
     auto page = octets(SEQLZ_BLOCK_SIZE);
@@ -52,7 +55,7 @@ inline unsigned int size_width(unsigned int n) {
 inline std::unique_ptr<seqlz_ref> make_ref() {
     auto r = std::make_unique<seqlz_ref>();
     auto const t = format_tables();
-    REQUIRE(seqlz_ref_init(r.get(), &t) == 0);
+    REQUIRE(seqlz_ref_init(r.get(), &t, SEQLZ_BLOCK_BITS) == 0);
     return r;
 }
 

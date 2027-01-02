@@ -853,6 +853,7 @@ static void seqlz_test_coded_literals(struct kunit *test)
 static void seqlz_test_invalid(struct kunit *test)
 {
 	static const unsigned int lls[] = { 2, SEQLZ_LL_CAP + 1 };
+	static const unsigned int too_long[] = { 4096, 8191, 8192, 16383 };
 	struct maker *m = get_maker(test);
 	unsigned int len, ll, k;
 	struct bufs b;
@@ -901,6 +902,22 @@ static void seqlz_test_invalid(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, decompress(&b, b.c, len), 0);
 	len = match_then_literals(m, b.c, SEQLZ_BLOCK_SIZE, 0, &w);
 	expect_invalid(&b, b.c, len);
+
+	/*
+	 * Lengths that only a block of 16 KiB can have: the smallest and the
+	 * largest of the last two symbols of the length values, for a match and
+	 * for literals
+	 */
+	for (k = 0; k < ARRAY_SIZE(too_long); k++) {
+		len = match_then_literals(m, b.c, SEQLZ_MIN_MATCH +
+					  SEQLZ_ML_CAP + too_long[k], 0, &w);
+		expect_invalid(&b, b.c, len);
+		len = literals_only(b.c, 100);
+		w = (struct bits){ .p = b.c + len };
+		put_seq(m, &w, SEQLZ_LL_CAP + too_long[k], SEQLZ_MIN_MATCH, 2,
+			1);
+		expect_invalid(&b, b.c, len + bytes(&w));
+	}
 
 	/*
 	 * A block that wants more bits than it has: its match length value

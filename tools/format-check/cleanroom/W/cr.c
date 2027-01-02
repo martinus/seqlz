@@ -142,12 +142,12 @@ static void make_codes(const unsigned char *len, int nsym, unsigned short *code)
     for (int s = 0; s < nsym; s++) if (len[s]) code[s] = (unsigned short)first[len[s]]++;
 }
 
-static unsigned short TOK_C[3073], VAL_C[24], LIT_C[8][256];
+static unsigned short TOK_C[3073], VAL_C[26], LIT_C[8][256];
 static int codes_made;
 static void init_codes(void) {
     if (codes_made) return;
     make_codes(TOK_LEN, 3073, TOK_C);
-    make_codes(VAL_LEN, 24, VAL_C);
+    make_codes(VAL_LEN, 26, VAL_C);
     for (int t = 0; t < 8; t++) make_codes(LIT_LEN + 256 * t, 256, LIT_C[t]);
     codes_made = 1;
 }
@@ -307,7 +307,7 @@ size_t cr_write_stats(const unsigned char *choices, size_t nchoices, unsigned ch
             stot += s[j];
         }
         len = 3 + (size_t)w + stot + bbytes;
-        if (len < 16) {                    /* too short for coded literals: the same block with raw ones */
+        if (len < 17) {                    /* too short for coded literals: the same block with raw ones */
             coded = 0;
             memcpy(stored, plain, nl);
         }

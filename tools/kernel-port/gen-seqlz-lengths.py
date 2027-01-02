@@ -29,15 +29,15 @@ import sys
 TOKEN_BITS = 11     # the longest code of a token
 VALUE_BITS = 8      # the longest code of a length value
 ESCAPE_BITS = 12    # the bits of a token after the escape
-BLOCK_BITS = 12     # log2 of the block size, 4 KiB
+MAX_BLOCK_BITS = 14 # log2 of the largest block the format is for, 16 KiB
 TOKENS = 3072
 # a length value's symbols: 16 of their own, then one per highest bit from 4 up
-# to the block's bits minus 1, see SEQLZ_LEN_SYMBOLS
-VALUES = 12 + BLOCK_BITS
+# to the largest block's bits minus 1, see SEQLZ_LEN_SYMBOLS
+VALUES = 12 + MAX_BLOCK_BITS
 LIT_BITS = 10       # the longest code of a literal
 LIT_SETS = 8
 # the longest code of the escape: a token and its offset take at most 31 bits
-MAX_ESCAPE_BITS = 31 - BLOCK_BITS - ESCAPE_BITS
+MAX_ESCAPE_BITS = 31 - MAX_BLOCK_BITS - ESCAPE_BITS
 
 
 def code_lengths(counts, max_bits):

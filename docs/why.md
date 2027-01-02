@@ -204,16 +204,12 @@ later, and the Android 13 and 15 emulators, tables trained on each would gain 1.
 ([five populations](explored-designs/tables.md#the-tables-on-five-new-page-populations-tables-of-their-own-12-smaller-at-level-2-07-at-level-3-kept-as-they-are)).
 A workload whose pages look like none of these is not measured.
 
-**"Android is moving to 16 KiB pages."** That is right, and seqlz has no format for them. The library
-takes blocks of 4 KiB with any page size, and the zram backend needs 4 KiB pages. Four blocks of 4 KiB
-take more memory than one block of 16 KiB with tables of its own: 10.9% to 11.7% on groups of four adjacent
-pages of desktop processes, 6.5% to 8.5% on groups of four swap slots of the Android 17 emulator. Level 3
-then stored 8.8% and 1.7% more than `zstd` 3 on the whole page, instead of 2.4% and 4.5% less
-([16 KiB](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured),
-[plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). Blocks of 16 KiB would not need tables of
-their own: with the 4 KiB tables they take 0.5% to 2.2% more on the same groups
-([4 KiB tables on 16 KiB blocks](explored-designs/16k-pages.md#16-kib-blocks-with-the-4-kib-tables-05-to-22-more-memory-than-tables-trained-for-them-measured)).
-Times on 16 KiB pages: not measured. Pages of a kernel that really has 16 KiB pages: not measured.
+**"Android is moving to 16 KiB pages."** That is right. The format covers them since 2nd January 2027, with the
+same tables, but the code does not yet: the library takes blocks of 4 KiB, and the zram backend needs 4 KiB
+pages. A prototype stores a 16 KiB page as one block in 6% to 10% less memory than as four blocks of 4 KiB, and
+0.6% to 3.6% more than `zstd` 3 ([one format](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept),
+[plan.md §3.5](plan.md#35-page-size-is-not-always-4-kib)). In userspace on the PC it wrote 5% to 11% and read 8% to 15% faster than four
+blocks. Times in a kernel with 16 KiB pages or on a phone: not measured. Pages of a kernel that really has 16 KiB pages: not measured.
 
 **"Just run `zstd` at a lower level."** The negative levels store more than `seqlz` and are still
 slower, see section 4: no level from -5 to 22 stores less than `seqlz` in less time.
@@ -225,7 +221,7 @@ choice shrinks, by the what-if of section 4 to 84 bytes per µs and below. Not m
 **"Nobody uses it, and one person maintains it."** That is right. The dumps it was measured on hold
 keys and passwords and cannot be published, which is why [section 8](#8-on-a-dump-of-your-own) exists.
 
-**"The format will need to change."** Probably, e.g. for 16 KiB pages. zram's pages do not outlive a
+**"The format will need to change."** Maybe. 16 KiB pages do not need a change any more. zram's pages do not outlive a
 boot, so a change needs no migration, but it needs a review each time.
 
 ## 6. What would make it not worth merging
@@ -237,14 +233,14 @@ Any of these, measured on your own pages with [section 8](#8-on-a-dump-of-your-o
 - `lz4` or `lzo-rle` having the lower memory plus time at the exchange rate your system accepts. In
   the VM run seqlz needs a µs per page written to be worth less than 670 bytes per page, on the
   Mi 9T's little core less than 35.
-- A phone with 16 KiB pages where four blocks of 4 KiB lose to `zstd` 3 at both memory and time, or to
+- A phone with 16 KiB pages where seqlz loses to `zstd` 3 at both memory and time, or to
   `lz4` at the exchange rate its users accept.
 - A swap-in on a phone's little core that a user can measure, e.g. in app launch times, at the same
   RAM.
 
 ## 7. Open, and what would settle it
 
-- **16 KiB pages.** A format for 16 KiB blocks, or four blocks of 4 KiB, measured on a phone with
+- **16 KiB pages.** The code for blocks of 16 KiB, which the format has, measured on a phone with
   16 KiB pages.
 - **A current phone in its own kernel.** The Pixel 9a numbers are a userspace harness; zram there
   needs root, which that phone does not get.

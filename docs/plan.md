@@ -472,9 +472,10 @@ with 16 KiB pages. zram compresses one `PAGE_SIZE` page at a time, and zsmalloc 
 
 Which means that:
 
-- `PAGE_SIZE` is a parameter of the cost model and of the harness. The format had a second block
-  size, 16 KiB, from the start until 1st November 2026, when it went from `src/` (last in `9ce7148`):
-  for 16 KiB pages it comes back, or a page is four blocks of 4 KiB (below).
+- `PAGE_SIZE` is a parameter of the cost model and of the harness. `src/` had a second block
+  size, 16 KiB, with tables of its own until 1st November 2026 (last in `9ce7148`). Since 2nd January 2027 the
+  format has both sizes with one set of tables, `src/` only 4 KiB
+  ([one format](explored-designs/16k-pages.md#one-format-and-one-set-of-tables-for-blocks-of-4-and-16-kib-nothing-lost-at-4-kib-16-kib-6-to-10-smaller-than-four-blocks-kept)).
 - The corpus needs 16 KiB pages too (Phase 1). Four adjacent 4 KiB pages are a first approximation,
   but real kernels with 16 KiB pages allocate differently.
 - Larger inputs help `lz4` and `zstd` more than a word model, because their match window gets 4 times
@@ -484,9 +485,9 @@ A library in `lib/` that is defined by `PAGE_SIZE` and builds only with 4 KiB pa
 first review comment, and today the kernel copy is that: `seqlz_compress()` takes "the page, PAGE_SIZE bytes", and `port.py` adds an
 `#error` for any other `PAGE_SHIFT`. The library takes blocks of 4096 bytes instead, whatever the page
 size, and builds on every configuration; the zram backend depends on 4 KiB pages in the first series.
-For 16 KiB pages there are two ways: 16 KiB as a second block size of the format, or the
-backend cutting a page into four blocks of 4 KiB, which needs no second format but gives up matches
-across the blocks. On groups of four swap slots of the Android 17 emulator, taken for 16 KiB pages until
+For 16 KiB pages there are two ways: blocks of 16 KiB, which the format has since 2nd January 2027, or the
+backend cutting a page into four blocks of 4 KiB, which gives up matches across the blocks. The first one is
+the plan: a prototype took 6% to 10% less memory and less time than the second. On groups of four swap slots of the Android 17 emulator, taken for 16 KiB pages until
 28th December 2026, that costs 8.6% more memory, on groups of four
 adjacent pages of desktop processes 10.9%
 ([explored-designs.md](explored-designs/16k-pages.md#the-emulators-16-kib-pages-are-four-swap-slots-of-4-kib-on-real-neighbours-four-blocks-cost-11-to-12-not-7-to-9-measured)).
@@ -890,8 +891,7 @@ Next, in this order:
    by 28th November, so the next step is a ping (Martin).
 5. The series, to Andrew Morton with the Cc list of Phase 7: (1) the library with KUnit, the spec and
    `MAINTAINERS`, (2) the zram backend.
-6. Later, each a series of its own: 16 KiB pages, in one of the two forms of §3.5, with the work
-   memory of 48 KiB per CPU priced in the score (§1.1); a crypto wrapper, so that zswap, which compresses
+6. Later, each a series of its own: 16 KiB pages, as blocks of 16 KiB (§3.5), which the format already has; a crypto wrapper, so that zswap, which compresses
    4 KiB pages through acomp, can use the library (R11); `CONFIG_ZRAM_BACKEND_SEQLZ=y` for Android's
    `gki_defconfig` (Phase 7).
 

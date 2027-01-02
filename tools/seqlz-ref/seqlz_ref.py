@@ -10,15 +10,17 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
-# docs/format.md "Block size": log2 of the block size
+# docs/format.md "Block size": log2 of the block size, of blocks of 4 KiB here and 14 for 16 KiB, and the symbols of
+# a length value
 P = 12
+LEN_SYMBOLS = 26
 
 
 class Invalid(Exception):
     pass
 
 
-# "Offsets": of each offset class, the bits after its token and what they count
+# "Offsets": of each offset class, the bits after its token, in a block of 4 KiB, and what they count
 OFFSET_BITS = [0, 1, 8, P, 5, 8]
 OFFSET_SCALE = [1, 2, 1, 1, 8, 8]
 
@@ -39,7 +41,7 @@ def parse_lengths(src):
     the other"""
     _, token, value, lit = re.split(r"\.(?:token|value|lit) = ", src)
     tables = {"TOK": numbers(token), "VAL": numbers(value), "LIT": numbers(lit)}
-    assert [len(v) for v in tables.values()] == [3073, 12 + P, 8 * 256]
+    assert [len(v) for v in tables.values()] == [3073, LEN_SYMBOLS, 8 * 256]
     return tables
 
 
@@ -122,16 +124,17 @@ def delta_dist(q, p, last):
     return last if last % 8 == 0 else 8
 
 
-def decode(block, tables):
+def decode(block, tables, p=P):
+    """the block of 1 << p bytes that block holds"""
     tok_codes, val_codes, lit_codes = tables
-    size = 1 << P
+    size = 1 << p
     if len(block) < 2:
         raise Invalid
     h = block[0] | block[1] << 8
     n = h & 0x7FFF
     e = 0
     if h & 0x8000:
-        if len(block) < 16 or block[2] > 15 or n > size:
+        if len(block) < 17 or block[2] > 15 or n > size:
             raise Invalid
         codes, e = lit_codes[block[2] & 7], block[2] >> 3
         w = (((n + 7) // 8 * 10 + 7) // 8).bit_length()
@@ -180,7 +183,7 @@ def decode(block, tables):
             if t >= 3072:
                 raise Invalid
         ll, mlf, c = t & 15, (t >> 4) & 31, t >> 9
-        raw = bits.read(OFFSET_BITS[c])
+        raw = bits.read(p if c == 3 else OFFSET_BITS[c])
         off = last if c == 0 else raw * OFFSET_SCALE[c]
         if ll == 15:
             ll = 15 + value()
@@ -204,11 +207,12 @@ def decode(block, tables):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("files", nargs="+")
+    ap.add_argument("--block-bits", type=int, choices=(12, 14), default=P, help="12 for blocks of 4 KiB, 14 for 16 KiB")
     args = ap.parse_args()
     tables = load_tables()
     for f in args.files:
         try:
-            print(f"{f} valid {hashlib.sha256(decode(Path(f).read_bytes(), tables)).hexdigest()}")
+            print(f"{f} valid {hashlib.sha256(decode(Path(f).read_bytes(), tables, args.block_bits)).hexdigest()}")
         except Invalid:
             print(f"{f} invalid")
 

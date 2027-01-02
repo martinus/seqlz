@@ -24,7 +24,8 @@ paths:
   (`src/.clang-format-ignore`), never clang-format or hand-edit. Written by
   `tools/kernel-port/gen-seqlz-lengths.py` from `bench/seqlz_counts.txt` (command in the
   file's head); `tools/seqlz-ref/check.sh` fails if it differs from its output.
-- Blocks are 4 KiB only since 1 Nov 2026; the 16 KiB tables are in git history (last in `9ce7148`).
+- The format is for blocks of 4 and 16 KiB since 2 Jan 2027, one table set; `src/` and the clean-room code do 4 KiB, the reference
+  decoders both (`seqlz_ref_init(.., block_bits)`, `seqlz_ref.py --block-bits 14`). `format.md` has an example of each size.
 - Retrain: `tools/retrain-tables.py --train <Release build> --corpus <base> --name <name>` (counts,
   lit lines in committed order, `seqlz_lengths.h`, SHA-256 rows of format.md):
   `~/seqlz-corpus/phone-dump/train-mix`, name `train-mix-1012`, 2 min on 16 threads; then `--counts`. It also writes the clean-room decoders' tables, which

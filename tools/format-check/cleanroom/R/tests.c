@@ -114,7 +114,7 @@ static void bw_token(bitw *w, unsigned token)
 
 static void test_example(void)
 {
-    unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+    unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0x60};
     unsigned char out[BLOCK];
     int r = cr_decode(in, sizeof(in), out);
     int ok = (r == 0);
@@ -263,12 +263,12 @@ static void test_invalids(void)
         check(cr_decode(in, 3, out) == -1, "raw 2+n > len invalid");
     }
     {
-        /* coded, len < 16 */
-        unsigned char in[15];
+        /* coded, len < 17 */
+        unsigned char in[16];
         memset(in, 0, sizeof(in));
         in[0] = 0x01;
         in[1] = 0x80;
-        check(cr_decode(in, 15, out) == -1, "coded len < 16 invalid");
+        check(cr_decode(in, 16, out) == -1, "coded len < 17 invalid");
     }
     {
         /* coded, t above 15, on a block that is valid without that bit */
@@ -284,20 +284,20 @@ static void test_invalids(void)
     {
         /* example block with a trailing bit set in the final byte */
         unsigned char in[] = {0x02, 0x00, 0x61, 0x62,
-                              0x33, 0xf2, 0xff, 0xfb, 0x61};
+                              0x33, 0xf2, 0xfe, 0xfb, 0x61};
         check(cr_decode(in, sizeof(in), out) == -1,
               "nonzero trailing bit invalid");
     }
     {
         /* example block with an extra zero byte: a whole byte left over */
         unsigned char in[] = {0x02, 0x00, 0x61, 0x62,
-                              0x33, 0xf2, 0xff, 0xfb, 0x60, 0x00};
+                              0x33, 0xf2, 0xfe, 0xfb, 0x60, 0x00};
         check(cr_decode(in, sizeof(in), out) == -1,
               "a full byte of leftover bits invalid");
     }
     {
         /* example truncated by one byte: needs a bit past the end */
-        unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb};
+        unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb};
         check(cr_decode(in, sizeof(in), out) == -1,
               "truncated bitstream invalid");
     }
@@ -398,7 +398,7 @@ static void test_delta_roundtrip(void)
 
 static void test_perf(void)
 {
-    unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xff, 0xfb, 0x60};
+    unsigned char in[] = {0x02, 0x00, 0x61, 0x62, 0x33, 0xf2, 0xfe, 0xfb, 0x60};
     unsigned char out[BLOCK];
     long i, iters = 200000;
     clock_t t0 = clock();

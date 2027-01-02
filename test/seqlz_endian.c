@@ -22,7 +22,8 @@ static unsigned long long next(void) {
 
 #define PAGES 630U
 
-/* page k: random bytes, a short pattern repeated (offsets 1 to 7 take the decoder's pattern copies),
+/* page k: random bytes, a short pattern repeated, in every second such page up to
+ * the end (offsets 1 to 7 take the decoder's pattern copies, and the matches get long),
  * 8-byte numbers counting up, few byte values with long runs, words from a small vocabulary (coded
  * literals and matches), letters without repeats, the frequent ones more often (nearly all of the page is
  * literals), or a page that is half zeros */
@@ -42,7 +43,7 @@ static void make_page(unsigned char* p, unsigned int k) {
         for (j = 0; j < len; j++)
             pat[j] = (unsigned char)next();
         for (i = 0; i < SEQLZ_BLOCK_SIZE; i++)
-            p[i] = i % 61 == 0 ? (unsigned char)next() : pat[i % len];
+            p[i] = k % 2 && i % 61 == 0 ? (unsigned char)next() : pat[i % len];
         break;
     }
     case 2: {
