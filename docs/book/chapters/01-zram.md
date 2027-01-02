@@ -257,7 +257,7 @@ their length, and that is all it can rely on: there is no checksum, no version a
 original. The benchmarks call seqlz through a copy of this interface, and its decompress function shows
 the whole contract:
 
-@listing src/zram_seqlz.c 114-124
+@listing src/zram_seqlz.c 53-64
 
 zram's `params` also carry the compression **level**, which an administrator can set per device. This is how the three
 levels of seqlz are chosen, and 2 is the default. A **dictionary**, sample data that some codecs can be

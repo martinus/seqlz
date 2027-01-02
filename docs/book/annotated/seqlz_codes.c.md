@@ -10,11 +10,11 @@ are already broken. That's why there are more checks here than one would expect.
 
 All of it is a single idea, used for each kind of table. In the order of the file:
 
-1. [`first_codes()`](#b24) finds the first code of each length, and checks that the lengths make sense.
-2. [`build_token()`](#b58) gives each symbol its code, and fills the part of the decode table that
+1. [`first_codes()`](#b15) finds the first code of each length, and checks that the lengths make sense.
+2. [`build_token()`](#b97) gives each symbol its code, and fills the part of the decode table that
    belongs to it.
-3. Then the same for the [length values](#b90).
-4. [`has_all_symbols()`](#b228) checks what the encoder needs in addition.
+3. Then the same for the [length values](#b75).
+4. [`has_all_symbols()`](#b131) checks what the encoder needs in addition.
 
 @more {#ch-codes--kernel} How the build and the kernel get the tables: `gen_seqlz_tables.c`
 `tools/gen-tables/gen_seqlz_tables.c` is a small program that calls `seqlz_tables_build()` and prints
@@ -42,11 +42,11 @@ order. This is no problem because the program prints numbers, and not memory. CI
 a big endian machine with that of a PC.
 @end
 @intro 2
-Level 2 has [8 literal tables](#b112) built in the same way, and [the code lengths packed
-together](#b136), so that the encoder can compare all tables at once.
+Level 2 has [8 literal tables](#b97) built in the same way, and [the code lengths packed
+together](#b117), so that the encoder can compare all tables at once.
 @intro 3
-Level 3 needs [one more small code](#b155), with which a page describes its own table, and [a lookup
-table](#b181) that decodes two code lengths at once.
+Level 3 needs [one more small code](#b133), with which a page describes its own table, and [a lookup
+table](#b159) that decodes two code lengths at once.
 
 ## Lengths to codes
 
@@ -56,7 +56,7 @@ table](#b181) that decodes two code lengths at once.
 `seqlz.h` is included because the tests call `seqlz_tables_build()` as well, with other lengths and also
 with wrong ones.
 
-@@ 12-23
+@@ 12-14
 What the decoder has to know about a length value: where its range starts, and how many bits follow. For
 symbol 18 the range is 64 to 127, so 64 and 6 bits. This is `0x4060`: the 64 is `0x40` in the upper
 part, then the 6, and there is room for the length of the code in the last digit.
@@ -67,7 +67,7 @@ length values work](#ch-header--length-values)).
 @assert ch08.le_last_symbol == 23
 @end
 
-@@ 24-49
+@@ 15-83
 The most important check of the file. Imagine the decode table as a shelf with 2048 places. A short code
 takes many of them, a long one only a few. [In a complete code](book:#ch-compression--complete) all
 places are taken, and each exactly once.
@@ -95,7 +95,7 @@ There is a test for each of these. The first check is really needed. Take a tabl
 add one more symbol with a length of 12. The sum only looks at lengths up to 11, so it is still correct.
 @end
 
-@@ 50-57
+@@ 84-96
 Counting, basically. Codes of the same length are consecutive numbers. For the next length, go on where
 the shorter ones have stopped, and append a 0 bit.
 
@@ -117,7 +117,7 @@ There is no code with 7 bits, but the calculation doesn't care, and just goes on
 
 ## The builders
 
-@@ 58-89
+@@ 97-74
 How to fill the table. The decoder takes the next 11 bits and uses them as an index, but it doesn't know
 how many of them belong to the code. So a code with 4 bits has to be found with *any* 7 bits behind it.
 These are 128 entries, and because the code is at the front, they are all next to each other.
@@ -144,11 +144,11 @@ Before 6th October 2026 the bits were read in the other order. Then the entries 
 over the whole table, and nearly each lookup needs another cache line ([chapter 3](#ch-cpu--msb-first)).
 @end
 
-@@ 90-111
+@@ 75-96
 @anchor ch-codes--build-values
 The same for the length values, in smaller tables with 256 entries.
 
-@@ 112-135
+@@ 97-116
 And again for the literals, with a symbol for each possible byte.
 
 If you know deflate you might miss something here. It reads its bits from the other end, so a decoder
@@ -162,7 +162,7 @@ not because it's more frequent.
 
 ## Literal costs
 
-@@ 136-154
+@@ 117-132
 @anchor ch-codes--lit-sets
 The encoder wants to know [which of the 8 tables is the best](seqlz_compress_literals.c.html) for a
 page. The obvious way is 8 loops over the literals, one for each table.
@@ -176,7 +176,7 @@ bits, and the first two for table 7, with {{lit.7.len.101}}.
 
 ## OWN and quad[]
 
-@@ 155-180
+@@ 133-158
 @anchor ch-codes--own
 Level 3 can store a table in the page, as [a list of code lengths](book:#ch-format--own). This list is
 compressed as well, with one more Huffman code, and that one is always the same. It is called `OWN`, and
@@ -184,7 +184,7 @@ this here builds it.
 
 Each of its 19 symbols must have a code, because no one knows in advance what a page needs.
 
-@@ 181-212
+@@ 159-115
 This is for speed. To read a table of its own, the decoder has to read a lot of small codes, one after
 the other. The frequent ones have only 2 or 3 bits, so often two of them fit into 8 bits. `quad[]` has
 the answer for all 256 possibilities: which code lengths are these, how many bytes are skipped before
@@ -206,7 +206,7 @@ So these 8 bits mean: skip 1 byte, then a byte with a code of 9 bits, then one w
 with a single lookup.
 @end
 
-@@ 213-227
+@@ 116-130
 Puts the answer into 32 bits. When not even one length fits, only the top bit is set, and the decoder
 has to do it [slowly](book:#ch-internal--own).
 
@@ -314,7 +314,7 @@ one, and doesn't need an `if` to find out how many there were.
 
 ## Checks and the entry point
 
-@@ 228-242
+@@ 131-143
 @anchor ch-codes--all-symbols
 The decoder is happy with any complete code. When a symbol has no code, it will simply never see it.
 
@@ -325,16 +325,16 @@ have a code. A table without it would work for years, until this one page comes.
 The length of the escape is checked too, because [the proof that a page always
 fits](book:#ch-header--escape) needs it.
 
-@@ 243-246
+@@ 144-146
 The same for the literals: each byte needs a code. Without this check it would be especially bad. A
 missing code has length 0, so to the encoder the table would look *cheaper*, and it would choose it just
 for the pages which it can't store.
 
-@@ 247-249
+@@ 147-149
 One answer for everything. It doesn't say what's wrong, but it only fails when someone has trained new
 tables.
 
-@@ 250-266
+@@ 150-166
 All zero first, as the builders only write what they need. They skip symbols without a code, and
 `lit_cost` is put together with `|=`.
 
@@ -346,11 +346,11 @@ Tables with a missing code were possible, and the encoder had to check for this 
 [can't even be built](#ch-codes--kernel), and the check is gone.
 @end
 
-@@ 267-270
+@@ 167-162
 The 8 literal tables.
 
-@@ 271-274
+@@ 163-166
 And `OWN` with its `quad[]`.
 
-@@ 275-276
+@@ 167-168
 Finished.

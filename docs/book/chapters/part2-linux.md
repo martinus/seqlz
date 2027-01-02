@@ -54,7 +54,7 @@ and that one has only the few error codes seqlz needs.
 The solution is `#include_next`. It includes the *next* file of the same name in the search path, so the
 stand-in first brings in the original, and then adds what is missing.
 
-@listing src/linux/errno.h 1-19
+@listing src/linux/errno.h 1-18
 @listing src/linux/stddef.h 1-17
 
 Sometimes there is no next file. The benchmarks also compile the codec with the flags of the kernel,
@@ -112,7 +112,7 @@ constant for the alignment of its own structures:
 
 A few other names did not exist yet in 2017. They are filled in here, also only for the phone:
 
-@listing tools/zram-phone/compat/seqlz_4_14.h 1-35
+@listing tools/zram-phone/compat/seqlz_4_14.h 1-33
 @listing tools/zram-phone/compat/linux/unaligned.h 1-3
 
 ## `prefetch()` {#ch-compat--prefetch}
@@ -164,7 +164,7 @@ same name avoids that. The codec needs only one such division, [in level
 3](#f-seqlz_compress_literals-c-l3).
 
 @listing src/linux/swab.h 1-24
-@listing src/linux/string.h 1-20
+@listing src/linux/string.h 1-19
 
 ## Byte order at any address {#ch-compat--loads}
 
