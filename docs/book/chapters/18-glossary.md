@@ -14,20 +14,17 @@ sense given here.
   stores only lengths. [Chapter 2](#ch-compression--canonical-codes)
 - **code, code length**: the bits written for one symbol, {{ch17.tok_shortest}} to {{ch17.tok_longest}}
   for tokens, and how many there are. A table is a list of code lengths. [Chapter 2](#ch-compression)
-- **coded literals**: literals written as Huffman codes of one literal table in 8 streams, from level 2
-  on where that saves $\frac{1}{16}$ of them plus {{ch15.coded_min}} bytes, at level 3
-  {{ch11.coded_min_own}}.
+- **coded literals**: literals written as Huffman codes of one literal table in 8 streams, where
+  that saves more than $\frac{1}{16}$ of them plus {{ch15.coded_min}} bytes.
   [`seqlz_code_literals()`](#ch-literals-enc)
 - **complete**: a prefix code whose codes use up every bit pattern, Kraft sum 1, so a decode table has no
   empty entry. [Chapter 2](#ch-compression--complete)
 - **decoder, encoder, matcher**: the matcher finds the matches of a page (`src/seqlz_match.h`), the encoder
   writes them in the format, the decoder turns a compressed page back into the page.
   [`seqlz_match.h`](#ch-matcher), [the encoder](#ch-encoder), [the decoder](#ch-decode)
-- **delta, `dt`**: at level 3, a literal stored as the literal minus an earlier byte of the page,
-  modulo 256, before it is coded, one of three ways per page, which the byte `dt` before the stream
-  sizes names: the byte 4 or 8 before, or the byte at the offset of the sequence before, for every
-  literal at least that far into the page; bit 7 of byte 2 says the page has deltas. The decoder
-  adds the byte back. [Part IV](#ch-format--deltas)
+- **delta**: a literal XORed with an earlier byte of the page before it is coded: the byte at the offset of the sequence
+  before, when that is a multiple of 8, else the one {{delta.dist.4}} bytes before. Bit 3 of byte 2 says that the page has deltas. The decoder
+  XORs with the same byte again. [Chapter 5](#ch-format--deltas)
 - **dictionary**: data compressor and decoder share before the first byte; zram can pass one, seqlz's
   kernel backend refuses it. [Why](#ch-zram-glue--head)
 - **entropy**: the fewest bits per symbol any code can reach for given frequencies,
@@ -38,24 +35,23 @@ sense given here.
 - **fast path**: the decoder's path for a sequence without a length value and with room at every end:
   fixed copies, no loop, no checks. [The fast path](#ch-decode--fast)
 - **greedy, lazy matching**: a greedy matcher takes the first match it finds; lazy matching checks whether
-  the next position starts a longer one, the **lazy step**, which seqlz's level 3 did until December 2026.
-  [The matcher](#ch-matcher--plan), [why it went](#ch-matcher--lazy)
+  the next position starts a longer one, the **lazy step**. seqlz is greedy.
+  [The matcher](#ch-matcher--plan), [why](#ch-decisions--greedy)
 - **hash table**: the matcher's {{ch17.hash_slots}} slots of 2 bytes, cleared for each page, the newest
   position per hash of 5 bytes. [The table](#ch-matcher--state)
-- **header**: the u16 with the literal count and a flag, and with coded literals byte 2, with deltas the
-  byte that says which, and the stream sizes: $3 + w$ bytes, and with deltas one byte more. [Byte 2](#ch-header--header)
+- **header**: the u16 with the literal count and a flag, and with coded literals byte 2 and the stream sizes, $3 + w$ bytes. [Byte 2](#ch-header--header)
 - **Huffman code**: the prefix code with the fewest bits for given frequencies; seqlz's are limited to
   {{ch18.bits.token}}, {{ch18.bits.lit}} and {{ch18.bits.len}} bits. [Chapter 2](#ch-compression--huffman)
 - **k-means**: the trainer's clustering for the literal tables: each page goes to the table that codes it
   in the fewest bits, each table is rebuilt from its pages, until nothing moves.
-  [`seqlz_lengths.c`](#f-seqlz_lengths-c-b12)
+  [From counts to lengths](#ch-codes--training-counts-then-lengths)
 - **Kraft sum**: the sum of $2^{-l}$ over a table's code lengths, at most 1 for a prefix code, exactly 1
   for a complete one. [Chapter 2](#ch-compression--complete)
-- **length value**: the rest of `ll` or `ml` when it is too large for the token, a symbol of the `ll` or
-  `ml` table and plain bits. [Chapter 4](#ch-format--length-values)
+- **length value**: the rest of `ll` or `ml` when it is too large for the token, a symbol of the
+  table for length values and plain bits. [Chapter 4](#ch-format--length-values)
 - **literal, match, offset**: a literal is a byte stored as it is; a match copies `ml` bytes from `offset`
   bytes back. [Chapter 2](#ch-compression--lz77)
-- **literal table**: one of the 8 fixed tables for coded literals, or a page's own table; a page uses
+- **literal table**: one of the 8 fixed tables for coded literals; a page uses
   one. Not related to the 8 streams. [`seqlz_lengths.h`](#f-seqlz_lengths-h)
 - **`ll`, `ml`**: literal length and match length of a sequence, `ml` 4 or more.
   [Chapter 4](#ch-format)
@@ -65,9 +61,6 @@ sense given here.
   [Chapter 4](#ch-format--token)
 - **MSB first**: most significant bit first, so the next token is the top {{ch18.bits.token}} bits of a
   64-bit register. [Chapter 2](#ch-compression--msb)
-- **own table, `OWN`**: a literal table of the page's own, at level 3: code lengths for the byte values
-  the page has, sent in front of the streams as symbols of the fixed code `OWN`, in byte order, with
-  runs for the byte values without a code. [Part IV](#ch-format--own)
 - **offset bits, offset class**: the class, in the token, says how the offset is stored: the repeat
   offset in 0 bits, offset 2 in {{ch18.class_bits.1}}, below 256 and below the page size in
   {{ch18.class_bits.2}} and {{ch18.class_bits.3}}, multiples of 8 below 256 and 2048, divided by 8, in
@@ -77,8 +70,6 @@ sense given here.
   `seqlz-opt`, removed. [Chapter 6](#ch-decisions--not-kept)
 - **prefix code**: codes of which none is the start of another, so a decoder knows where each ends.
   [Chapter 2](#ch-compression--prefix-codes)
-- **record**: at level 3, the {{delta.rec}} bytes the encoder writes for a sequence's literals, behind all literals
-  from `ENC_REC_AT` up: their position, `ll` and the offset before, for `seqlz_delta_literals()`. [The records](#ch-encoder--records)
 - **repeat offset**: the offset of the match before, used again for 0 bits; 1 at the start of a page.
   [Chapter 4](#ch-format--offsets)
 - **scratch**: the per-CPU buffer the decoder decodes coded literals into, a page plus 16 bytes;
@@ -95,14 +86,14 @@ sense given here.
 - **table**: the code lengths of one kind of symbol; seqlz has {{ch17.tables}}, fixed and part of the
   format, each with a decode table generated when seqlz is built. [`seqlz_tables.h`](#ch-internal),
   [`seqlz_codes.c`](#ch-codes)
-- **token**: one number for `ll`, `ml − 4` and the offset class, {{const.TOKEN_SYMBOLS}} values, coded by
+- **token**: one number for `ll`, `ml - 4` and the offset class, {{const.TOKEN_SYMBOLS}} values, coded by
   the token table. [Chapter 4](#ch-format--token)
 - **trained tables, trainer**: code lengths counted on {{ch17.train_pages|grp}} pages, in
   `bench/seqlz_counts.txt`; `seqlz-train` counts and builds them.
   [From counts to lengths](#ch-codes--training-counts-then-lengths)
 - **wild copy**: a copy of a fixed 16 bytes or more where fewer are needed, the rest written over by the
   next sequence. [Chapter 3](#ch-cpu--wild-copy)
-- **work memory**: the codec's buffers per CPU, the hash table to compress and the scratch to decompress;
+- **work memory**: the codec's buffers per CPU, the hash table to compress, used again for the coded literals, and the scratch to decompress;
   not the tables, which all CPUs share. [Chapter 1](#ch-zram--work-memory)
 
 ## The kernel {#glossary--kernel}
@@ -113,7 +104,7 @@ sense given here.
 - **`EXPORT_SYMBOL_GPL`**: makes a function callable from modules with a GPL-compatible licence.
   [The export](#ch-zram-glue--api)
 - **`FORTIFY_SOURCE`**: a kernel option that checks the sizes of `memcpy()` and its relatives, and can
-  make each a call; seqlz's short copies use `__builtin_memcpy()`. [Why](#f-seqlz_internal-h-b17)
+  make each a call; seqlz's short copies use `__builtin_memcpy()`. [`encode_seq()`](#ch-encoder--emit)
 - **fuzz target**: a function's entry point for a fuzzer, libFuzzer or AFL++, which feeds it millions of
   mutated inputs. [seqlz's fuzzers](#ch-zram-glue--fuzzing)
 - **host program**: a program that the kernel's build compiles for the build machine and runs, e.g. to
@@ -182,18 +173,15 @@ sense given here.
   [Chapter 6](#ch-decisions--unknown)
 - **kernel VM**: `tools/zram-vm/run.sh`, a kernel with the codecs in a virtual machine on one core of a
   Ryzen 9 7950X fixed at 4.5 GHz; its times decide. [Chapter 6](#ch-decisions)
-- **level**: zram's knob per device for how hard a codec works; seqlz has 1 to 3, `seqlz-1` to
-  `seqlz-3`, 2 the default, all in one format. [The levels](#ch-header--compressor)
+- **level**: zram's knob per device for how hard a codec works, e.g. 1 to 22 for `zstd`. seqlz has none and refuses one.
+  [Why](#ch-decisions--levels)
 - **`lz4`, `lz4hc`, `lzo`, `lzo-rle`, `zstd`**: zram's codecs: `lz4` the fastest, `lz4hc` its slow
   compressor for the same format, `lzo-rle` zram's default, `zstd` the smallest, level 3 its default in
   zram. [Chapter 1](#ch-zram--codecs)
 - **Mi 9T**: the Xiaomi Mi 9T test phone, a Snapdragon 730 with Cortex-A76 and Cortex-A55 cores,
   Android 11 and Linux 4.14. [Chapter 3](#ch-cpu)
-- **seqlz**: the codec, one format with three levels of the compressor and one decoder; also the
+- **seqlz**: the codec; also the
   project, its binaries `seqlz-*` and its options `SEQLZ_*`. [Preface](#preface)
-- **`seqlz-1`, `seqlz-2`, `seqlz-3`**: seqlz at levels 1 to 3: raw literals; coded literals where they
-  pay; and also a table of the page's own and literals as deltas. [`seqlz_compress_block()`](#ch-encoder--entry),
-  [`seqlz_compress_literals.c`](#f-seqlz_compress_literals-c)
 - **`seqlz-opt`**: an optimal parser for the same format, for zram's recompression, removed.
   [Chapter 6](#ch-decisions--not-kept)
 
@@ -216,6 +204,8 @@ sense given here.
   [Chapter 1](#ch-zram--score)
 - **stored size, Σ zsmalloc cost**: what zsmalloc spends on compressed pages, rounded up to their size
   classes; summed over pages, often as a share of their size. [Chapter 1](#ch-zram--size-classes)
+- **swap cost**: $\text{bytes}^2 \times (\text{read} + \text{write})$, lower is better: the number that decides whether a change of seqlz is
+  an improvement. [Chapter 1](#ch-zram--swap-cost)
 - **swap-in fault, `MODE=swap`**: the kernel VM's benchmark that swaps each page out and in once, so the
   branch predictor has not seen it. [Chapter 6](#ch-decisions--score)
 - **time per page written**: the mean time to write a page plus 0.73 times the mean time to read one, the
