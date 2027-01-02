@@ -64,7 +64,7 @@ MUTANTS = [
     ("a delta's distance always 8", "deltas", F, "far = !(last & 7U);", "far = 0U & last;"),
     ("8 deltas added, not exclusive or", "deltas", D,
      "get_unaligned_le64(src) ^ get_unaligned_le64(p - dist)", "get_unaligned_le64(src) + get_unaligned_le64(p - dist)"),
-    ("a block of 15 bytes with coded literals", "R4, R5", L,
+    ("a block of 16 bytes with coded literals", "R4, R5", L,
      "src_len < SEQLZ_LIT_BLOCK_MIN)", "src_len + 1U < SEQLZ_LIT_BLOCK_MIN)"),
     ("a byte 2 of 16", "R7", L, "\tif (set >= SEQLZ_LIT_SETS)", "\tif (set >= SEQLZ_LIT_SETS && set != 16U)"),
     ("w from n + 8", "Layout", L, "width = seqlz_size_bits(n_lit);", "width = seqlz_size_bits(n_lit + 8U);"),

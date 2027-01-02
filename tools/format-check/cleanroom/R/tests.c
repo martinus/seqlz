@@ -155,7 +155,7 @@ static void test_raw_one_match(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 1, 8);                    /* class 2: read(8) = off = 1 */
-    bw_value(&w, seqlz_val_len, 24, 4060); /* ml = 35 + 4060 = 4095 */
+    bw_value(&w, seqlz_val_len, 26, 4060); /* ml = 35 + 4060 = 4095 */
     nb = bw_bytes(&w);
 
     in[0] = 1;
@@ -206,8 +206,8 @@ static size_t build_coded(unsigned char *buf, const unsigned char *lits, int t, 
     bw_init(&seq);
     bw_token(&seq, 15u | (31u << 4) | (2u << 9));
     bw_bits(&seq, 1, 8);                  /* off = 1 */
-    bw_value(&seq, seqlz_val_len, 24, 24 - 15);
-    bw_value(&seq, seqlz_val_len, 24, 4096 - 24 - 35); /* ml = 4072 */
+    bw_value(&seq, seqlz_val_len, 26, 24 - 15);
+    bw_value(&seq, seqlz_val_len, 26, 4096 - 24 - 35); /* ml = 4072 */
     nb = bw_bytes(&seq);
     memcpy(buf + pos, seq.buf, nb);
     return pos + nb;
@@ -315,7 +315,7 @@ static void test_first_offset_too_large(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 2, 8); /* off = 2, but only 1 byte written -> off > |out| */
-    bw_value(&w, seqlz_val_len, 24, 4060);
+    bw_value(&w, seqlz_val_len, 26, 4060);
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;
@@ -338,7 +338,7 @@ static void test_offset_zero(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 0, 8); /* off = 0 -> invalid */
-    bw_value(&w, seqlz_val_len, 24, 4060);
+    bw_value(&w, seqlz_val_len, 26, 4060);
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;
@@ -361,7 +361,7 @@ static void test_match_too_long(void)
     bw_init(&w);
     bw_token(&w, token);
     bw_bits(&w, 1, 8);
-    bw_value(&w, seqlz_val_len, 24, 4061); /* ml = 4096 > 4095 available */
+    bw_value(&w, seqlz_val_len, 26, 4061); /* ml = 4096 > 4095 available */
     nb = bw_bytes(&w);
     in[0] = 1;
     in[1] = 0;

@@ -962,7 +962,7 @@ int main(int argc, char **argv)
     int nrandom = argc > 1 ? atoi(argv[1]) : 20000;
     corpus_dir = argc > 2 ? argv[2] : NULL;
     make_codes(cr_len_TOK, 3073, &C_TOK);
-    make_codes(cr_len_VAL, 24, &C_VAL);
+    make_codes(cr_len_VAL, 26, &C_VAL);
     for (int i = 0; i < 8; i++)
         make_codes(cr_len_LIT + 256 * i, 256, &C_LIT[i]);
 
