@@ -1,14 +1,13 @@
 # One page, through every function {#ch-trace}
 
-Parts II to IV explained each function on its own. This chapter takes one page and follows it through
-all of them, in the order they run: compressed with `seqlz-2`, stored in zram, and decompressed again.
-If you remember only roughly what each part does, here you can see how they work together.
+Part II explained each function on its own. This chapter takes one page and follows it through all of
+them, in the order they run: compressed, stored in zram, and decompressed again. If you remember only
+roughly what each part does, here you can see how they work together.
 
 The sequences, the bits and the sizes come from a small program that calls the real code. It is [at the
-end](#ch-trace--program), so you can change the page and watch what happens. Four animations of the book
-use the same page: [the matcher finds the sequences](#stepper-match), [the encoder writes
-them](#f-seqlz_encoder-h-b15), [the cache lines the decoder touches](#anim-lines), and [the decoder
-reads them](#stepper-decode).
+end](#ch-trace--program), so you can change the page and watch what happens. Other parts of the book
+use the same page: [the matcher finds the sequences](#stepper-match), [the cache lines the decoder
+touches](#anim-lines), and [the decoder reads them](#stepper-decode).
 
 ## The page {#ch-trace--page}
 
@@ -51,8 +50,8 @@ mostly be literals. And the zeros should cost nearly nothing.
 
 ## The matcher finds the first match {#ch-trace--matcher}
 
-zram calls `seqlz_compress()` with the page, a buffer of two pages, the work memory and level 2. The
-matcher clears its hash table and starts at position 1 ([why not at 0](#ch-matcher--plan)).
+zram calls `seqlz_compress()` with the page, a buffer of two pages, and the work memory. The matcher
+clears its hash table and starts at position 1 ([why not at 0](#ch-matcher--plan)).
 
 At first it finds nothing. The hash table is empty, and the repeat offset, which is 1 at the start of a
 page, only matches where the same byte comes at least 5 times in a row. The zeros of the header are the
@@ -71,6 +70,10 @@ needed: {{ch16.e0.word_bits}} bits in total. The length does not fit into the to
 value](#ch-format--length-values) follows with the rest, {{ch16.e0.value}}.
 @assert ch16.s[0].tok == 510 and ch16.s[0].esc == 1 and ch16.e0.sym == 15
 
+It also copies the bytes that these literals would be compared with if they were stored as
+[deltas](#ch-format--deltas). Nobody knows yet if the page will use deltas. But now these bytes are
+close by, and later they would have to be searched for again.
+
 {{ch16.s.0.bits}} bits for {{ch16.s.0.ml}} bytes is still a good deal. These are the bits of the first
 three sequences:
 
@@ -79,7 +82,7 @@ three sequences:
 The third one is more typical. It is one literal and {{ch16.s.2.ml}} bytes from {{ch16.s.2.off}} bytes
 before, the record before. The offset is a multiple of 8, so it is stored divided by 8, in
 {{ch16.s.2.raw}} bits.
-@assert ch16.s[1].ll == 27 and ch16.s[1].ml == 6 and ch16.s[2].ll == 1 and ch16.s[2].off == 32
+@assert ch16.s[1].ll == 28 and ch16.s[1].ml == 5 and ch16.s[2].ll == 1 and ch16.s[2].off == 32
 
 ## What a record turns into {#ch-trace--sequences}
 
@@ -320,13 +323,13 @@ Look at a few of them:
 - **Sequence 12** takes a part of a name. The record's name is `kworker/1:2`, and the matcher copies
   `kworker/` from `kworker/0:1`. The match ends at the first byte that is different, and `1:2` becomes
   the literals of the next sequence.
-- **Sequence 178** is all the zeros at the end, {{ch16.s.178.ml}} bytes in {{ch16.s.178.bits}} bits. The
+- **Sequence 126** is all the zeros at the end, {{ch16.s.126.ml}} bytes in {{ch16.s.126.bits}} bits. The
   offset is 2 and not 1 as you would expect. The matcher takes the position its hash table has, and for
   zeros 2 bytes back is as good as 1.
 - **Sequence {{ch16.matches}}** is empty. The page is full, so nothing has to be written.
 @assert ch16.s[7].ll == 2 and ch16.s[7].ml == 6 and ch16.s[7].cls == 0 and ch16.s[7].off == ch16.s.prev_off_7
 @assert ch16.s[5].tok == ch16.s[8].tok == ch16.s[11].tok == 2097 and ch16.s[8].off == 96 and ch16.s[12].pos == 208 and ch16.s[12].ml == 8
-@assert ch16.s[178].end == 4096 and ch16.s[178].off == 2 and ch16.s[179].ml == 0 and ch16.s[179].ll == 0 and ch16.matches == 179
+@assert ch16.s[126].end == 4096 and ch16.s[126].off == 2 and ch16.s[127].ml == 0 and ch16.s[127].ll == 0 and ch16.matches == 127
 
 And this is what each part of the page costs:
 
@@ -339,34 +342,42 @@ And this is what each part of the page costs:
 
 It is as we guessed. The records become sequences, about {{ch16.part.records_per_seq}} bits each, and
 the text becomes literals. This is why seqlz codes both.
-@assert 70 <= ch16.part.records_pct <= 80 and ch16.part[2].lits * 2 > ch16.lits
+@assert 50 < ch16.part.records_pct <= 65 and ch16.part[2].lits * 2 > ch16.lits
 
-## Level 1 is done here {#ch-trace--finish}
+## The literals get a table {#ch-trace--literals}
 
 Now the output buffer has {{ch16.lits}} literals at the front and {{ch16.bytes}} bytes of bitstream at
-the very end, backwards, and a lot of room in between. [`encoder_finish()`](#ch-encoder--finish) writes
-the number of literals into the first 2 bytes, and moves the bitstream behind the literals while turning
-it around. That makes $2 + {{ch16.lits}} + {{ch16.bytes}} = {{ch16.raw.len}}$ bytes. `seqlz-1` would
-stop here.
+the very end, backwards. One could write the number of literals into the first 2 bytes, move the
+bitstream behind the literals, and be done. That would be
+$2 + {{ch16.lits}} + {{ch16.bytes}} = {{ch16.raw.len}}$ bytes.
 @assert ch16.pad_bits > 0 and ch16.raw.gap >= ch16.bytes
 
-## Level 2 codes the literals {#ch-trace--literals}
-
-Most of these {{ch16.raw.len}} bytes are literals, and most of the literals are text. Which of the 8
-tables fits best? [`seqlz_code_literals()`](#ch-literals-enc) finds out with a sample of every
-{{ch11.sample.step}}th literal. The program here counts all of them, and comes to the same result:
+Most of these bytes are literals, and most of the literals are text. So a Huffman code should help.
+Which of the 8 tables fits best, and would deltas be better? [`seqlz_code_literals()`](#ch-literals-enc)
+finds out with a sample of every {{ch11.sample.step}}th literal. The program here counts all of them for
+the 8 tables, and comes to the same table:
 
 @output ch16-trace 27-35
 
-You may have expected table 0, as it is the one for text. But a quarter of the literals are not text,
-they are bytes of pointers, small numbers and names. Table {{ch16.lt.set}} is a bit worse for the
-letters and better for these.
-@assert ch16.lt.set == 3 and 5 * ch16.part[2].lits < 4 * ch16.lits and 3 * ch16.part[2].lits > 2 * ch16.lits
+It is table 0, the one for text. Deltas don't help here, as a letter has little to do with the letter 8
+bytes before. From the sample the literals would take about {{ch16.lt.est_delta}} bytes as deltas, and
+{{ch16.lt.est}} as they are.
+@assert ch16.lt.set == 0 and ch16.lt.est_delta > ch16.lt.est
+
+There are pages where it is the other way round. The page of counters in [this
+animation](#anim-undelta) takes {{counter.coded.len}} bytes. Without deltas it would be
+{{delta.ctr.plain_len}}.
+@assert counter.coded.delta == 1 and delta.ctr.plain_len > counter.coded.len
 
 Is it worth it? The [rule](#ch-literals-enc--rule) wants the literals to get at least $\frac{1}{16}$ and
 {{ch11.coded_min}} bytes smaller. From {{ch16.lits}} to {{ch16.lt.bytes}} is much more than that. So
-they are written again as 8 streams, over the raw ones, and the bitstream of the sequences moves up
-behind them. The page now has {{ch16.coded.len}} bytes:
+they are written as 8 streams, over the raw ones.
+
+## The bitstream moves up {#ch-trace--finish}
+
+Only now it is known where the bitstream starts. [`encoder_finish()`](#ch-encoder--finish) copies it
+there, right behind the last stream, and turns it around while doing so. The page now has
+{{ch16.coded.len}} bytes:
 @assert ch16.lt.rule_l < ch16.lt.rule_r
 
 <figure class="diagram">
@@ -432,42 +443,26 @@ the page would have kept them raw.
 
 zram gives the {{ch16.coded.len}} bytes to zsmalloc, which adds 8 bytes of its own and puts them into a
 slot of the next [size class](#ch-zram--size-classes). That is class {{ch16.zs.class}}, where
-{{ch16.zs.objs}} objects fit into one page. So this page takes
-$4096 / {{ch16.zs.objs}} = {{ch16.zs.cost}}$ bytes of memory. With raw literals it would be
+{{ch16.zs.objs}} objects fit into {{ch16.zs.pages}} pages. So this page takes
+$2 \cdot 4096 / {{ch16.zs.objs}} = {{ch16.zs.cost}}$ bytes of memory. With raw literals it would be
 {{ch16.zs.raw_cost}}.
-@assert ch16.zs.pages == 1 and ch16.zs.objs == 5
+@assert ch16.zs.pages == 2 and ch16.zs.objs == 11
 
-It could be up to {{ch16.zs.grow}} bytes larger, and still take the same memory. This is what makes
-small savings on a single page so hard to judge: mostly they change nothing, and now and then they save
-a lot. Only the mean over many pages tells you something.
-
-## Level 3 changes nothing here {#ch-trace--level3}
-
-`seqlz-3` finds the same sequences, and then tries its [two ideas](#ch-format3) on the literals. Deltas
-do not help, as letters are not close to the letter 4 or 8 bytes before. And {{ch16.l3.lits}} literals
-are too few for a table of the page's own, for that it wants at least {{own.enc.min_lits}}.
-@assert ch16.l3.set == ch16.lt.set and ch16.l3.len == ch16.coded.len and ch16.l3.lits < own.enc.min_lits
-
-Is that a good rule? We can build the table anyway and look. It fits the literals better and saves
-{{ch16.l3.own_less}} bytes. But its description takes {{ch16.l3.own_desc}} bytes. So on this page it
-would be a loss.
-@assert ch16.l3.own_more > 0
-
-There are pages where both ideas pay off. The page of counters in [this animation](#anim-undelta) takes
-{{counter.coded.len}} bytes at level 2, and {{counter.l3.len}} at level 3.
-@assert counter.l3.own == 1 and counter.l3.delta == 1
+Everything above {{ch16.zs.lo}} bytes and up to {{ch16.zs.hi}} takes the same memory. This is what makes
+small savings on a single page so hard to judge: mostly they change nothing, and now and then they save a lot.
+Only the mean over many pages tells you something.
 
 ## Back again: the literals first {#ch-trace--decode}
 
 Some time later a program touches the page. zram calls `seqlz_decompress()`, and now each step is
 undone.
 
-The decoder [asks for its tables](#ch-dec-basics--prefetch) first, so that they are on their way from
-memory. The top bit of the count says that the literals are coded, so
-[`seqlz_decode_literals()`](#ch-literals-dec) runs next. It reads the number of the table and the sizes
+The top bit of the count says that the literals are coded, so
+[`seqlz_decode_literals()`](#ch-literals-dec) runs first. It reads the number of the table and the sizes
 of the 8 streams, and from the sizes it knows where each stream starts. Then it decodes one literal of
-each stream in turn, {{ch16.lits}} in total, into the work memory. When it is done, it knows where the
-bitstream of the sequences starts: where the last stream ends.
+each stream in turn, {{ch16.lits}} in total, into the work memory. On the side it [asks for the
+tables](#ch-dec-basics--prefetch) that are needed next, so that they are on their way from memory. When it
+is done, it knows where the bitstream of the sequences starts: where the last stream ends.
 
 If anything does not fit together, e.g. a stream that does not end exactly at its last byte, the page is
 damaged and the decoder returns an error.
@@ -478,12 +473,13 @@ damaged and the decoder returns an error.
 table. They start with the escape, so the token itself is in the next {{ch17.escape_bits}} bits. Then
 the {{ch16.s.0.ll}} literals are copied from the work memory, with a single copy of 16 bytes. The match
 is too long for the token, so one more lookup reads its length value. Copying {{ch16.s.0.ml}} times the
-byte before is a match that overlaps itself, and is done [8 bytes at a time](#ch-dec-basics--copies).
+byte before is a match that overlaps itself. So [a register is filled with this
+byte](#ch-dec-basics--pattern), and stored again and again.
 
 **Sequence 2 takes the fast path**, like most of them. There is no length value, and enough room in all
 the buffers. So there is one lookup, one copy of 16 bytes for the literal, two of 8 bytes for the match,
-and no loop. And before copying, the decoder already loads the [token of sequence
-3](#ch-decode--next-token).
+and no loop. And before copying, the decoder already looks up the [token of sequence
+3](#ch-decode--paths).
 
 The program counts how often each path is taken:
 
@@ -494,7 +490,7 @@ The program counts how often each path is taken:
 the end.
 @assert ch16.slow_novalue_n == 2 and ch16.slow_value + ch16.slow_novalue_n == ch14.slow
 
-**The end.** After sequence 178 the page has 4096 bytes, and no literals are left. That is how the
+**The end.** After sequence 126 the page has 4096 bytes, and no literals are left. That is how the
 decoder knows that it is done, the page does not say how many sequences there are. It checks that the
 bitstream is used up as well and that the last {{ch16.pad}} bits are zero, and returns 0. The program
 that touched the page can go on, and does not know that any of this happened.
@@ -513,7 +509,6 @@ each from the tables, and compresses and decompresses the page. Its output is th
 #include <stdlib.h>
 #include <string.h>
 
-#include <linux/errno.h>
 #include <linux/unaligned.h>
 #include "seqlz.h"
 
@@ -583,41 +578,42 @@ static const char *binary(unsigned int v, unsigned int n)
 }
 
 /* the bits of a length value: its symbol's code and the extra bits */
-static unsigned int value_bits(const struct value_table *vt, unsigned int v,
-			       int show)
+static unsigned int value_bits(unsigned int v, int show)
 {
 	unsigned int x, s = seqlz_len_symbol(v, &x);
-	unsigned int e = vt->enc[s];
+	unsigned int e = seqlz_tables.enc.value[s];
 
 	if (show)
 		printf(" value %u: symbol %u, code %s", v, s,
-		       binary(e & 0xffff, e >> 16 & 15));
+		       binary(e & ENC_CODE_MASK, e >> ENC_LEN_AT));
 	if (show && x)
 		printf(", extra bits %s", binary(v, x));
-	return (e >> 16 & 15) + x;
+	return (e >> ENC_LEN_AT) + x;
 }
 
 int main(void)
 {
-	static u8 page[SEQLZ_BLOCK_SIZE], dst[2 * SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE],
+	static u8 page[SEQLZ_BLOCK_SIZE], lits[SEQLZ_BLOCK_SIZE], out[SEQLZ_BLOCK_SIZE],
+		dst[SEQLZ_COMPRESS_BOUND],
 		scratch[SEQLZ_MEM_DECOMPRESS] __attribute__((aligned(8)));
 	static struct seqlz_state st;
 	static struct seqlz_sequence seq[SEQLZ_MAX_SEQUENCES];
 	unsigned int n, i, k, pos = 0, last = 1, total = 0, n_lit = 0;
 	unsigned int per_class[SEQLZ_OFF_CLASSES] = { 0 }, escapes = 0;
-	unsigned int values = 0, len0, len1, set = 0, best = ~0U;
+	unsigned int values = 0, len, bytes, set = 0, best = ~0U;
 
 	make_page(page);
 
 	/* the sequences, and the bits each one takes in the bitstream */
-	n = seqlz_find(&st, page, seq, 2);
+	n = seqlz_find(&st, page, seq);
 	printf("%u sequences\n", n);
 	printf("  # |  pos |  ll |   ml |  off | cl | token | code | off | values | bits\n");
 	for (i = 0; i < n; i++) {
 		unsigned int ll = seq[i].literals, ml = seq[i].match;
-		unsigned int off = seq[i].offset, cls = 0, raw = 0, vbits = 0;
+		unsigned int off = seq[i].offset, cls, raw, vbits = 0;
 		unsigned int tok, clen, esc, te, b, show = i < 3;
 
+		memcpy(lits + n_lit, page + pos, ll);
 		if (!ml) {
 			/* the last sequence: only its literals, no bits */
 			printf("%3u | %4u | %3u |    0 |    - |  - |     - |    - |   - |      - |    0\n",
@@ -625,33 +621,34 @@ int main(void)
 			n_lit += ll;
 			break;
 		}
-		cls = seqlz_off_class(off, last, &raw);
+		cls = seqlz_off_class(off, last);
+		raw = SEQLZ_RAW_BITS(cls);
 		tok = seqlz_token(ll, ml, cls);
-		te = seqlz_tables.token.enc[tok];
-		clen = te >> TOK_ENC_LEN_AT;
+		te = seqlz_tables.enc.token[tok];
+		clen = te >> ENC_LEN_AT;
 		esc = clen > SEQLZ_TOKEN_BITS; /* the escape's code and the token */
 		escapes += esc;
 		if (show && esc)
 			printf("seq %u: escape code %s, token %s", i,
-			       binary((te & TOK_ENC_CODE_MASK) >> SEQLZ_ESCAPE_BITS,
+			       binary((te & ENC_CODE_MASK) >> SEQLZ_ESCAPE_BITS,
 				      clen - SEQLZ_ESCAPE_BITS),
 			       binary(tok, SEQLZ_ESCAPE_BITS));
 		else if (show)
 			printf("seq %u: token code %s", i,
-			       binary(te & TOK_ENC_CODE_MASK, clen));
+			       binary(te & ENC_CODE_MASK, clen));
 		if (show && raw)
 			printf(", offset bits %s",
 			       binary(off >> SEQLZ_OFF_SHIFT(cls), raw));
 		if (ll >= SEQLZ_LL_CAP) {
 			if (show)
 				printf(", ll");
-			vbits += value_bits(&seqlz_tables.ll, ll - SEQLZ_LL_CAP, show);
+			vbits += value_bits(ll - SEQLZ_LL_CAP, show);
 			values++;
 		}
 		if (ml - 4 >= SEQLZ_ML_CAP) {
 			if (show)
 				printf(", ml");
-			vbits += value_bits(&seqlz_tables.ml, ml - 4 - SEQLZ_ML_CAP, show);
+			vbits += value_bits(ml - 4 - SEQLZ_ML_CAP, show);
 			values++;
 		}
 		if (show)
@@ -669,35 +666,30 @@ int main(void)
 		pos += ll + ml;
 		last = off;
 	}
-	printf("literals %u, bitstream %u bits = %u bytes\n", n_lit, total,
-	       (total + 7) / 8);
+	bytes = (total + 7) / 8;
+	printf("literals %u, bitstream %u bits = %u bytes\n", n_lit, total, bytes);
 	printf("matches per class:");
 	for (i = 0; i < SEQLZ_OFF_CLASSES; i++)
 		printf(" %u:%u", i, per_class[i]);
 	printf(", escapes %u, length values %u\n", escapes, values);
 
-	/* seqlz-1: raw literals */
-	len0 = seqlz_compress_block(&st, page, dst, sizeof dst, 1);
-	printf("raw literals: %u bytes = 2 + %u + %u\n", len0, n_lit,
-	       len0 - 2 - n_lit);
-	if (seqlz_decompress(dst, len0, out, NULL) ||
-	    memcmp(out, page, SEQLZ_BLOCK_SIZE))
-		return 2;
+	printf("raw literals: %u bytes = 2 + %u + %u\n", 2 + n_lit + bytes, n_lit,
+	       bytes);
 
-	/* the 8 literal tables as seqlz_code_literals() weighs them */
+	/* the 8 literal tables, all literals counted, without the deltas */
 	for (k = 0; k < SEQLZ_LIT_SETS; k++) {
-		unsigned int bits = 0, bytes = 0, j, m;
+		unsigned int bits = 0, sum = 0, j, m;
 
 		for (j = 0; j < SEQLZ_LIT_STREAMS; j++) {
 			unsigned int sb = 0;
 
 			for (m = j; m < n_lit; m += SEQLZ_LIT_STREAMS)
-				sb += seqlz_tables.lit[k].enc[dst[SEQLZ_HEADER + m]] & 255U;
+				sb += seqlz_tables.lit[k].enc[lits[m]] & ((1U << LIT_CODE_AT) - 1U);
 			bits += sb;
-			bytes += (sb + 7) / 8;
+			sum += (sb + 7) / 8;
 		}
 		printf("literal table %u: %u bits, %u bytes in 8 streams\n", k,
-		       bits, bytes);
+		       bits, sum);
 		if (bits < best) {
 			best = bits;
 			set = k;
@@ -705,18 +697,19 @@ int main(void)
 	}
 	printf("fewest bits: table %u\n", set);
 
-	/* seqlz-2: coded literals where that saves enough */
-	len1 = seqlz_compress_block(&st, page, dst, sizeof dst, 2);
-	printf("coded literals: %u bytes, u16 0x%04x\n", len1,
+	/* the compressor codes the literals where that saves enough */
+	len = seqlz_compress(page, dst, &st);
+	printf("coded literals: %u bytes, u16 0x%04x\n", len,
 	       get_unaligned_le16(dst));
 	if (get_unaligned_le16(dst) & SEQLZ_LIT_CODED) {
-		unsigned int w = SEQLZ_SIZE_BITS_MIN +
-				 (dst[2] >> SEQLZ_LIT_WIDTH_AT & 7);
+		/* the bits of each of the 8 sizes, from the number of literals */
+		unsigned int w = seqlz_size_bits(n_lit);
 		unsigned int sum = 0, cnt = 0, at = 3;
 		unsigned long long acc = 0;
 
-		printf("byte 2 = 0x%02x: code %u, w %u, header %u bytes, sizes",
-		       dst[2], dst[2] & SEQLZ_LIT_CODE_MASK, w,
+		printf("byte 2 = 0x%02x: table %u, deltas %u, w %u, header %u bytes, sizes",
+		       dst[2], dst[2] & (SEQLZ_LIT_SETS - 1U),
+		       !!(dst[2] & SEQLZ_LIT_DELTA), w,
 		       SEQLZ_LIT_HEADER(w));
 		for (k = 0; k < SEQLZ_LIT_STREAMS; k++) {
 			while (cnt < w) {
@@ -729,23 +722,20 @@ int main(void)
 			cnt -= w;
 		}
 		printf(" = %u\nbitstream from byte %u, %u bytes\n", sum,
-		       SEQLZ_LIT_HEADER(w) + sum, len1 - SEQLZ_LIT_HEADER(w) - sum);
+		       SEQLZ_LIT_HEADER(w) + sum, len - SEQLZ_LIT_HEADER(w) - sum);
 	}
 	printf("first 16 bytes:");
 	for (i = 0; i < 16; i++)
 		printf(" %02x", dst[i]);
 	printf("\nfirst 4 bytes of the bitstream:");
-	for (i = len1 - (len0 - 2 - n_lit); i < len1 - (len0 - 2 - n_lit) + 4; i++)
+	for (i = len - bytes; i < len - bytes + 4; i++)
 		printf(" %02x", dst[i]);
 	printf("\n");
 
-	/* back again: not without the scratch, the same page with it */
-	if (seqlz_decompress(dst, len1, out, NULL) != -EINVAL)
-		return 3;
-	memset(out, 0, sizeof out);
-	if (seqlz_decompress_counted(dst, len1, out, scratch) ||
+	/* back again: the same page */
+	if (seqlz_decompress_counted(dst, len, out, scratch) ||
 	    memcmp(out, page, SEQLZ_BLOCK_SIZE))
-		return 4;
+		return 2;
 	printf("round trip ok, %u sequences on the fast path, %u on the slow path\n",
 	       n_fast, n_slow);
 	return 0;
@@ -760,7 +750,7 @@ gcc, `trace.c` in the current directory:
 ```text
 R=/path/to/seqlz
 sed -e 's/^#include "seqlz_internal.h"$/&\nunsigned int n_fast, n_slow;\n#define seqlz_decompress seqlz_decompress_counted/' \
-    -e 's/^\t\t\ttok = next_token_fast(/\t\t\tn_fast++;\n&/' \
+    -e 's/^\t\t\ttok = token_at(&br);$/\t\t\tn_fast++;\n&/' \
     -e 's|^\t\t/\* the slow path: length values, and every check \*/$|&\n\t\tn_slow++;|' \
     $R/src/seqlz_decompress.c > dec_counted.c
 $R/tools/gen-tables/gen-tables.sh seqlz_tables.c
