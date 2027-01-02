@@ -45,7 +45,7 @@ A compressor needs memory to work in, and every CPU has its own, all the time, e
 zram takes its room from the same RAM as the programs. When pages are stored smaller, more of them don't have to be swapped at
 all:
 
-@anim room A model, not a measurement: two machines with the same RAM do the same work. The sizes and times of a page are [measured ones of 2nd January 2027](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time). Press play to watch it from the start.
+@anim room A model, not a measurement: two machines with the same RAM do the same work. The sizes and times of a page are [measured ones of 2nd January 2027](https://github.com/martinus/seqlz/blob/main/docs/explored-designs/score.md#the-final-numbers-of-the-single-level-2nd-january-2027-seqlz-stores-30-less-than-lz4-in-8-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time). Press play to watch it.
 
 This is only true while memory is short. If everything has enough room, then nothing is swapped, and the compressor doesn't matter.
 

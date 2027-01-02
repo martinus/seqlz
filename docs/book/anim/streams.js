@@ -131,7 +131,7 @@ BookAnim.define('streams', function (ctx) {
     for (k = 0; k < R; k++) zoom.rows.push(ctx.svg('text', { x: ZX0 - 4, y: ZG + k * ZRH + 13, 'text-anchor': 'end', 'font-size': 11, class: 'st-muted' }, zg));
     for (k = 0; k < ROUND; k++) {
       var zx = ZX0 + (k % S) * ZCW, zy = ZG + Math.floor(k / S) * ZRH;
-      zoom.cells.push({ r: ctx.svg('rect', { x: zx, y: zy, width: ZCW - 2, height: ZRH - 2, rx: 2 }, zg), t: ctx.svg('text', { x: zx + (ZCW - 2) / 2, y: zy + 13, 'text-anchor': 'middle' }, zg) });
+      zoom.cells.push({ r: ctx.svg('rect', { x: zx, y: zy, width: ZCW - 2, height: ZRH - 2, rx: 2, class: 'st-empty' }, zg), t: ctx.svg('text', { x: zx + (ZCW - 2) / 2, y: zy + 13, 'text-anchor': 'middle' }, zg) });
     }
 
     laneHead = ctx.svg('text', { x: 2, y: LY - 24, 'font-size': 11, class: 'st-muted' }, root);

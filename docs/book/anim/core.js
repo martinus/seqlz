@@ -7,6 +7,7 @@
  * about 360 units wide, instead of scaling the wide one down. wide is about 85% of the wide drawing's
  * width, so that its text of 12 units stays above 10 px. draw(k) draws
  * step k from nothing or over what is there; it must give the same picture for k whatever came before.
+ * A page opens at step 0, so that step's picture and sentence have to say what the animation is about.
  */
 (function () {
   var defs = {};
@@ -96,15 +97,14 @@
       if (ev.key === 'ArrowRight') { play(false); go(i + 1); ev.preventDefault(); }
       if (ev.key === 'ArrowLeft') { play(false); go(i - 1); ev.preventDefault(); }
     });
-    // a change of input from the animation's own controls: steps may change
-    ctx.restart = function () { play(false); go(n() - 1); };
+    // a change of input from the animation's own controls: steps may change, it starts over
+    ctx.restart = function () { play(false); go(0); };
     // the other layout when the stage gets narrower or wider than the wide layout, e.g. a phone turned
     if (window.ResizeObserver) new ResizeObserver(function () {
       var nw = stage.clientWidth < wide;
       if (nw !== ctx.narrow) { ctx.narrow = nw; fig.classList.toggle('narrow', nw); go(i); }
     }).observe(stage);
-    // the finished picture first; play starts at the beginning
-    go(n() - 1);
+    go(0);
   }
 
   window.BookAnim = {

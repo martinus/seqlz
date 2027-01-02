@@ -14,7 +14,7 @@ from, and it is the reason for nearly everything that follows.
 
 ## 2. Most of it has been there before {#copies}
 
-@anim squeeze The finished page and what gets stored for it, drawn to the same scale. Press play to watch it from the start, one copy per step.
+@anim squeeze The page and what gets stored for it, drawn to the same scale. Press play to watch it, one copy per step.
 
 The page is cut into pieces like this: *take a few new bytes, then copy some from further up*. Two
 records of the list differ only in a few bytes, so the rest of each record is a copy. All the zeros at

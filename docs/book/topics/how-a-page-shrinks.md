@@ -14,7 +14,7 @@ Comparing with everything that came before would take millions of comparisons. I
 with 4096 places. A few bytes are turned into a number, the *hash*, and the number says which place to look at.
 There it finds the last position that had the same hash, and then it writes its own position there:
 
-@anim hash A model with 16 places instead of 4096. Press play to watch it from the start.
+@anim hash A model with 16 places instead of 4096. Press play to watch it.
 
 Only now it compares the bytes, because different bytes can have the same hash. If they are the same, it
 has a copy. It counts how long the copy is, hands it on, and continues behind it.
