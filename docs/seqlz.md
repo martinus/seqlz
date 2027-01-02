@@ -16,7 +16,7 @@ The numbers against zram's codecs, on the kernel VM, the Mi 9T and the Pixel 9a,
 ## Level 3: zstd 3's memory in less than half its time
 
 seqlz had three levels until 1st January 2027, this was about the smallest one. What is left is the former level 2, with the
-deltas that came from level 3: [one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept).
+deltas that came from level 3: [one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept).
 The numbers: [why.md, What it buys](why.md#3-what-it-buys).
 
 ## What is not known yet

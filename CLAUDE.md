@@ -97,7 +97,8 @@ tools/kernel-port/check.sh $K && tools/kernel-port/check.sh $K ARCH=arm64 LLVM=1
   main unless the format or the parse changes), `port.py` too if `src/` or `tools/kernel-port/` changed. Before a
   push, clang-format, and `check.sh` on x86-64 if the kernel copy changed. CI runs the rest on every
   push (arm64, arm, s390, KUnit, fuzzers): do not repeat it locally. Instruction counts or timing only
-  for changes on a hot path.
+  for changes on a hot path; a change of the matcher or encoder needs the VM and the phone (3% fewer
+  instructions wrote 5% slower in the VM, #388).
 - CI: `.github/workflows/ci.yml`; `ci-ok` is the only required check. Doctest: read the assertion
   count, not the exit code (zero tests run also exits 0).
 - Format: `src/` = `src/.clang-format` (kernel style), rest = root `.clang-format`; the check covers

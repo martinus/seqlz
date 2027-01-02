@@ -71,7 +71,7 @@ adjacent 4 KiB pages: there is no zram dump with 16 KiB pages yet.
 
 ## Stream sizes in as many bits as the largest needs, kept
 
-Status: kept, 2026-10-05. Now: since 1 Jan 2027 the width follows from the number of literals and is not in the block ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: Minimum now 51 bytes ("Coded literals only where they save 51 bytes"); byte 2 now has a 4-bit code, 8 = own table ("Level 3, a lazy matcher"); differences not pursued ("Stream sizes as differences").
+Status: kept, 2026-10-05. Now: since 1 Jan 2027 the width follows from the number of literals and is not in the block ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: Minimum now 51 bytes ("Coded literals only where they save 51 bytes"); byte 2 now has a 4-bit code, 8 = own table ("Level 3, a lazy matcher"); differences not pursued ("Stream sizes as differences").
 
 *A page with coded literals stored the size of each of its 8 literal streams in 2 bytes. Most streams
 are below 128 bytes.* Largest stream per page with coded literals, all pages of both dumps:
@@ -1447,15 +1447,15 @@ cc -O2 -Isrc -o seqsrep tools/seqlz-bound/seqsrep.c src/seqlz_{codes,compress,de
 cd tools/seqlz-bound && python3 reps.py <the seven .seq files>
 ```
 
-## One level: the codec with level 2 only and a simpler format, 0.06% smaller to 0.02% larger, compression 3% fewer instructions, kept
+## One level: the codec with level 2 only and a simpler format, 0.06% smaller to 0.02% larger, writes 3% to 4% faster on the Mi 9T, kept
 
 Status: kept, 2027-01-01. Now: current.
 
 *seqlz had three levels, and by the swap cost level 2 is the best of them for the phone and the PC ([level 3's parts](level3.md#the-single-level-none-of-level-3s-parts-makes-seqlz-2-better-by-the-swap-cost-06-to-21-over-eight-sets-of-4-kib-pages-not-kept)). Martin decided
 on 1st January 2027 that it gets one level. What can go from code and format when levels 1 and 3 are gone, without a worse swap cost? The literal table of a page's own, the second
 table for length values, the field with the width of the stream sizes, and the compressor's second check whether coded literals are smaller. Pages are 0.06% smaller
-to 0.02% larger than at level 2 before, a page takes 3.2% fewer instructions to compress and 0.3% to 0.5% more to decompress. On the Mi 9T, in its own kernel, writes take 2% to 4% less time, and reads from the cache 2% more on the A76. The kernel's copy has 1351 lines
-of code instead of 2033, 2544 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
+to 0.02% larger than at level 2 before, a page takes 17% fewer instructions to compress and about the same to decompress. On the Mi 9T, in its own kernel, writes take 3% to 4% less time, and reads from the cache about 1% more. On the PC, in the kernel VM, the swap cost is the same, 52.8 against 53.0. The kernel's copy has 1308 lines
+of code instead of 2033, 2478 instead of 3679 with comments.* Code: `src/`, `docs/format.md`; the commit before is the tag `three-levels` (`184d9a8`).
 
 **What changed in the format**, for blocks with coded literals only:
 
@@ -1485,7 +1485,7 @@ zram's buffer has. `seqlz_decompress()` always gets its work memory, 4112 instea
 
 Before, the sample only said which pages are worth a try, those with 8 bytes to gain. They were coded, and then checked again with their real sizes, which include the header and the padding of 8 streams, and 35 bytes on top.
 Now the sample decides with the 35 bytes, so nothing is coded in vain, and a few more pages have coded literals: raw ones are in 50.1% instead of 52.7% of the pages on p3 and in 44.6% instead of 46.5% on zram0-2026-09-24. Those cost the
-decoder its 0.3% to 0.5% of instructions.
+decoder 0.3% to 0.5% more instructions, which a cleanup of its code took back.
 
 **All together**, 20 000 pages each, compressed bytes per page (a page that does not compress counts 4096):
 
@@ -1500,31 +1500,43 @@ decoder its 0.3% to 0.5% of instructions.
 
 | instructions per page | level 2 before | now | |
 | --- | ---: | ---: | ---: |
-| compress, p3 | 62 836 | 60 821 | -3.2% |
-| compress, zram0-2026-09-24 | 79 274 | 76 742 | -3.2% |
-| decompress, p3 | 21 509 | 21 612 | +0.5% |
-| decompress, zram0-2026-09-24 | 25 019 | 25 093 | +0.3% |
+| compress, p3 | 62 836 | 52 221 | -16.9% |
+| compress, zram0-2026-09-24 | 79 274 | 65 604 | -17.2% |
+| decompress, p3 | 21 509 | 21 308 | -0.9% |
+| decompress, zram0-2026-09-24 | 25 019 | 25 005 | -0.1% |
 
-**On the Mi 9T**, zram in its own kernel (4.14, NDK clang 9, `-O3`), 20 000 pages each, 3 rounds, cores and memory at a fixed clock, µs per page, mean and range.
-`control` is the code before, loaded a second time under another name. The A55 runs at 1.80 GHz, the A76 at 2.21 GHz on p3 and at 1.84 GHz on the other sample: the phone was too warm to keep 2.21 GHz there.
+**On the Mi 9T**, zram in its own kernel (4.14, NDK clang 9, `-O3`), 20 000 pages each, 6 rounds, cores and memory at a fixed clock, µs per page, mean and range.
+`control` is the code before, loaded a second time under another name. The A55 runs at 1.80 GHz, the A76 at 2.21 GHz.
 
 | | | write | read, in the cache | read, not in the cache |
 | --- | --- | ---: | ---: | ---: |
-| p3, A55 | before | 32.09 (31.61 to 32.41) | 12.68 (12.63 to 12.71) | 34.19 (33.73 to 34.97) |
-| | control | 32.28 (32.12 to 32.38) | 12.64 (12.61 to 12.66) | 32.81 (32.16 to 33.25) |
-| | now | 31.12 (31.01 to 31.18) | 12.69 (12.65 to 12.71) | 33.15 (32.65 to 33.80) |
-| p3, A76 | before | 11.29 (11.23 to 11.33) | 4.78 (4.74 to 4.81) | 8.23 (8.16 to 8.35) |
-| | control | 11.41 (11.40 to 11.42) | 4.79 (4.78 to 4.80) | 8.21 (8.09 to 8.33) |
-| | now | 11.01 (10.98 to 11.03) | 4.90 (4.88 to 4.93) | 8.59 (8.30 to 8.96) |
-| phone-mi9t-2026-10-04, A55 | before | 29.96 (29.90 to 30.00) | 11.85 (11.79 to 11.95) | 32.78 (32.35 to 33.30) |
-| | control | 29.96 (29.87 to 30.11) | 11.78 (11.76 to 11.79) | 32.42 (31.68 to 33.07) |
-| | now | 28.86 (28.85 to 28.88) | 11.83 (11.80 to 11.86) | 32.20 (31.34 to 32.81) |
-| phone-mi9t-2026-10-04, A76, 1.84 GHz | before | 12.55 (12.50 to 12.58) | 5.25 (5.23 to 5.30) | 9.00 (8.93 to 9.10) |
-| | control | 12.52 (12.50 to 12.56) | 5.28 (5.26 to 5.29) | 8.27 (8.24 to 8.29) |
-| | now | 12.25 (12.22 to 12.27) | 5.37 (5.35 to 5.39) | 9.05 (8.88 to 9.17) |
+| p3, A55 | before | 32.01 (31.92 to 32.12) | 12.50 (12.44 to 12.53) | 33.82 (32.97 to 34.53) |
+| | control | 32.10 (31.96 to 32.30) | 12.62 (12.54 to 12.71) | 33.58 (32.44 to 34.99) |
+| | now | 31.01 (30.92 to 31.28) | 12.76 (12.73 to 12.81) | 34.54 (33.49 to 35.01) |
+| p3, A76 | before | 11.27 (11.19 to 11.29) | 4.81 (4.74 to 4.88) | 8.65 (8.26 to 9.13) |
+| | control | 11.25 (11.23 to 11.29) | 4.81 (4.75 to 4.87) | 8.26 (7.93 to 8.44) |
+| | now | 10.78 (10.74 to 10.80) | 4.84 (4.76 to 4.88) | 8.74 (8.38 to 9.09) |
+| phone-mi9t-2026-10-04, A55 | before | 30.15 (30.01 to 30.40) | 11.77 (11.67 to 11.83) | 31.98 (31.03 to 33.03) |
+| | control | 30.14 (30.00 to 30.33) | 11.85 (11.79 to 11.90) | 32.88 (31.65 to 34.67) |
+| | now | 29.20 (29.07 to 29.46) | 11.92 (11.86 to 11.98) | 32.76 (31.82 to 33.44) |
+| phone-mi9t-2026-10-04, A76 | before | 10.65 (10.59 to 10.73) | 4.49 (4.39 to 4.59) | 8.01 (7.70 to 8.26) |
+| | control | 10.67 (10.61 to 10.77) | 4.42 (4.39 to 4.45) | 8.08 (7.87 to 8.46) |
+| | now | 10.32 (10.27 to 10.42) | 4.50 (4.40 to 4.56) | 8.04 (7.80 to 8.21) |
 
-Against the mean of the two before, writes take 2.3% to 3.7% less time. Reads in the cache are the same on the A55 and 2.0% to 2.4% slower on the A76, from the pages that have coded literals now and had raw ones before.
-Reads that are not in the cache can't be told apart on the A76: the same code loaded twice differs by up to 9%.
+Against the mean of the two before, writes take 3.1% to 4.3% less time. Reads in the cache take 0.6% to 1.6% more, from the pages that have coded literals now and had raw ones before.
+Reads that are not in the cache can't be told apart: the same code loaded twice differs by up to 4.5%.
+
+**In the kernel VM on the PC**, zram as swap, gcc 16.2.1, Ryzen 9 7950X at 3.6 GHz, 3 boots, µs per page and the [swap cost](../swap-cost.md) with `lz4` = 100, lower is better:
+
+| | read, before | read, now | write, before | write, now | swap cost, before | swap cost, now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| p3 | 4.62 | 4.62 | 7.75 | 7.74 | 52.52 | 51.87 |
+| p5 | 4.60 | 4.61 | 7.73 | 7.72 | 50.29 | 50.02 |
+| zram0 | 4.57 | 4.59 | 8.21 | 8.26 | 52.90 | 53.33 |
+| zram0-2026-09-24 | 4.88 | 4.89 | 9.05 | 9.04 | 56.29 | 56.18 |
+| geometric mean | | | | | 52.96 | 52.80 |
+
+So nothing is lost there, 0.3% is about the noise: the same code built twice differs by 0.2%. `zstd` 3 has 105.9 in this run.
 
 **The first version wrote 1% slower on the phone**, on both cores and both samples, although the same source needed 0.9% fewer instructions when built for user space. The kernel's flags made the difference:
 without position-independent code clang 9 knows the address of the literal tables as a constant, and with `lit_streams()` inlined it added the table's number to it again for every literal, 4125 instead of 3443
@@ -1548,9 +1560,11 @@ The charts of the README and of `docs/why.md` are those of [1st January with the
 drawn again with level 2 only: `docs/plots/codecs-vm.svg`, `codecs-phone.svg`, `seqlz-speed.svg`, `jobs-pc.svg`, `apps-phone.svg`, and `alternatives.svg` from the logs of
 [11th November](score.md#all-alternatives-in-one-run-11th-november-no-zstd-level-stores-less-than-seqlz-2-in-less-time-wkdm-on-the-hull-at-the-fast-end). The ones with all levels are `levels-vm-2027-01-01.svg` and `levels-phone-2027-01-01.svg`.
 
-Not measured: the kernel VM on the PC, before against after. The book explains the code of the commit before.
+How the writes on the PC got as fast as before, and the cleanup of the code: [the entry on the matcher's loop](matcher.md#the-positions-without-a-match-in-a-loop-of-their-own-the-swap-cost-29-lower-in-the-vm-writes-15-faster-on-the-mi-9ts-a76-the-same-blocks-kept).
+
+Not measured: 16 KiB pages. The book explains the code of the commit before.
 
 ```sh
 tools/quick-bench.sh build ~/seqlz-corpus/phone-dump/p3-sample20000 out lz4,seqlz
-ROUNDS=3 BUS=1 tools/zram-phone/run.sh ...    # the modules seqlz-old (level 2 of three-levels), seqlz-ctl (the same again) and seqlz-one
+ROUNDS=3 BUS=1 tools/zram-phone/run.sh ...    # the modules seqlz-old (level 2 of three-levels), seqlz-ctl (the same again) and seqlz-end
 ```

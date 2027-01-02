@@ -97,7 +97,7 @@ docs/format.md against the tables in `src/`, and pages that `src/` compressed de
 
 ```sh
 fuzz/smoke.sh 60 build-fuzz                 # what CI runs, a minute per target, needs clang
-AFL=$HOME/AFLplusplus fuzz/afl.sh out 30    # 30 AFL++ instances in the background, a third per target
+AFL=$HOME/AFLplusplus fuzz/afl.sh out 30    # 30 AFL++ instances in the background, a quarter per target
 ```
 
 `seqlz-train` trains the tables, and `docs/format.md` says on which pages. With

@@ -10,7 +10,7 @@ of every design behind them is in [explored-designs.md](explored-designs.md).
 
 Until 1st January 2027 seqlz had three compression levels, `seqlz-1` to `seqlz-3`. The numbers for `seqlz` here are those of level 2, the
 one that was kept. The codec of today stores the same pages in 0.1% less to 0.02% more bytes and needs 3% fewer
-instructions to compress one and 0.4% more to decompress it ([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)); links
+instructions to compress one and 0.4% more to decompress it ([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)); links
 to older measurements still name the levels.
 
 ## Contents
@@ -41,7 +41,7 @@ per write of a phone in daily use ([plan.md §1.1](plan.md#11-the-score-memory-a
 
 ## 2. What it costs the kernel
 
-- **Code.** `lib/seqlz/` with the interface and the program that generates the tables: 1351 lines of code, 2544
+- **Code.** `lib/seqlz/` with the interface and the program that generates the tables: 1308 lines of code, 2478
   with comments, without the generated code lengths and the KUnit tests. A zram backend of 87 lines. The library,
   the tests and the backend are one patch each.
 - **A decoder for untrusted input.** zram feeds the decoder only what its own compressor wrote, but a

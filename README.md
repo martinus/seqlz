@@ -83,7 +83,7 @@ the kernel build with 1280 MiB on 16. `zstd` is version 1.5.7 in all of them, th
 from 1st January 2027, but the app launches are from 29th December 2026, with the seqlz of that day. It was
 3% to 4% faster per page on the phone, and stored 7% more. Until 1st January seqlz had three compression levels. These are the
 numbers of level 2, which is what was kept: pages are 0.1% smaller to 0.02% larger now, and compressing one takes 3% fewer
-instructions ([one level](docs/explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)).
+instructions ([one level](docs/explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)).
 
 <img src="docs/plots/codecs-vm.svg" alt="Memory per page against the time per page written for lz4, lzo-rle, zstd 3 and seqlz. seqlz takes 7% more time than lz4 for 30% less memory, and stores 0.8% more than zstd 3, in half its time. A dashed line joins lz4, seqlz and zstd 3, the codecs with the lowest score for some exchange rate of bytes against time.">
 

@@ -156,7 +156,7 @@ The catalog has one line per design, sorted by area. `grep -n '^\*\*' docs/explo
 what was left open. Names and numbers of older entries can be from before a change, their `Status:` line says so.
 
 seqlz had three levels until 1st January 2027, and older entries name them: `seqlz-2` is the one that was kept
-([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). The tool cannot compare with a commit from before that, as the functions it calls were others.
+([one level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). The tool cannot compare with a commit from before that, as the functions it calls were others.
 
 The tables are trained for the sequences that the matcher finds. After a change of the matcher `tools/retrain-tables.py` makes new ones, in two minutes on 32 threads. On 31st December
 that was worth another 0.5% to 1.6%. Try it last, and measure the change without new tables first: they need a large set of training pages, and those must not be the ones you measure with.

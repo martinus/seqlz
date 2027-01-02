@@ -121,7 +121,7 @@ from `lz4` to `seqlz` 670 bytes per µs, to `zstd` 3 0.8 ([explored-designs.md, 
 with the deltas"](explored-designs/score.md#the-numbers-again-on-1st-january-2027-with-the-deltas-seqlz-2-stores-30-less-than-lz4-in-7-more-time-in-the-vm-08-more-than-zstd-3-in-half-its-time)). Per sample the first is 590 to 780,
 and `zstd` 3 has it on two of the four, the desktop's, below 0.7 and 5.5 bytes per µs. On the phone's two it stores more than `seqlz` in more time.
 Whoever runs `zstd` 3 instead of `lz4` values a µs at less than 43 bytes, (1495 - 1038) / (20.22 - 9.52). Until that day
-seqlz had three levels, which were all on the line, see [One level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)
+seqlz had three levels, which were all on the line, see [One level](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)
 and, for the history of the score, [the designs by the score](explored-designs/score.md#the-designs-by-the-score).
 Recompression is not pursued:
 with `zstd` it pays only where the CPU time of an idle machine counts for less, and it makes each read
@@ -149,7 +149,7 @@ not measured.
 
 **seqlz has one level since 1st January 2027.** It had three, raw literals, fixed literal tables, and a literal table of the page's
 own. By the swap cost the one in the middle is the best on a PC and on a phone, and one level is less code to review and
-to test ([explored-designs.md](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). A matcher with a hash
+to test ([explored-designs.md](explored-designs/format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). A matcher with a hash
 chain that prices its matches was measured too, for more time than it is worth
 ([explored-designs.md](explored-designs/level3.md#levels-3-and-4-a-hash-chain-priced-by-the-tables-as-small-as-zstd-3-on-two-of-four-dumps-and-faster-to-write-and-read-not-kept)).
 

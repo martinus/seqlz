@@ -936,7 +936,7 @@ Not measured: the kernel VM.
 
 ## The levels in one block per file, level 2's coder apart from level 3's: 68 guards to 43, the same speed in the VM, the A55's cold reads 1.4 µs slower from where the code lies, kept
 
-Status: kept, 2026-11-04. Now: no levels and none of the guards since 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-compression-3-fewer-instructions-kept)). Before: current.
+Status: kept, 2026-11-04. Now: no levels and none of the guards since 1 Jan 2027 ([one level](format.md#one-level-the-codec-with-level-2-only-and-a-simpler-format-006-smaller-to-002-larger-writes-3-to-4-faster-on-the-mi-9t-kept)). Before: current.
 
 *Can the `#if SEQLZ_LEVELS` guards of #340 shrink without costing time? Level 3's code moved into one
 block at the end of `seqlz_compress_literals.c`, the whole-file guards of both literal files went (a
